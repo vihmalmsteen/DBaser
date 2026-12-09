@@ -18,7 +18,7 @@ Abra a pasta no VS Code e aperte **F5** (a configuração "Run Extension"): uma 
 
 ## Empacotar como VSIX
 
-`npm run package:win32-x64` gera `dbaser-<versão>-win32-x64.vsix`; o script `vscode:prepublish` regenera antes os catálogos de tradução e o bundle. `npm run package:check` lista o que vai dentro.
+`npm run package:win32-x64` gera `dbaser-win32-x64-<versão>.vsix`; o script `vscode:prepublish` regenera antes os catálogos de tradução e o bundle. `npm run package:check` lista o que vai dentro.
 
 **Por que um pacote por plataforma.** O DuckDB traz um binário nativo para cada plataforma (`@duckdb/node-bindings-<so>-<cpu>`) e o `npm install` baixa só o da máquina em que roda. Um pacote feito no Windows, portanto, tem só o binário do Windows e é publicado com `--target win32-x64`. Para acrescentar uma plataforma, instale as dependências dela (na própria máquina, ou com `npm install --os=<so> --cpu=<cpu>`) e empacote com o `--target` correspondente. Só o Windows x64 foi testado.
 
@@ -28,16 +28,15 @@ Abra a pasta no VS Code e aperte **F5** (a configuração "Run Extension"): uma 
 
 ## Publicar no Marketplace
 
-O código está pronto; o que falta são contas e decisões que só quem mantém o projeto pode tomar:
+O manifesto está pronto: o `publisher` é `vitor-malmsteen` (o id da extensão é `vitor-malmsteen.dbaser`), `repository`, `bugs` e `homepage` apontam para o repositório no GitHub, o `LICENSE.txt` é MIT, a versão é `0.1.0` e `"preview": true` mostra o selo *Preview*. O repositório precisa ser público e conter `media/icon.png`, `assets/` e `docs/`: o `vsce` reescreve as imagens e os links relativos do README para URLs `raw/HEAD` e `blob/HEAD` desse repositório.
 
-1. **Um publisher** no [Visual Studio Marketplace](https://marketplace.visualstudio.com/manage) e o id dele em `"publisher"` do `package.json` (hoje é `local`; os testes de integração leem o id da extensão do `package.json`, então nada mais precisa mudar).
-2. **Uma URL de `repository`** (HTTPS) no `package.json`: o `vsce` a usa para transformar as imagens e os links relativos do README em absolutos. Vale acrescentar também `bugs` e `homepage`.
-3. **Um Personal Access Token** do Azure DevOps com o escopo **Marketplace → Manage** (todas as organizações acessíveis), e então `npx vsce login <publisher>`.
-4. **O titular do copyright** no `LICENSE.txt` (o ano está preenchido; o nome ainda é um espaço reservado).
+**Opção 1: enviar o arquivo à mão.** Gere com `npm run package:win32-x64`, e na [página de gerenciamento do Marketplace](https://marketplace.visualstudio.com/manage) escolha *New extension → Visual Studio Code* (ou *Update* numa já existente) e arraste o `dbaser-win32-x64-<versão>.vsix` para a janela. Ela valida o manifesto e o publisher; uma versão nova precisa ter `version` maior que a publicada.
 
-Depois, `npx vsce publish --target win32-x64`. O manifesto tem `"preview": true` (selo *Preview*) e a versão é `0.1.0`; `npx vsce publish --pre-release --target win32-x64` usa o canal de pré-lançamento (convenção: versão menor ímpar para pré-lançamentos). Registre cada versão no `CHANGELOG.md`.
+**Opção 2: publicar pela linha de comando.** Crie um Personal Access Token no Azure DevOps com o escopo **Marketplace → Manage** (todas as organizações acessíveis), rode `npx vsce login vitor-malmsteen` uma vez e depois `npx vsce publish --target win32-x64`. `npx vsce publish --pre-release --target win32-x64` usa o canal de pré-lançamento (convenção: versão menor ímpar para pré-lançamentos).
 
-Os editores baseados no VS Code que leem o registro Open VSX (VSCodium e outros) são alimentados à parte com `npx ovsx publish <arquivo>.vsix`.
+A cada versão: aumente `version`, acrescente a entrada no `CHANGELOG.md`, rode `npm run docs:check` e os testes, e gere o pacote de novo. Os editores baseados no VS Code que leem o registro Open VSX (VSCodium e outros) são alimentados à parte com `npx ovsx publish <arquivo>.vsix`.
+
+**Mudar o publisher muda o id da extensão**, e o VS Code guarda os dados da extensão por id: conexões, histórico, segredos e rascunhos de consultas sem nome salvos enquanto o id era `local.dbaser` não passam para `vitor-malmsteen.dbaser`.
 
 ## Testes
 

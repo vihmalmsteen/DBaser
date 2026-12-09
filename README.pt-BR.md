@@ -85,7 +85,7 @@ PostgreSQL, MySQL, SQL Server, Redis e MongoDB são testados contra servidores d
 
 > A primeira versão é feita só para **Windows x64** (o DuckDB traz um binário nativo por plataforma). As versões para macOS e Linux virão quando tiverem sido testadas.
 
-**Por um arquivo `.vsix`:** `Extensões: Instalar do VSIX…` na Paleta de Comandos, ou `code --install-extension dbaser-<versão>-win32-x64.vsix`.
+**Por um arquivo `.vsix`:** `Extensões: Instalar do VSIX…` na Paleta de Comandos, ou `code --install-extension dbaser-win32-x64-<versão>.vsix`.
 
 **Pelo código** (para mexer nele; precisa também do Node.js 20+):
 

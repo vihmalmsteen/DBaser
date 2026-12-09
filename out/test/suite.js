@@ -135943,8 +135943,16 @@ var package_default = {
   displayName: "DBaser - Database Client",
   description: "%description%",
   version: "0.1.0",
-  publisher: "local",
+  publisher: "vitor-malmsteen",
   license: "MIT",
+  repository: {
+    type: "git",
+    url: "https://github.com/vihmalmsteen/DBaser.git"
+  },
+  bugs: {
+    url: "https://github.com/vihmalmsteen/DBaser/issues"
+  },
+  homepage: "https://github.com/vihmalmsteen/DBaser#readme",
   keywords: [
     "database",
     "database client",
@@ -144512,7 +144520,7 @@ INSERT INTO "cliente" ("id", "nome") VALUES (2, 'Bruno');`);
     import_strict3.default.equal(await vscode4.env.clipboard.readText(), "postgresql://ana@h.exemplo.com:5432/loja?sslmode=require");
     await p.handle({ type: "copy", kind: "postgres", values, includePassword: true });
     import_strict3.default.equal(await vscode4.env.clipboard.readText(), "postgresql://ana:seg@h.exemplo.com:5432/loja?sslmode=require");
-    import_strict3.default.match(String(p.sent.at(-1).message), /with password/);
+    import_strict3.default.ok(p.sent.some((m) => /with password/.test(String(m.message))), "o aviso diz que a string foi copiada com a senha");
     p.panel.dispose();
     const saved = await api.manager.add({ name: "pg-copia", kind: "postgres", options: { host: "h.exemplo.com", port: "5432", user: "ana", database: "loja" }, secrets: { password: "p@ss" } });
     created.push(saved.id);

@@ -42,8 +42,16 @@ var package_default = {
   displayName: "DBaser - Database Client",
   description: "%description%",
   version: "0.1.0",
-  publisher: "local",
+  publisher: "vitor-malmsteen",
   license: "MIT",
+  repository: {
+    type: "git",
+    url: "https://github.com/vihmalmsteen/DBaser.git"
+  },
+  bugs: {
+    url: "https://github.com/vihmalmsteen/DBaser/issues"
+  },
+  homepage: "https://github.com/vihmalmsteen/DBaser#readme",
   keywords: [
     "database",
     "database client",

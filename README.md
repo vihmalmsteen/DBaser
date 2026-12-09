@@ -84,7 +84,7 @@ PostgreSQL, MySQL, SQL Server, Redis and MongoDB are tested against real servers
 
 > The first release is built for **Windows x64** only (DuckDB ships a native binary per platform). macOS and Linux builds will follow once they have been tested.
 
-**From a `.vsix` file:** `Extensions: Install from VSIX…` in the Command Palette, or `code --install-extension dbaser-<version>-win32-x64.vsix`.
+**From a `.vsix` file:** `Extensions: Install from VSIX…` in the Command Palette, or `code --install-extension dbaser-win32-x64-<version>.vsix`.
 
 **From source** (to hack on it; Node.js 20+ is also needed):
 

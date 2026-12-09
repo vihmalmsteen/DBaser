@@ -18,7 +18,7 @@ Open the folder in VS Code and press **F5** (the "Run Extension" configuration):
 
 ## Package as a VSIX
 
-`npm run package:win32-x64` builds `dbaser-<version>-win32-x64.vsix`; the `vscode:prepublish` script regenerates the translation catalogs and the bundle first. `npm run package:check` lists what goes inside.
+`npm run package:win32-x64` builds `dbaser-win32-x64-<version>.vsix`; the `vscode:prepublish` script regenerates the translation catalogs and the bundle first. `npm run package:check` lists what goes inside.
 
 **Why one package per platform.** DuckDB ships a native binary for each platform (`@duckdb/node-bindings-<os>-<cpu>`) and `npm install` fetches only the one for the machine it runs on. A package built on Windows therefore holds the Windows binary only and is published with `--target win32-x64`. To add a platform, install the dependencies for it (on that machine, or with `npm install --os=<os> --cpu=<cpu>`) and package with the matching `--target`. Only Windows x64 has been tested.
 
@@ -28,16 +28,15 @@ Open the folder in VS Code and press **F5** (the "Run Extension" configuration):
 
 ## Publish to the Marketplace
 
-Code is ready; what is left are accounts and decisions that only the maintainer can make:
+The manifest is ready: `publisher` is `vitor-malmsteen` (the extension id is `vitor-malmsteen.dbaser`), `repository`, `bugs` and `homepage` point to the GitHub repository, `LICENSE.txt` is MIT, the version is `0.1.0` and `"preview": true` shows a *Preview* badge. The repository must be public and contain `media/icon.png`, `assets/` and `docs/`: `vsce` rewrites the README's relative images and links to `raw/HEAD` and `blob/HEAD` URLs of that repository.
 
-1. **A publisher** on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/manage), and its id in `"publisher"` of `package.json` (it is `local` now; the integration tests read the extension id from `package.json`, so nothing else needs to change).
-2. **A `repository` URL** (HTTPS) in `package.json`: `vsce` uses it to turn the README's relative images and links into absolute ones. `bugs` and `homepage` are worth adding too.
-3. **A Personal Access Token** from Azure DevOps with the scope **Marketplace → Manage** (all accessible organizations), then `npx vsce login <publisher>`.
-4. **The copyright holder** in `LICENSE.txt` (the year is filled in; the name is still a placeholder).
+**Option 1: upload the file by hand.** Build `npm run package:win32-x64`, then on the [Marketplace management page](https://marketplace.visualstudio.com/manage) choose *New extension → Visual Studio Code* (or *Update* on an existing one) and drag `dbaser-win32-x64-<version>.vsix` into the dialog. It validates the manifest and the publisher; a new version must have a higher `version` than the published one.
 
-Then `npx vsce publish --target win32-x64`. The manifest has `"preview": true` (a *Preview* badge) and the version is `0.1.0`; `npx vsce publish --pre-release --target win32-x64` uses the pre-release channel (convention: an odd minor version for pre-releases). Add each release to `CHANGELOG.md`.
+**Option 2: publish from the command line.** Create a Personal Access Token in Azure DevOps with the scope **Marketplace → Manage** (all accessible organizations), run `npx vsce login vitor-malmsteen` once, then `npx vsce publish --target win32-x64`. `npx vsce publish --pre-release --target win32-x64` uses the pre-release channel (convention: an odd minor version for pre-releases).
 
-Editors based on VS Code that read the Open VSX registry (VSCodium and others) are fed separately with `npx ovsx publish <file>.vsix`.
+For every release: bump `version`, add the entry to `CHANGELOG.md`, run `npm run docs:check` and the tests, and build the package again. Editors based on VS Code that read the Open VSX registry (VSCodium and others) are fed separately with `npx ovsx publish <file>.vsix`.
+
+**Changing the publisher changes the extension id**, and VS Code keys the extension's stored data by id: connections, history, secrets and unsaved-query drafts saved while the id was `local.dbaser` do not carry over to `vitor-malmsteen.dbaser`.
 
 ## Tests
 
