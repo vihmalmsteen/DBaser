@@ -1,0 +1,38 @@
+import net from 'node:net';
+import type { ConnectionStore } from '../src/core/connections';
+import type { ConnectionConfig, Secrets } from '../src/core/types';
+
+/** Armazenamento de conexões em memória, para testes. */
+export class MemoryStore implements ConnectionStore {
+  configs: ConnectionConfig[] = [];
+  secrets = new Map<string, Secrets>();
+  load() {
+    return this.configs;
+  }
+  async save(c: ConnectionConfig[]) {
+    this.configs = c;
+  }
+  async getSecrets(id: string) {
+    return this.secrets.get(id) ?? {};
+  }
+  async setSecrets(id: string, s: Secrets) {
+    this.secrets.set(id, s);
+  }
+  async deleteSecrets(id: string) {
+    this.secrets.delete(id);
+  }
+}
+
+/** A porta TCP aceita conexão? (usado para pular testes de bancos que não estão de pé) */
+export function reachable(port: number, host = '127.0.0.1', timeoutMs = 1500): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}

@@ -1,0 +1,130 @@
+# Desenvolvendo o DBaser
+
+[English](development.md) · Como compilar, rodar e testar o DBaser a partir do código, como o código está organizado e por que algumas coisas são do jeito que são. Visão geral e funcionalidades: [README](../README.pt-BR.md).
+
+## Rodar a partir do código
+
+```bash
+npm install
+npm run build          # gera out/extension.js, out/sqliteWorker.js e out/notebookRenderer.js
+```
+
+Abra a pasta no VS Code e aperte **F5** (a configuração "Run Extension"): uma segunda janela do VS Code abre com o DBaser carregado. Use `npm run watch` para recompilar a cada mudança e *Developer: Reload Window* nessa janela para pegar a mudança.
+
+- **Requisitos:** Node.js 20 ou mais novo (o bundle mira o Node 20) e VS Code 1.149 ou mais novo (o driver do SQLite usa o módulo `node:sqlite` que vem no Node do próprio VS Code; o DBaser foi desenvolvido e testado no VS Code 1.149 / Node 24). O Docker só é preciso para os testes dos bancos.
+- Arquivos Excel usam a extensão `excel` do DuckDB, que é baixada na primeira vez (precisa de internet essa vez).
+- Os textos da interface ficam em catálogos de tradução gerados a partir de `l10n/fragments/`; `npm run build` e `npm test` os regeneram. Veja [`l10n/README.md`](../l10n/README.md) para as regras e para adicionar um idioma.
+- Os comentários do código e os nomes dos testes estão em português (pt-BR); identificadores e tudo o que o usuário vê estão em inglês.
+
+## Empacotar como VSIX
+
+`npm run package:win32-x64` gera `dbaser-<versão>-win32-x64.vsix`; o script `vscode:prepublish` regenera antes os catálogos de tradução e o bundle. `npm run package:check` lista o que vai dentro.
+
+**Por que um pacote por plataforma.** O DuckDB traz um binário nativo para cada plataforma (`@duckdb/node-bindings-<so>-<cpu>`) e o `npm install` baixa só o da máquina em que roda. Um pacote feito no Windows, portanto, tem só o binário do Windows e é publicado com `--target win32-x64`. Para acrescentar uma plataforma, instale as dependências dela (na própria máquina, ou com `npm install --os=<so> --cpu=<cpu>`) e empacote com o `--target` correspondente. Só o Windows x64 foi testado.
+
+**O que vai no pacote.** O bundle (`out/`), `media/`, `l10n/`, o manifesto e os arquivos Markdown, mais o `node_modules` das três bibliotecas que ficam fora do bundle: `@duckdb/node-api`, `@databricks/sql` e `ssh2` (são as `dependencies`). Todo o resto (pg, mysql2, tedious, ioredis, mongodb, pg-cursor, acorn) é embutido pelo esbuild e fica em `devDependencies`, para não ser empacotado duas vezes. O `.vscodeignore` também tira documentação e testes de dentro do `node_modules` (os arquivos de licença ficam). O pacote do Windows tem uns 33 MB, quase tudo o binário do DuckDB.
+
+**Conferido uma vez, no primeiro pacote.** O `.vsix` foi instalado numa pasta de extensões limpa (sem código-fonte por perto) e dirigido por uma segunda extensão: SQLite, DuckDB, arquivos CSV, PostgreSQL, MySQL, SQL Server, Redis, MongoDB, o SDK do Databricks (falhou com o esperado "servidor não encontrado", e não com módulo faltando), o `ssh2` ("conexão recusada" esperada do túnel) e uma saída de notebook funcionaram a partir do pacote instalado. Repita algo parecido depois de mudar dependências ou o `esbuild.mjs`.
+
+## Publicar no Marketplace
+
+O código está pronto; o que falta são contas e decisões que só quem mantém o projeto pode tomar:
+
+1. **Um publisher** no [Visual Studio Marketplace](https://marketplace.visualstudio.com/manage) e o id dele em `"publisher"` do `package.json` (hoje é `local`; os testes de integração leem o id da extensão do `package.json`, então nada mais precisa mudar).
+2. **Uma URL de `repository`** (HTTPS) no `package.json`: o `vsce` a usa para transformar as imagens e os links relativos do README em absolutos. Vale acrescentar também `bugs` e `homepage`.
+3. **Um Personal Access Token** do Azure DevOps com o escopo **Marketplace → Manage** (todas as organizações acessíveis), e então `npx vsce login <publisher>`.
+4. **O titular do copyright** no `LICENSE.txt` (o ano está preenchido; o nome ainda é um espaço reservado).
+
+Depois, `npx vsce publish --target win32-x64`. O manifesto tem `"preview": true` (selo *Preview*) e a versão é `0.1.0`; `npx vsce publish --pre-release --target win32-x64` usa o canal de pré-lançamento (convenção: versão menor ímpar para pré-lançamentos). Registre cada versão no `CHANGELOG.md`.
+
+Os editores baseados no VS Code que leem o registro Open VSX (VSCodium e outros) são alimentados à parte com `npx ovsx publish <arquivo>.vsix`.
+
+## Testes
+
+```bash
+npm run typecheck
+npm test                  # núcleo, aba de dados (dialetos/edição), lógica do grid (larguras, ordem, soma exata, ordenação, busca, JSON), exportação e formatos de cópia (Markdown, HTML, XML, SQL INSERT/IN), histórico, Excel, autocomplete, EXPLAIN, comparar dados, notebooks, túnel SSH (partes puras), SQLite, DuckDB/arquivos, Redis/Mongo (partes puras), Databricks (SDK de mentira) — sem Docker
+npm run test:db           # sobe PostgreSQL, MySQL, SQL Server, Redis e MongoDB em Docker: contrato dos drivers, aba de dados (tableInfo + edição transacional nos 5 SQL), conexões derivadas, EXPLAIN e diagrama ER nos 5 SQL, túnel SSH (servidor SSH de teste montado com `ssh2`) na frente dos bancos, Redis/Mongo (e autocomplete de campos do Mongo)
+npm run test:db:down      # derruba esses contêineres
+npm run test:integration  # abre um VS Code isolado (perfil temporário) e dirige a extensão de ponta a ponta
+npm run test:reload       # abre uma janela de DESENVOLVIMENTO do VS Code (a do F5), digita em consultas sem nome, manda *Reload Window* e depois mata e reabre o VS Code: o texto e a conexão têm que voltar (ver "Consultas sem nome não se perdem"). Pula com aviso se o VS Code não for achado (`VSCODE_EXE`)
+npm run test:browser      # a grade (também montada num ShadowRoot, várias por página), os resultados editáveis, o renderizador das saídas de notebook, os painéis de "espiar registro" e a página do formulário de conexão num Edge/Chrome de verdade, com mouse e teclado reais (duplo clique, arrastar, atalhos, menus em cascata). Usa `playwright-core` (só o driver, já nas dependências de desenvolvimento) e o navegador que já está instalado; sem um deles os testes avisam e saem com sucesso. `DBASER_BROWSER=<caminho>` escolhe o executável
+```
+
+- `test:db` usa contêineres próprios (`dbaser-test-*`; portas 55432 Postgres, 53306 MySQL, 51433 SQL Server, 56379 Redis, 57017 Mongo), sem tocar em outros que você tenha.
+  As imagens do SQL Server (~1,5 GB) e do Mongo são grandes. Se os bancos não estiverem de pé, os testes deles são **pulados**, não falham.
+- `test:integration` usa o VS Code instalado (`%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, ou a variável `VSCODE_EXE`);
+  se os contêineres estiverem de pé, também exercita os bancos pelo bundle real, o formulário de conexão (criar, editar, colar string, testar, copiar string, descobrir em `.env` com um arquivo de verdade no projeto de teste) e os editores de cada linguagem. A **aba de dados** é dirigida de verdade (SQLite e PostgreSQL): a webview responde a "ganchos de teste" (ligados só por `DBASER_TEST_HOOKS=1`) com um retrato da tela, e os testes ordenam, filtram, paginam, editam, salvam, forçam violação de FK, navegam por FK nos dois sentidos e exportam. O que **não** dá para testar assim é a aparência (CSS/layout): isso é olho humano.
+
+## Arquitetura
+
+```
+src/core        sem `vscode` — roda em Node puro (testes, e no futuro CLI/MCP)
+  dump.ts · dumper.ts  dump em SQL: as regras de cada banco para ler os dados de volta idênticos (dump.ts, puro) e o orquestrador sobre o `Driver` (dumper.ts)
+  types.ts        Driver, DriverFactory, QueryResult, FieldSpec, NodeRef, TableInfo, SqlDialect…
+  browse.ts       a árvore em detalhe: pastas por tipo de objeto, tamanhos e contagens como `~246 linhas, 80KB` (cada driver tem o seu `*Browse.ts` com as consultas de catálogo)
+  connections.ts  ConnectionManager (conexão preguiçosa, dedupe, reconexão, estado conectada/conectando/desconectada com avisos, conexões derivadas "base#banco", armazenamento plugável)
+  sql.ts          divisor de scripts (SQL por ';', GO, linhas, blocos); isDml
+  values.ts       valores → JSON seguro; quoteIdent/quoteLiteral
+  dialects.ts     dialeto de cada banco SQL: aspas, literais por tipo, paginação, transação
+  table.ts        aba de dados: SELECT paginado/filtrado/ordenado, UPDATE/INSERT/DELETE pela PK, applyChanges (transação)
+  exportFile.ts   CSV/JSON; Parquet e Excel pelo DuckDB, com os tipos preservados
+  history.ts      histórico de consultas · xlsx.ts: nomes das planilhas direto do ZIP
+  sqlContext.ts   onde está o cursor num SQL (tokenizador, tabelas citadas, contexto) · catalog.ts: schema lido da árvore, com validade
+  completion.ts · completionNosql.ts   sugestões de SQL, de campos do Mongo e de comandos Redis
+  explain.ts      texto do plano de execução, "só lê?" para o ANALYZE
+  compare.ts      comparar dados entre bancos, texto de diferenças, script de sincronização
+  tunnel.ts       túnel SSH (ssh2): chave do servidor, sonda do destino, porta local · mongoUri.ts · fields.ts (campos condicionais)
+  connectionDraft.ts  o formulário em lógica pura: valida, separa configuração e segredos, sugere o nome · connectionUrl.ts: ler e montar strings de conexão · envDiscovery.ts: achar conexões em variáveis de ambiente (.env)
+  notebook.ts     arquivo .dbnb e saídas HTML/texto das células (as alternativas à grade)
+  selectSource.ts · resultTable.ts · resultEdit.ts   resultado de consulta editável: de que tabela um SELECT lê e como cada coluna do resultado corresponde a ela (puro), como achar a tabela no catálogo de cada banco e as alterações traduzidas para as colunas da tabela, o formato enviado à grade
+  erd.ts          modelo do diagrama ER (tabelas, colunas, relações, tabelas externas, limite) montado pelos drivers · erdExport.ts: Mermaid, DDL estrutural (esqueleto/fallback) e a montagem do DDL completo (`composeDdl`) a partir de `Driver.ddl`
+src/drivers     um arquivo por banco; `index.ts` registra as fábricas
+  serverFields.ts campos comuns dos bancos de servidor (host, porta, usuário, senha, banco, SSL), erros
+  postgres.ts · mysql.ts · mssql.ts            clientes SQL de rede (pg, mysql2, tedious)
+  duckdb.ts · sqlite*.ts                       DuckDB (+arquivos) e SQLite (processo filho)
+  redis.ts · redisCommands.ts                  ioredis; tokenizador, formato das respostas (puro)
+  mongo.ts · mongoShell.ts · mongoValues.ts    driver; shell estilo mongosh; valores BSON → grid
+  databricks.ts                                SDK injetável (para os testes)
+src/extension   cola com o VS Code: árvore, dump (dumpCommand.ts), formulário de conexão (connectionForm.ts + connectionHtml.ts; criar/editar/descobrir/copiar string), executor, vínculo editor↔conexão, painel de resultados,
+                abas de dados (tableView.ts), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
+                notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts)
+renderer        o renderizador das saídas de notebook (index.mjs): empacotado pelo esbuild em out/notebookRenderer.js, monta a mesma grade (media/results.js) num ShadowRoot por saída
+media           formulário de conexão (connection.js/css: só desenha os `fields` e conversa com a extensão), webview do grid (JS puro, virtualizado; gridlogic.js é a lógica sem DOM, testada em Node; peek.js = os painéis do registro apontado por uma chave estrangeira), webview do diagrama ER
+                (erd.js = DOM, gestos, painel lateral; erdlogic.js = disposição em camadas/grupos, rotas, hover, geometria das relações e SVG, sem DOM, testado em Node), ícone, linguagem Redis
+test/docker     compose dos bancos de teste
+```
+
+**Adicionar um banco** = implementar `Driver` + uma `DriverFactory` com seus `fields` (e `language`, se não for SQL) e registrar em `drivers/index.ts`.
+O formulário de "Nova conexão"/"Editar conexão" é gerado dos `fields`, então a UI não muda.
+
+### Decisões
+
+- **Uma conexão = uma sessão.** Transações abertas em execuções separadas, tabelas temporárias, `SET`/`SELECT n` persistem entre execuções, como num terminal.
+- **Limite de linhas** (`dbaser.maxRows`, padrão 200; 0 = todas, até `dbaser.allRowsLimit`) sem baixar o resultado inteiro: Postgres lê `max+1` por cursor; MySQL interrompe com `KILL QUERY`; SQL Server cancela a requisição; Mongo fecha o cursor; Databricks cancela a operação; SQLite/DuckDB leem `max+1`.
+- **Cancelar** funciona em todos: `pg_cancel_backend`, `KILL QUERY`, atenção TDS, `AbortSignal` no Mongo, `cancel` da operação no Databricks, `interrupt` no DuckDB; no Redis a conexão é derrubada (serve até para um `BLPOP` bloqueado) e no SQLite o processo filho é encerrado. Depois de cancelar, a conexão volta a funcionar sozinha.
+- **Reconexão automática.** Se o servidor derrubar a conexão, o gerenciador percebe (`isAlive`) e reconecta na próxima ação.
+- **SSL.** Padrão "Usar SSL se o servidor oferecer" (tenta TLS sem validar o certificado e cai para texto simples se o servidor não tiver TLS, como `psql`/`mysql`); também "Sem SSL", "SSL sem validar" e "SSL validando o certificado". O MySQL 8 exige conexão segura no primeiro login (`caching_sha2_password`): com "Sem SSL" a mensagem explica o que fazer, em vez de aceitar o risco de buscar a chave pública sem TLS. O Redis oferece "Sem SSL / sem validar / validando" (padrão: sem SSL).
+- **Árvore do Redis com conexões próprias**, uma por banco numérico: navegar não mexe no `SELECT` da conexão de consultas. A prévia de uma chave leva um `SELECT n` junto (e portanto muda o banco da sessão, como no `redis-cli`).
+- **Arquivos via DuckDB embutido.** CSV, Parquet, Excel e JSON viram uma *view* por arquivo num DuckDB em memória: SQL completo (joins entre arquivos, agregações) sem parsers separados.
+- **Números e datas sem perda.** Inteiros de 64 bits e decimais chegam à UI como texto; datas e horas chegam como o servidor as escreve (sem deslocar fuso). O grid alinha à direita pelo *tipo* da coluna.
+- **SQLite em processo filho.** `node:sqlite` (embutido no Node do VS Code, sem módulo nativo) é síncrono: no host de extensões, uma consulta longa travaria o VS Code todo e não teria como cancelar. Cancelar = matar o processo. Exige VS Code recente (testado na 1.149, Node 24).
+- **Carregamento preguiçoso.** Cada biblioteca de banco só é carregada na primeira conexão daquele tipo (o `tedious` sozinho leva ~160 ms): importar a extensão leva ~40 ms e não carrega nenhuma. O SDK do Databricks e o DuckDB ficam fora do bundle (`node_modules`).
+- **Senhas e strings de conexão** vão para o `SecretStorage` do VS Code; a configuração (sem segredos) fica em `globalState`.
+- **Tarefas do VS Code** (`.vscode/tasks.json`) são do tipo `process`, sem shell: um perfil de terminal com `-NoExit -Command …` quebra tarefas `npm`/shell.
+- **Resultados no painel inferior** (WebviewView), como num cliente SQL; **dados de tabela em abas** (WebviewPanel), porque ali há edição pendente que não pode sumir quando outra consulta roda no painel.
+- **Edição por literais, não parâmetros.** `Driver.execute` recebe só texto; os valores viram literais do dialeto, com o tipo da coluna decidindo o que sai sem aspas (e só se casar com um formato numérico estrito).
+- **Uma conexão = uma sessão também na aba de dados**: leituras e gravações passam pelo mesmo `QueryRunner` das consultas e **não rodam ao mesmo tempo** na mesma conexão ("Já há uma consulta em execução").
+- **Conexões derivadas** (`base#banco`) herdam as credenciais da base e não aparecem na lista; é assim que o PostgreSQL mostra vários bancos.
+- **Diagrama ER em SVG próprio**, sem biblioteca de grafos: a disposição (camadas + nós virtuais para relações longas + média dos vizinhos) e o SVG de cada peça ficam em `media/erdlogic.js`, o mesmo código que a tela usa para desenhar e para exportar. O teste de integração exporta o PNG pelo próprio renderizador do VS Code, dá para olhar o resultado.
+- **Autocomplete genérico**: só usa `children()` e as espécies de nó (recipiente/relação/coluna), então vale para qualquer driver; o esquema padrão sai das dicas da conexão (banco/esquema/catálogo) e de `public`/`dbo`/`main`.
+- **Diferenças no editor de diff do VS Code**, não numa tela própria: ele já alinha, destaca e navega. Os dois lados são lidos para a memória (limite configurável).
+- **Túnel SSH em `ssh2`** (externo ao bundle, como o DuckDB): cada conexão abre o próprio túnel; o driver só enxerga `127.0.0.1:porta-local`.
+- **Histórico em memória primeiro**: a lista fica no `QueryHistory` e o `globalState` só a guarda — o eco da gravação anterior perdia entradas em execuções em sequência rápida.
+
+## Documentação
+
+- `README.md` e `README.pt-BR.md` são as páginas de rosto; `docs/user-guide*.md` e `docs/development*.md` são escritos à mão, em inglês e em português: mantenha os dois idiomas em dia quando mudar um.
+- `docs/reference*.md` (comandos, configurações, atalhos) é **gerado** a partir do `package.json` e dos `package.nls*.json`: rode `npm run docs` depois de mudar um comando ou uma configuração.
+- `npm run docs:check` falha se a referência estiver desatualizada ou se um link relativo, uma âncora ou uma imagem dos arquivos Markdown apontar para o nada.
+- As capturas de tela e as demonstrações ficam em `assets/`.

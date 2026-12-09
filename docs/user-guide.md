@@ -1,0 +1,426 @@
+# DBaser user guide
+
+[Português](user-guide.pt-BR.md) · Everything DBaser does, in detail. For an overview, start with the [README](../README.md); the list of commands and settings is in the [reference](reference.md).
+
+**Contents**
+
+- [Creating and editing connections](#creating-and-editing-connections)
+- [The connection tree](#the-connection-tree)
+- [What to write in each editor](#what-to-write-in-each-editor)
+- [Table data tab](#table-data-tab)
+- [The grid: columns, selection, search and value panel](#the-grid-columns-selection-search-and-value-panel)
+- [Export](#export)
+- [Database dump](#database-dump)
+- [Unsaved queries are not lost](#unsaved-queries-are-not-lost)
+- [Query history](#query-history)
+- [Excel: one table per sheet](#excel-one-table-per-sheet)
+- [PostgreSQL: all databases on the server](#postgresql-all-databases-on-the-server)
+- [Autocomplete](#autocomplete)
+- [Execution plan (EXPLAIN)](#execution-plan-explain)
+- [SSH tunnel](#ssh-tunnel)
+- [Compare data](#compare-data)
+- [Notebooks](#notebooks)
+- [ER diagram](#er-diagram)
+- [Known limitations](#known-limitations)
+
+## Creating and editing connections
+
+**+** (New Connection) and **Edit Connection** open a **form in an editor tab**, no longer a sequence of input boxes at the top of the window. The tab **does not close when you switch windows** or when you go look for a value somewhere else: you can calmly copy and paste long usernames, passwords, database names and hosts, and what you typed stays there until you save or cancel. The same tab lets you see everything at once (name, server, port, user, password, database, SSL, SSH tunnel), and conditional fields appear and disappear on their own (the SSH tunnel ones only when the tunnel is on, the SSH key or password depending on the mode).
+
+- **Choosing the type**: a card for each database and a search box. Pasting a **connection string** into the box and pressing Enter already opens the form filled in.
+- **Import connection string** (at the foot of the form, and it also works when editing): `postgresql://user:password@host:5432/database?sslmode=require`, `mysql://`, `mariadb://`, `sqlserver://` / `mssql://` (URL, JDBC `sqlserver://host:1433;databaseName=x` and ADO `Server=…;Database=…;User Id=…;Password=…`), `redis://` / `rediss://`, `mongodb://` / `mongodb+srv://`, `sqlite:` and `duckdb:`. User names and passwords with special characters (`@ / : # %`) are decoded correctly.
+- **Test** opens a real connection with what is in the form (without saving anything) and shows below it `Connected · PostgreSQL 17.2` or the server's error; it has a 30 s limit.
+- **Name**: suggested from the fields (`PostgreSQL · server/database`, the file name for SQLite) until you write your own.
+- **Edit Connection**: opens with the current values. The **stored password is never shown** (nor sent to the page): the field says "saved: type to replace"; blank **keeps** it, and there is a **Remove the saved one** checkbox. An optional field left blank is removed from the connection. Editing the same connection again brings up the tab that is already open.
+- Passwords, tokens and the Mongo string still go **only to VS Code's secret store** (SecretStorage), never to the settings; the tests check this.
+
+### Copy the connection string
+- On the connection row (right-click): **Copy Connection String**. If a password is stored, it asks **Without the password** (first option, recommended: safe to paste into a chat, document or code) or **With the password** (goes to the clipboard as plain text, and the status bar says which of the two was copied). With no stored password, it copies straight away.
+- In the form: **Copy string**, with the **with password** box off by default; it copies what is typed, even before saving.
+- The string comes out in the format of the type (`postgresql://…`, `mysql://…`, `mssql://…`, `redis://…`, `mongodb://…`, `sqlite:///…`, Databricks JDBC); the password, when included, is percent-encoded. In the Mongo string, without the password, the password is taken out of it (the rest — hosts, `authSource`, options — stays the same).
+
+### Discovering connections in .env files
+When you open **New Connection**, DBaser reads the `.env` files of the open project and shows what it found under **Found in this project**, with the origin of each one (`.env (DATABASE_URL)`). Each card has **Review** (opens the form filled in, so you can check, test and save) and **Add** (creates it right away, with the suggested name). The **Discover Connections (.env files)** button (magnifier, in the panel's toolbar) opens the same screen already scrolled to that part, and **Search again** rereads the files.
+
+What is recognized (in `.env`, `.env.local`, `.env.development`, `.env.production`, `.env.test`…; `.env.example`/`.sample`/`.template` are left out):
+
+| Pattern | Example |
+|---|---|
+| A variable with a **URL**, of any name | `DATABASE_URL=postgres://app:pw@db:5432/loja`, `REDIS_URL`, `MONGODB_URI`, `SQLALCHEMY_DATABASE_URI`, `DATABASE_URL=file:./dev.db` (Prisma/SQLite, relative to the .env folder) |
+| **Loose prefixed** variables | `DB_HOST` `DB_PORT` `DB_USER`/`DB_USERNAME` `DB_PASSWORD`/`DB_PASS` `DB_NAME`/`DB_DATABASE`; `POSTGRES_*`, `MYSQL_*`, `MSSQL_*`, `REDIS_*`, `MONGO_*`; `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE`; Laravel (`DB_CONNECTION=mysql`) |
+| **Docker .env** with no server | `POSTGRES_USER` + `POSTGRES_PASSWORD` + `POSTGRES_DB`, `MYSQL_ROOT_PASSWORD` → `localhost` and the default port, with a warning on the card |
+
+The type comes from the URL scheme, the prefix, `DB_CONNECTION`/`DB_TYPE`/`DB_DRIVER` or the port. References `${OTHER}` and `${OTHER:-default}`, `export`, quotes and comments are understood. **Example values** (`<host>`, `your-host`, `changeme`, `${DB_HOST}` with no value) are ignored, and the same connection in several files becomes **one** entry, with the several origins. **Passwords read from the .env stay only in the extension**: they do not go to the page (the cards show `user dev`, never the password) and, when saving, they go straight to the secret store.
+
+It does **not** read `docker-compose.yml`, `appsettings.json`, `application.properties` or `config/database.yml`; only `.env*` files (up to 40 per project, up to 256 KB each, outside `node_modules`, `.git`, `dist`, `vendor`, etc.). A `.env` that is in `.gitignore` is read all the same.
+
+## The connection tree
+
+### Connecting and disconnecting
+Each connection's row tells you what state it is in:
+
+| State | How it looks |
+|---|---|
+| **Connected** | icon and name in **green**, a **●** dot on the right and the **server version** in the description (`PostgreSQL 17.2`); the tooltip says `Connected · version 17.2` |
+| **Connecting** | spinning icon and `connecting…` |
+| **Disconnected** | normal icon, and the description says **where** it is (`MySQL · 127.0.0.1:3306`, `SQLite · app.sqlite`) |
+| **Failed to connect** | red **!**; the tooltip gives the reason (it goes away once it connects) |
+
+- **The row button** (appears on mouse hover) toggles: **Connect** (plug) when it is disconnected and **Disconnect** (unplugged plug) when it is connected. **Connect** opens the session and expands the connection; **Disconnect** closes the session and **collapses the item**, forgetting what it had read. They are also in the context menu.
+- Expanding a disconnected connection still **connects on its own**, and so does a query that needs the connection. Disconnecting while a query is running **asks first**.
+- If the **server drops** the session, the dot disappears within 5 s and the next action reconnects on its own. **Refresh** (panel toolbar) disconnects everything and rereads, keeping the tree open.
+
+### What the tree shows
+Each SQL database gets **folders by object type**, with the **count** in the description; an empty folder looks the same, with no number and no arrow. Tables show **rows and size**:
+
+| Database | What is inside |
+|---|---|
+| **PostgreSQL** | the database (size and the comment it has) → **Schemas** *n* (yours first, `public` marked **Default**, `information_schema` and `pg_catalog` last, as **system**) and **Foreign Servers** → in the schema: **Tables**, **Foreign Tables**, **Views**, **Materialized Views**, **Stored Procedures**, **Functions** (with the signature: `dobro(x integer)` `→ integer`; each overload is an item), **Sequences** and **Types** (enum, domain, composite, range) |
+| **MySQL** | the database (size; **Default** on the one the connection opens) → **Tables**, **Views**, **Stored Procedures**, **Functions**, **Triggers** (`Before insert on clientes`) and **Events** (`every 1 day, enabled`) |
+| **SQL Server** | the database (size) → schema (`dbo` **Default**) → **Tables**, **Views**, **Stored Procedures**, **Functions**, **Sequences**, **Types** (alias and table) and **Triggers** (`After insert, update on clientes`); procedures and functions with the parameters in the name |
+| **SQLite** | **Tables** (table size + indexes), **Views** and **Triggers** |
+| **DuckDB** | schema (`main` **Default**) → **Tables** (`~2k rows`), **Views** and **Sequences** |
+| Redis, MongoDB, Databricks, files (CSV/Parquet/Excel) | as before: they do not have these objects |
+
+- A **`~`** in front of the row count means a **server estimate** (`pg_class.reltuples` in PostgreSQL, InnoDB in MySQL, DuckDB); the exact count is a `SELECT count(*)`. In SQL Server it comes from `sys.partitions` (no `~`) and in SQLite there are **no rows**: `count(*)` would read the whole table. The table's tooltip says where the number comes from. Size: table + indexes (+ TOAST/LOB where they exist).
+- In PostgreSQL, what came from an **extension** (`pgcrypto` puts a hundred functions in `public`) does not appear in Functions or Types, and the types are the ones you created (enum, domain, composite, range — not the tables' row types or arrays).
+- The **system schemas** only appear in PostgreSQL (`information_schema`, `pg_catalog`); in the other databases they remain hidden.
+- **Autocomplete and the ER diagram** still read the flat list (tables directly under the schema/database): the folders exist only in the sidebar. Open data, preview, compare data and the diagram work through the same table nodes as always.
+
+### Show Definition
+**Show Definition** (row button or context menu) on a **view, procedure, function, trigger, sequence, type, event and foreign server** opens a **new SQL editor, already bound to the connection**, with the SQL that the database stores for the object: `pg_get_functiondef`/`pg_get_viewdef` in PostgreSQL (and the `CREATE` assembled for sequence, enum, domain and composite type), `SHOW CREATE` in MySQL (with `USE database;` in front, otherwise the text depends on the session), `sys.sql_modules` in SQL Server (with `GO` at the end) and `sqlite_master`/`duckdb_views()` in SQLite and DuckDB. Just edit and run it to recreate the object, and the tests do exactly that: they **recreate the object with the text that was read** and check that it works. Tables have no "Show Definition" (the full DDL is in the ER diagram); encrypted SQL Server objects have no text to show.
+
+## What to write in each editor
+
+| Connection | Editor language | How the query is split |
+|---|---|---|
+| SQL (Postgres, MySQL, SQL Server, SQLite, DuckDB, files, Databricks) | SQL | by `;` (SQL Server also by `GO`) |
+| Redis | `Redis (DBaser)` | **one line = one command**; `#` or `//` start a comment |
+| MongoDB | JavaScript | **blocks separated by a blank line**; `//` is a comment |
+
+**Ctrl+Enter** only applies in SQL editors, in editors created by "New SQL Query" on a connection, or in files you linked to a connection from the status bar: a regular JavaScript file is never hijacked.
+
+### Redis
+
+Commands as in `redis-cli`, with quotes and escapes (`SET "minha chave" 'valor com espaço'`, `\n`, `\xHH`). The reply becomes a table depending on the command: `HGETALL` → field/value, `ZRANGE … WITHSCORES` → member/score, lists → `#`/value, `INFO` → section/key/value; `SCAN`/`HSCAN` show the next cursor. An `OK` reply is shown as a status, except in `GET` and friends, where `OK` may be the stored value.
+
+Tree: numbered databases (with how many keys) → **folders by the `:` separator** → keys with type and TTL. Viewing a key's data uses the right command for its type (`GET`, `HSCAN`, `LRANGE`, `SSCAN`, `ZRANGE`, `XRANGE`).
+`SUBSCRIBE`, `PSUBSCRIBE` and `MONITOR` are not supported.
+
+### MongoDB
+
+A `mongosh`-style shell, in JavaScript:
+
+```js
+db.cliente.find({ idade: { $gt: 18 } }, { nome: 1 }).sort({ nome: 1 }).limit(20)
+
+use outro_banco
+show collections
+
+const ana = await db.cliente.findOne({ nome: "Ana" });
+const pedidos = await db.pedido.countDocuments({ cliente: ana.nome });
+({ nome: ana.nome, pedidos })          // the value of the LAST expression is the result
+```
+
+- Helpers: `ObjectId()`, `ISODate()`, `NumberLong()`, `NumberInt()`, `NumberDecimal()`, `UUID()`, `Timestamp()`, `BinData()`, `MinKey()`/`MaxKey()`; also `db.getSiblingDB()`, `db.getCollection()`, `db["name-with-hyphen"]`, `use`, `show dbs`, `show collections`.
+- Cursors (`find`, `aggregate`) accept `sort`, `limit`, `skip`, `project`, `hint`, `batchSize`, `maxTimeMS`, `collation`, `explain`, `toArray`, `itcount`, `forEach`.
+- Results become a table: columns = top-level fields (`_id` first), `ObjectId` as hex text, dates in ISO, `Long`/`Decimal128` as lossless text, objects and arrays as JSON in the cell.
+- The connection string (`mongodb://user:password@…` or `mongodb+srv://…`) goes **entirely to the secret store**.
+- Each block runs in its own script: variables do not pass from one block to another, and `use` only applies inside the block.
+- A `toArray()` that you write reads up to 100,000 documents (above that, an error explains why); the final result is always limited by `dbaser.maxRows`.
+
+> **Security.** The script runs in a `vm` context without `process`, `require` or `eval`: this protects against **accidents**, it is not a security barrier. A malicious script can escape (for example, `db.getName.constructor("return process")()`), exactly as in `mongosh` itself, which runs arbitrary JavaScript. **Do not run scripts from unknown sources.**
+
+### Databricks
+
+Connection by **personal access token**, **OAuth login through the browser** or **machine OAuth** (service principal): server (*Server hostname*), the SQL warehouse's HTTP path, credential, and optional default catalog/schema. Tree: catalogs → schemas → tables/views → columns (Unity Catalog through `information_schema`; `hive_metastore` through `SHOW TABLES`/`DESCRIBE TABLE`).
+
+**Actual status:** the user connected with a token on a real workspace; the **automated tests** still run without a workspace. What they verify:
+- the driver logic (types, exact `BIGINT`/`DECIMAL`, row limit, cancellation, tree, errors) against a fake SDK that imitates `@databricks/sql`;
+- that the real SDK loads inside the VS Code host and that a nonexistent host fails immediately with a clear message;
+- in the real SDK: a nonexistent host takes ~30 s to fail (which is why there is a DNS check beforehand) and there are retries for up to 15 minutes with a wrong host/token (which is why there is a 60 s limit to connect).
+
+No automated coverage: the exact format of each returned type, the behavior of a stopped warehouse and `hive_metastore`. If something comes back strange (dates/timestamps, decimals, long queries), that is where to look.
+**OAuth:** both modes are only tested with the fake SDK (options passed to the SDK, validations, wait time); the browser login and the machine OAuth **were not exercised on a real workspace**. The browser-login token stays only in memory: a new login every VS Code session.
+Known limitations: the SDK returns each row as an object, so **columns with the same name merge** (the driver warns; use `AS`).
+
+### Databricks: authentication methods
+
+`How to authenticate`: **personal token** (default), **browser login** (user OAuth: opens the browser and waits up to 5 min) or **machine OAuth** (service principal: client ID + secret).
+
+## Table data tab
+
+In PostgreSQL, MySQL, SQL Server, SQLite, DuckDB and files, **Open Data** (the table's button in the tree) opens the table **in an editor tab**, with server-side filter, sort and paging, editing and foreign-key navigation. (**Preview in Panel** still exists: a quick, read-only `SELECT` in the bottom panel. Databricks only has the preview; MongoDB and Redis also open in the data tab: see [MongoDB and Redis in the data tab](#mongodb-and-redis-in-the-data-tab).)
+
+| Action | How |
+|---|---|
+| **Filter** | field at the top: the `WHERE` condition (`id > 10 AND nome LIKE 'A%'`), **Enter** applies it. A database error shows below, without clearing the grid |
+| **Sort** | click the header: ascending → descending → none; **Shift+click** adds columns. With no sort chosen, it reads by primary key (stable pages) |
+| **Paging** | ◀ ▶; size = `dbaser.previewRows` (200), which the **Per page** button changes on the spot (another value or all) — see [How many rows to fetch](#how-many-rows-to-fetch) |
+| **Edit** | **double-click** opens the value that is already in the cell, with the cursor **where you clicked** (a spot adjustment: nothing is selected, so typing does not erase the rest); **Enter** or **F2** open it with the cursor at the end; **typing** with the cell selected starts a new value; **Delete** sets NULL (with a range selected, on all its cells at once); **Enter/Tab** confirm, **Esc** cancels. A value with line breaks opens whole (the cell grows up to 10 lines; **Shift+Enter** adds a new line break). The **⤢** button next to the editor takes the text to the [value panel](#value-panel-long-text-and-json) |
+| **Insert / delete** | **+ Row**; **Delete** (the cell's row, or the ones selected by row number; Ctrl/Shift extend). A new row can be removed before saving |
+| **Save** | button or **Ctrl+S**: everything in one **transaction** — if any command fails (FK, UNIQUE, a row that disappeared), **nothing is written** and what you typed stays on screen. **Discard** clears the pending changes |
+| **Foreign key** | the **relationship icon** in the cell (or **Alt+F12**) **peeks** at the referenced record in a panel over the grid itself — see [Peeking at a foreign-key record](#peeking-at-a-foreign-key-record); **Ctrl+click** opens the referenced table already filtered to that record, in a tab; right-click → *Peek referenced record* / *Go to referenced record* / *Referencing records* (the way back, from PK to the child tables) |
+| **Context menu** | edit, NULL, view value, copy cell/selection/row (JSON), [**Copy as** and **Export**](#copy-as-and-export-only-what-you-choose) (scope × format), FK, insert, delete |
+
+Editing safety rules:
+- Rows are identified by the **primary key** (the *original* values, even if you edited the key itself). **A table without a PK, a view and files open read-only**, with the reason.
+- Each `UPDATE`/`DELETE`/`INSERT` must affect **exactly 1 row**; otherwise the transaction is rolled back (it warns "the row no longer exists" if another session changed or deleted it).
+- Binary, computed (GENERATED/computed/rowversion) and array columns are not editable. Numbers are sent as numbers (64-bit integers without loss); the rest, as a text literal escaped by the database's dialect (`E'…'` in Postgres, hexadecimal in MySQL when there is a backslash, `N'…'` in SQL Server).
+- Reloading/sorting/paging with pending changes **asks before discarding**. Closing the tab discards pending changes without asking.
+- Empty values: in a text column, empty is empty text; in number/date/UUID/JSON, empty is NULL (and an error in a NOT NULL column). Decimals use a dot.
+
+### MongoDB and Redis in the data tab
+**Open Data** on a MongoDB **collection** or a Redis **key** opens the same tab and the same grid (double-click to edit, **+ Row**, **Delete**, **Save**, **Discard**, filter, sort and paging). **Preview in Panel** remains read-only.
+
+**MongoDB** — each document is a row and the top-level fields are the columns (`_id` first and fixed; object and list appear as JSON; a missing field appears as NULL).
+- **Editing a cell** writes an `updateOne({ _id }, { $set })`. What you type becomes the **type the field already has**: ObjectId, date (ISO), Long, Decimal128, UUID, int, double (a double stays a double even with an integer value), bool and text. A number that does not fit in 32 bits becomes a Long, without losing precision. An invalid value (a malformed ObjectId, a date that does not exist, `abc` in an int) is refused **before writing**, with the field name, and nothing from the set is applied.
+- **Object and list**: edit the JSON in the cell (or in the value panel). What you **did not touch goes back with the original type** (an ObjectId or a date inside the object stay an ObjectId and a date); what you changed and was one of those types is converted back by the old type.
+- **+ Row** does an `insertOne` (a blank `_id` is generated by the server; if typed, it follows the column's type); **Delete** does a `deleteOne`. **Set to NULL** writes `null` (it does not remove the field).
+- **Filter** is a MongoDB object in shell syntax: `{ idade: { $gt: 18 } }`, `{ _id: ObjectId("…") }`, `{ criado: { $gte: ISODate("2024-01-01") } }`, `/regex/`. Sorting breaks ties by `_id`, so pages do not repeat or skip documents.
+- These are **read-only**: views, the `_id`, binary/regex/timestamp fields, and field names with a dot or `$`. The document is found by `_id` even when it is a number or text.
+
+**Redis** — each key type becomes a table:
+
+| Type | Columns | Edit | Insert | Delete |
+|---|---|---|---|---|
+| **string** | `value` | the value (**the TTL is kept**) | — | — |
+| **hash** | `field`, `value` | the value; the field name (renames) | `HSET` | `HDEL` |
+| **list** | `index`, `value` | the item (`LSET`) | `RPUSH` (at the end) | by position (several at once) |
+| **set** | `member` | the member (renames) | `SADD` | `SREM` |
+| **sorted set** | `member`, `score` | the score; the member (keeps the score) | `ZADD` (blank score = 0) | `ZREM` |
+| stream, JSON | — | read-only | | |
+
+- **The write is checked**: before applying, DBaser checks on the server that the item is still what was read (the item at list position 3, the field's value, the member) and runs everything in a `MULTI`/`EXEC` with `WATCH`. If another session touched the key, **nothing is written** and what you typed stays on screen.
+- The notice under the bar says the key's type, number of elements and **TTL**. The **filter** is a text that the field, value or member contains.
+- It reads up to **10,000 elements** per key (the notice says when there are more; sorting and filtering apply to those). A key with **binary** values (that are not UTF-8 text) is read-only, so that editing does not corrupt them.
+
+### Peeking at a foreign-key record
+In a data tab, a **foreign-key** cell **with a value** shows a **relationship icon** (three connected nodes) when the mouse is over it or when it is selected. The icon's tooltip is the equivalent query (`Relationship: select * from clientes where id = 4`). **Clicking the icon** (or **Alt+F12** on the cell, or *Peek referenced record* on right-click) opens a **floating panel right below the row**, with the record from the other table — columns with type and the record — **without opening another tab or losing your place in the grid**.
+
+- **Inside the panel**, columns that are also foreign keys have the same icon and open **another panel** below (up to 5 levels: *order item → order → customer → …*). **Esc** closes the deepest one; **✕** closes the panel and the ones inside it; **Open in tab** opens that table in a data tab, already filtered to the record.
+- The panel **follows the row** when the grid scrolls (and disappears when it leaves the screen), opens **upward** if there is no room below, and the grid stays usable: you can select and edit the rows above while it is open. A new page (sort, filter, paging, reload) closes the panels.
+- It works with a **composite key** (the icon appears on every column of the key and the panel shows the whole condition), and with a **not yet saved** value: typed an id and want to know if it exists before writing? Peek. If the row does not exist, the panel says *No record in … with id = …* instead of staying silent.
+- If the column is in **more than one** foreign key, the icon uses the first one with values and right-click lists them all.
+- The panel is **read-only** (to edit, *Open in tab*), brings up to 20 rows and reads with one query per record (the same one as *Go to the referenced record*); the target table is read once per tab. It applies where there is a data tab (PostgreSQL, MySQL, SQL Server, SQLite, DuckDB); the result of a typed query and the preview in the bottom panel know nothing about foreign keys and do not have the icon.
+
+## The grid: columns, selection, search and value panel
+
+Everything below applies to the results panel, to the data tab **and** to notebook outputs.
+
+### Column widths and order
+- **Drag the right edge of the header** to resize the column (from 48 to 2400 px). The guide line lights up on hover; releasing the handle **does not sort** the column.
+- **Double-click on the edge** fits the column to its content: the largest value among the loaded rows (up to 3000), the name (with the PK mark) and the type, up to 1000 px.
+- **Drag the header** to move the column: a ghost follows the mouse and a bar shows where it will land (the grid scrolls on its own near the edges). Less than 5 px is just a click (sorts).
+- **Right-click on the header**: *Sort ascending/descending*, *Remove sorting from this column*, *Fit this column / all columns to content*, *Restore automatic widths*, *Restore column order* and *Copy column name*.
+- Widths and order **stay as long as the columns are the same** (same names and types, in the same order): running the query again, sorting, filtering, paging and reloading the tab do not undo them; another query starts again on automatic. They only apply to what is open (they are not saved). **Copy all**, copying a selection and **Export** follow the column order shown on screen.
+
+### Sorting a query result
+Click the header: ascending → descending → original; **Shift+click** adds columns (the second breaks ties of the first). In a query result the sorting is **done here, on the loaded rows** (the database is not queried again); if the result was cut off by `dbaser.maxRows`, the notice reminds you that the order only applies to those rows. Numbers compare by **value** (`9` before `10`, exact decimals and 64-bit integers), text in natural order (`item 2` before `item 10`) and **NULL is always last**, in both directions. Running the same query again keeps the sorting. **Export** takes the rows in the order shown on screen. (In the data tab, sorting remains on the server.)
+
+### Selecting multiple cells
+**Drag** the mouse, **Shift+click**, **Shift+arrows** or **Ctrl+A**. The bar below shows the **count** (and how many are null) and, if there are numbers, the **sum, average, minimum and maximum** — with **exact** arithmetic (64-bit integers and `numeric` do not go through floating point: `0.1 + 0.2` gives `0.3`). Only real numbers (numeric columns) go into the calculation; the rest counts as a cell. Click a number in the bar to copy it. **Ctrl+C** copies the selection as a spreadsheet (tab-separated), in the format that pastes straight into Excel; the context menu also copies **with headers**. In the data tab, **Delete** with a range sets NULL on all the editable cells that accept NULL.
+
+### Searching cells
+**Ctrl+F** (or the **Find** button) opens a search strip above the grid: it highlights all the matches, shows `3 of 12`, **Enter** / **Shift+Enter** go to the next/previous (selecting the cell), **Aa** matches case, **.\*** uses a regular expression (an invalid one warns without breaking), **Esc** closes. It searches the **text that appears** in the loaded rows (in the data tab, the current page — for the rest use the server filter); it includes changes not yet saved and finds `NULL` by the text "NULL". It follows sorting and edits.
+
+### Value panel: long text and JSON
+**Alt+Enter**, the **Value** button, the context menu, or **double-click** on a cell that cannot be edited (query result, read-only) open a side panel that shows the cell's **whole** value and follows the selection. Text comes with line breaks and a character/line/byte count; **JSON** (an object/array from the database, or text that is a JSON document) comes **formatted and colored** — and JSON text is reindented **without rereading the numbers**, so `12345678901234567890` and `1.50` stay as they are. **Wrap** toggles line wrapping; **Copy** takes the value as it is and **Copy formatted** the indented JSON. Above 200 thousand characters the panel shows the beginning with a warning (Copy takes everything). The divider between the grid and the panel can be dragged.
+In the data tab, **Edit** turns the panel into a multi-line editor: **Ctrl+Enter** applies, **Esc** gives up; the value is validated by the column's type (invalid integer, invalid JSON: the message appears in the panel and the text stays). JSON from a `json/jsonb` column opens formatted and is written compact; if you do not touch the text, nothing becomes a change.
+
+### How many rows to fetch
+The **Limit: 200 ▾** button (next to the counter, in the grid's bar) chooses how many rows the query brings. The default is **200** (`dbaser.maxRows`), which also applies to notebooks.
+- **Menu**: 100, 200, 500, 1,000, 5,000, 10,000, 50,000, **Other value…** (asks for the number; accepts `500`, `1,000` or `all`) and **All rows**. The current value comes with ✓; a typed value (300, for example) goes into the list, in the right place.
+- **Truncated result**: when the query has more rows than the limit, the counter shows **`200+ rows`** highlighted and the notice below says there is more in the database; clicking the `200+` opens the same menu. It is exact: the database returns one extra row just to know whether there is more, so a result of exactly 200 rows is **not** marked as truncated.
+- **Choosing a limit saves the setting and reruns the query right away**, only when needed: if the result already came whole and the new limit fits, the database is not even queried. The query is only rerun if it **only reads** (`SELECT`/`WITH` without writes, in SQL databases). `INSERT … RETURNING`, DDL, Redis and MongoDB are **never rerun**: the limit is saved, a notice explains, and it applies on the next execution. The rerun does not go into the history.
+- **All rows** goes up to `dbaser.allRowsLimit` (1,000,000): they stay in the memory of VS Code and of the grid, so there is a cap, so that a `SELECT *` on a table with millions of rows does not bring anything down. If it goes past the cap, the notice says it was the cap and how to change it. In the settings, `dbaser.maxRows` = `0` means "all".
+- In the **data tab** the button becomes **Per page: 200 ▾** and changes the page size (`dbaser.previewRows`), reloading page 0 (and asking before discarding pending changes). "All" = everything on a single page, up to the cap.
+- **Exporting** a truncated result asks whether to take **only the loaded rows** or **all** (it reruns the query, in the original order, up to `dbaser.exportMaxRows`).
+- If the project (`.vscode/settings.json`) already defines the value, the button writes there: the project setting beats the user's, and writing to the user's would change nothing.
+
+### Copy as and export only what you choose
+**Right-click** a cell → **Copy as** or **Export**. Both first open the **scope** and then the **format**:
+
+| Scope | What it takes |
+|---|---|
+| **Selected cells (n)** | only the marked rectangle, with the columns you marked |
+| **Selected rows (n)** | the **whole** rows where there are marked cells — or the ones you chose by row number (Ctrl/Shift), even if non-contiguous |
+| **All rows (n)** | everything that is loaded (in the data tab, the current page; when **exporting**, the usual question: page or whole table) |
+
+It comes out **the way it is on screen**: columns in the order you dragged them, result in the chosen order and, in the data tab, with the changes not yet saved. **Copy as** puts the text on the clipboard and reports it in the status bar (`3 rows × 2 columns copied as Markdown`); **Export** writes the same text to a file, only asking where.
+
+| Format | Copy | Export | What comes out |
+|---|:-:|:-:|---|
+| Text, without / with headers | ✔ | | tab between columns: pastes straight into a spreadsheet |
+| Comma-separated list | ✔ | | all values, row by row, without quotes, NULL disappears: `4712, 1345, 5432` |
+| CSV | ✔ | ✔ | RFC 4180, separator from `dbaser.csv.delimiter` |
+| JSON / compact JSON | ✔ | ✔ | list of objects, indented or on a single line |
+| Markdown | ✔ | ✔ | GFM table with aligned columns, numbers on the right, `\|` escaped, a line break becomes `<br>` |
+| HTML / styled HTML | ✔ | ✔ | `<table>`; the styled one carries inline styles (border, header, alternating rows) and pastes well into e-mail and documents |
+| XML | ✔ | ✔ | one `<row>` per row and one element per column (a name that is not an element name becomes a valid one, with the original in `name="…"`); NULL becomes `null="true"` |
+| SQL INSERT | ✔ | ✔ | one `INSERT` per row (see below) |
+| SQL IN | ✔ | ✔ | the `column IN (...)` condition (see below) |
+| Excel, Parquet | | ✔ | same as the **Export…** button (types preserved) |
+
+- **NULL**: in CSV and text it is empty (spreadsheet standard); in Markdown and HTML it is written out as `NULL`, so it is not confused with empty text.
+- **SQL INSERT** uses the quoting and literals **of the connection's database** (backtick in MySQL, `[brackets]` and `N'…'` in SQL Server, `E'…'` in PostgreSQL when there is a backslash); a number comes out without quotes by the column's type, and text with an apostrophe or an attempt to escape from the literal comes out escaped. The table is the data tab's or, in a query result, the one in the `FROM` when it is **only one** (no join or subquery on another table); otherwise DBaser **asks for the name** (`schema.table`, remembering the last answer) and the status bar says which table was used. Only the scope's columns go in.
+- **SQL IN** with one column: `"id" IN (3, 1, 2)`, without duplicates, in the order they appear; NULL never matches `IN`, so it becomes `("id" IN (1, 2) OR "id" IS NULL)`. With **several columns** there is no `IN` that works in all databases: one combination per row comes out, joined by `OR` (`("a" = 1 AND "b" = 'x') OR (…)`), also with `IS NULL` wherever there is a NULL. The result already comes in parentheses when it has `OR`, so it pastes after an `AND` without changing the meaning.
+
+### Zebra rows
+The grid bar's **Zebra** button toggles a background on odd rows (results panel and data tabs). It applies to **all** open grids and is saved in the `dbaser.zebraRows` setting (off by default); changing the setting also turns it on and off. The selection, search matches, pending changes and the hover highlight stay on top of the alternating background.
+
+### While a query runs, and commands that return no table
+
+While a query runs — in the results panel **and** in a notebook output — the grid shows a **placeholder**: an animated bar, the **elapsed time** (`3.2 s`, `42 s`, `1 min 05 s`), the **command** being run (and *Running command 2 of 3…* in a script) and a **Cancel** button. So a long query is never a blank panel. In a notebook the finished outputs of the cell stay on screen while the next command runs.
+
+A command that returns no table (INSERT, UPDATE, DELETE, DDL…) shows the success message (`3 rows affected.`) **and the command that was executed**, below it, in a box that keeps the line breaks (with *Copy command*). It is the same in the panel and in notebook outputs, which helps when a script has several commands and only the last result is shown.
+
+### Editing a query result
+
+A query result is **editable** when the query reads **one table** and brings the table's **whole primary key**: `select * from users`, `select id, name from users where age > 30 order by name`, `select u.id, u.name from users u`. The grid then works like the data tab: double-click (or Enter/F2/just typing), **NULL**/**DEFAULT**, **+ Row**, **Delete**, **Save** (one transaction, all or nothing; each UPDATE/INSERT/DELETE must affect exactly one row) and **Discard**. After saving, the query **runs again** (same row limit; not recorded in the history) and the grid keeps the scroll, the column widths and the order.
+
+- Only columns that come straight from the table are editable; a computed or renamed column (`upper(name)`, `name AS nome`) stays read-only. A new row only fills the columns of the SELECT (the others take their defaults), and **+ Row** is off if a NOT NULL column without a default is missing from the SELECT.
+- **Not editable**, silently, because it is not a plain read of one table: joins, `UNION`, `GROUP BY`/`HAVING`/`DISTINCT`, aggregates, window functions, a subquery or CTE as the source, and anything that is not a `SELECT`. When it **is** a plain read of one table but cannot be edited, the grid says why: *To edit these rows, include the primary key column(s) (id) in the SELECT*, a table with no primary key, a view, a file.
+- With unsaved changes, **sorting is blocked** (save or discard first) and changing the row limit asks before discarding them.
+- PostgreSQL, MySQL/MariaDB, SQL Server, SQLite and DuckDB, in the results panel **and in notebook outputs**. MongoDB and Redis results are not edited (use the data tab). A table name without a schema is resolved as the database does (search_path, current database, default schema); the table's description is read from the catalog once and kept for ~20 s per connection.
+
+## Export
+
+The **Export…** button (results panel and data tabs) or the **DBaser: Export Result** command: **CSV**, **Excel (.xlsx)**, **Parquet**, **JSON** (indented or compact), **Markdown**, **HTML** (plain or styled), **XML**, **SQL INSERT** and **SQL IN**. To export only a part (selected cells or rows) or choose the format directly, use the context menu: [Copy as and export only what you choose](#copy-as-and-export-only-what-you-choose).
+- In the data tab you choose **the current page** or **all rows** (with the current filter and order, up to `dbaser.exportMaxRows` = 1,000,000, with a warning if it cuts off). In the panel, it exports the rows that are there; if the result was cut at the limit (`dbaser.maxRows`) and the command only reads, it asks whether to take **only the loaded ones** or **all** (it reruns the query, up to `dbaser.exportMaxRows`), and the final notice says when it came out truncated. It comes out **the way it is on screen**: columns in the order you dragged them and, in the panel, the rows in the chosen order.
+- **CSV**: RFC 4180 (doubled quotes, line breaks preserved, empty NULL); separator in `dbaser.csv.delimiter` (`,` `;` or tab) and BOM in `dbaser.csv.bom` (Excel in Portuguese opens it directly with `;` + BOM).
+- **Parquet and Excel** go through the embedded DuckDB and **keep the types** (64-bit integer, exact decimal, boolean, date, timestamp). If a column has a value that does not fit the declared type, only that column falls back to text — it never silently becomes NULL. Excel needs DuckDB's `excel` extension (downloaded the first time).
+- **JSON**: list of objects; 64-bit integers and decimals remain as text (that is how they arrive, without loss). Repeated columns get `_2`, `_3`.
+
+## Database dump
+
+**Dump Database…** (right-click on the connection, on a database or on a schema — the same places as the *ER Diagram*) writes a **SQL script** with the structure and the data, without depending on `pg_dump`, `mysqldump` or any installed program, and it uses the connection as it is (including the SSH tunnel). It works for **PostgreSQL, MySQL/MariaDB, SQL Server, SQLite and DuckDB**.
+
+Questions, in this order (the dialogs **do not close when focus changes**):
+1. **What to include**: structure and data (default), structure only, or data only (INSERTs for tables that already exist).
+2. **Which tables and views** (all checked; the search box filters). Views go in with the structure only.
+3. **Extras**: functions, procedures, types and sequences · triggers · permissions (GRANT/DENY and owner; off by default, because it fails when restoring on a server without those users) · DROP what already exists before creating · compress into `.sql.gz`.
+4. **Where to save** (DBaser remembers the last folder).
+
+A progress bar shows the table and the total rows and has **Cancel** (the partial file is deleted). At the end: *Open* or *Show in folder*. **While the dump runs, the connection is busy** (other queries on it wait). It reads 300,000 rows (24 MB of script) in under 1 s against the local test databases, in pages by primary key (no `OFFSET`) and with constant memory use: you can dump a table larger than memory.
+
+**The script's order** (restoring does not depend on the order of the tables): session settings → schemas → (DROP) → types, sequences, functions, procedures → tables, views and partitions → **data** → indexes, foreign keys, triggers and permissions → events. Foreign keys and triggers come after the data, so loading does not fire triggers or complain about order. After the load: PostgreSQL fixes the sequences (`setval` on serial/identity columns and on standalone sequences) so the next INSERT does not repeat an id; SQL Server turns on `IDENTITY_INSERT` for tables with an identity; MySQL turns off key checking during the load.
+
+**How the data comes back identical.** The value the driver delivers (date in ISO and UTC, binary cut at 64 bytes...) is no good as a backup, so the dump asks the database itself for each column's text (`col::text`, `CAST(col AS CHAR)`, `HEX(col)`, `quote(col)`, `CONVERT(…)`) and returns it as a quoted literal, which the database converts to the column's type. Numbers and plain text come out as they are; NULL, quotes, backslash, line break, emoji, binary, dates with time zone and microseconds, JSON, lists, uuid, enum, `bigint` and `numeric` at the extremes, `NaN`/`infinity` were tested.
+
+**To restore**: open the `.sql` in a SQL editor **bound to the target database** and run it (DBaser splits it into commands, respecting `BEGIN … END`, `$$ … $$` and `GO`). The `.sql.gz` has to be decompressed first. In SQL Server the script is for the database that is selected in the target's session.
+
+**Limitations** (the dump's own; the general ones are at the end):
+- It is a **logical SQL dump**, not a physical backup: no `pg_dump -Fc`/parallel `pg_restore`, no PostgreSQL *large objects*, no server users and roles, no extensions (the script does not do `CREATE EXTENSION`), no storage options (tablespace, filegroup — they become `PRIMARY`).
+- The table is read **in pages, not in a single snapshot**: if another session changes the table during the dump, it can come out inconsistent across tables (and, in a table **without a primary key**, repeat or skip rows — there the read uses `ctid`/`rowid`/`OFFSET`). Do it with the database idle or without writes.
+- Columns that the database **computes** (generated, SQL Server's `timestamp`/`rowversion`) are left out of the INSERT. Types the dump does not know how to read back (SQL Server's `geography`/`geometry`, `sql_variant`) come out **NULL**, with a warning at the end of the file; MySQL stores geometry as WKT (the SRID is lost).
+- SQL Server and DuckDB sequences restart from the start value (PostgreSQL and MySQL continue from the last value used).
+- MySQL routines' `DEFINER` and PostgreSQL's owner/`GRANT` go as they are: when restoring with another user, remove those lines.
+- It does not dump Redis, MongoDB, Databricks or files (CSV/Parquet).
+- **Verified working** against the test databases (PostgreSQL 17, MySQL 8.4, SQL Server 2022, SQLite and DuckDB in-process): the test does the dump, **deletes the original, restores the script** and compares the data and behavior (trigger, autoincrement, identity, function, partitions). It was not compared with the output of `pg_dump`/`mysqldump` and was not tested with large production databases.
+
+## Unsaved queries are not lost
+
+A query you typed in an **untitled** file (`Untitled-1`, the usual Ctrl+N) and have not saved yet **comes back after reloading the window** (*Developer: Reload Window*) **or after closing and reopening VS Code**: the text, the language and the connection bound to the editor.
+
+**Why.** VS Code keeps the text of unsaved files on its own (*hot exit*), but **not in the extension development window** (the one F5 opens — it does not register a backup folder for it) nor with `files.hotExit` turned off: there the tab comes back, with the connection bound, but **empty**. That is why DBaser keeps its own copy.
+
+- **When it saves**: at every 300 ms pause in typing (and one last time on reload/close), only for untitled queries: SQL, or the editor you bound to a connection (Mongo, Redis). Plain text without a connection and files that already have a name are not included (a saved file with pending changes keeps relying on VS Code's *hot exit*).
+- **When it deletes**: when you **close the tab** (you discarded it) or **save to a file**, and when the editor becomes blank. It keeps up to 50 per folder, for 30 days, up to 2 million characters each.
+- **On return**: a tab that VS Code restored **empty** gets the text back; a draft **without a tab** (VS Code was closed) is reopened in a new tab, already bound to the connection, and a notice says how many were recovered. A tab that VS Code already restored **with** text (normal window) stays as it is, and the same text is not opened twice.
+- **Where it lives**: `unsaved-queries.json` in the extension's global storage folder (in your VS Code profile), **in plain text** — like VS Code's own backups, so do not type a password into an untitled query thinking it goes away. Each open folder (and the window without a folder) has its own drafts.
+- **Turning it off**: `dbaser.keepUnsavedQueries` (on by default).
+- **Limits**: two windows open at the same time **on the same folder** (or two windows **without a folder**) share the drafts, and the second may reopen what the first is already showing. The **result** that was in the panel does not come back (only the query; just run it again). That is why DBaser now starts together with VS Code (`onStartupFinished`), and not only when a SQL file is opened.
+
+## Query history
+
+Each execution (success or error, with time and row count) is stored, most recent first; repeating the same text on the same connection moves the entry up instead of duplicating it, and the entry shows how many times it ran (`ran 3 times`; the time, rows and result shown are the last run's). The **DBaser: Query History** command (clock icon in the tree and editor toolbars): search by text/connection/error, **Enter** opens it in an editor already bound to the connection, buttons to copy and remove. **Clear Query History** empties everything. Limit in `dbaser.historyLimit` (500). Table previews and the tree are not included.
+
+## Excel: one table per sheet
+
+In an `.xlsx` file with several visible sheets, each one becomes a table `file_Sheet` (hidden or empty sheets are left out); with just one, the table takes the file's name.
+
+## PostgreSQL: all databases on the server
+
+On the connection, **Databases shown in the tree → All databases on the server** (default: only the given one). The root of the tree starts listing the databases (template ones and the ones without connect permission are left out); each opens in **its own session** (PostgreSQL does not switch databases inside a session), so new query, open data and preview on a database run on it. Disconnecting the connection drops all the sessions.
+
+## Autocomplete
+
+In the query editors, suggestions come from the **database schema** (read through the same tree as the sidebar and kept for 5 min):
+
+- **SQL** — after `FROM`/`JOIN`/`INTO`/`UPDATE`: tables, views and schemas (the connection's default schema/database, and the others so you can type `schema.`). After `SELECT`/`WHERE`/`ON`/`BY`/`SET`: columns of the tables **named in the command** (with type; columns of the same name in two tables also appear as `alias.column`), aliases, database functions and keywords. `alias.` and `schema.table.` list columns; `INSERT INTO t (` lists the columns of `t`. Names that need quotes come with them (`"Pedidos"` in PostgreSQL, `[meu campo]` in SQL Server, backticks in MySQL).
+- **MongoDB** — `db.` → collections and methods; `db.collection.` → the collection's methods; inside `find({ … })`/`aggregate([…])`/`updateOne(…)`: **fields** (sampled from the first documents) and `$…` operators; also `db.getSiblingDB("other").…` and `"$field"` in pipelines.
+- **Redis** — command names at the start of the line (with the syntax alongside).
+- **Notebooks** — inside the cells, with the notebook's connection.
+
+`CREATE`/`ALTER`/`DROP` run by DBaser and the **Refresh** button forget what was read. If the server takes longer than 3 s, only keywords are offered and the rest appears on the next keystroke.
+
+## Execution plan (EXPLAIN)
+
+Right-click in the editor (or the icon in the editor toolbar) → **Explain Execution Plan**: the plan of the command under the cursor (or of the selection) opens in a text document beside it. It is the **estimated** plan: the command does not run (explaining a `DELETE` deletes nothing). **Explain with ANALYZE** actually runs it and brings real times and rows — only for `SELECT`/`WITH` without writes, and with confirmation. PostgreSQL (`EXPLAIN`/`ANALYZE, BUFFERS`), MySQL (`FORMAT=TREE`, `ANALYZE`), SQL Server (`SHOWPLAN_TEXT`, estimated only), SQLite (`QUERY PLAN` as a tree), DuckDB, Databricks (`FORMATTED`).
+
+## SSH tunnel
+
+On PostgreSQL, MySQL, SQL Server, Redis and MongoDB connections: **SSH tunnel → Connect through an SSH server**, and then the SSH server/port/user and **private key** (with or without a passphrase), **password** or **SSH agent**. The database's server and port now apply **from the SSH server** (`localhost` = the bastion itself). Passwords and passphrases go to the secret store.
+
+- The **SSH server's key** is confirmed the first time (it shows the `SHA256:…` fingerprint) and stored; if it changes, DBaser warns and only proceeds if you trust it again. **DBaser: Forget Trusted SSH Servers** clears the list.
+- Before connecting the database, the tunnel tests whether the SSH can reach the destination, and the errors come out in the display language (login refused, SSH down, `AllowTcpForwarding` off, destination unreachable).
+- If the SSH drops, the next action reconnects on its own (opening another tunnel). Disconnecting closes the tunnel.
+- MongoDB: the connection string must have **one** server (`mongodb://host:port`); `mongodb+srv://` and server lists are refused; DBaser adds `directConnection=true`.
+- With SSL validating the certificate, the name checked is the real server's (not `127.0.0.1`).
+
+## Compare data
+
+On table (or view) A: **Select to Compare Data**; on B: **Compare Data with the Selected One**. It works **across different databases** (PostgreSQL × SQLite × a CSV…). You mark the key columns (the primary key comes already marked) and DBaser reads both tables (up to `dbaser.compareMaxRows`, 200,000, from each side), matches the rows by the key and shows **only the ones that differ** in VS Code's diff editor (rows only in A / only in B / with different fields). Values are compared by what they mean (`10.50` = `10.5`, `true` = `1`, `2024-05-01T10:20:30Z` = `2024-05-01 10:20:30`). Afterwards, **Script to make B match A** (or A match B) opens in a SQL editor bound to the target database with `DELETE`/`UPDATE` (only the columns that differ)/`INSERT` inside a transaction — **nothing is executed on its own**.
+
+## Notebooks
+
+**New Notebook** (the connections' title bar, or right-click on the connection): a `.dbnb` file with SQL cells (or Mongo JavaScript / Redis commands, depending on the connection) and text cells (markdown). Each **connection is a "kernel"** in VS Code's list; the chosen one is saved in the file and picked again on open (by id, or by name if the file came from another machine). A cell with several commands shows **one output per command**, and each output is **the same grid as the results panel**: resize and reorder columns, sort, search (Ctrl+F), value panel, zebra rows, selection totals, **Copy all** / copy as…, **Export…**, the **Limit** button and, when the query reads one table with its primary key, **editing and Save** (see [Editing a query result](#editing-a-query-result)). The output opens **right below the cell you just ran**, as tall as its rows (up to a ceiling), and a handle under it changes the height. **Ctrl+Enter** (and the cell's run button, **Shift+Enter**, *Run All*) all do the same thing: run the cell and show the grid under it, never in the bottom panel. A plain HTML table and a text copy (up to `dbaser.notebookRows` rows) stay in the output as alternatives for viewers without the grid (*Change presentation*). An error becomes an error output; executions go into the history. The file stores only the code (no outputs).
+
+## ER diagram
+
+The **ER Diagram** button (icon next to the name, or right-click) on the **schema** (PostgreSQL), on the **database** (MySQL; SQL Server: the whole database or one schema) and on the **connection** (SQLite; DuckDB also on the schemas). It opens in a tab:
+
+- Each table shows its columns with type and the **PK** / **FK** marks; views appear dashed. Relations use "crow's foot" notation (many) / bar (one), with a circle when the foreign key accepts NULL; hover to see the constraint name. Composite keys and self-relations work.
+- The layout is automatic: referenced tables to the left of those that reference them, ordered to cross as little as possible, relations that skip columns route around the tables in between, tables with no relations in a grid at the bottom.
+- **Drag** a table (the relations follow; the position is saved per connection/schema) · dragging the background pans, the **mouse wheel** zooms · **click** on a table or relation highlights what is connected to it (Esc clears) · **Ctrl/Shift+click** adds or removes a table from the selection · **double-click** opens the table in the data tab.
+- **Hovering** over a relation, or over a column that has a relation (foreign key or the referenced column), lights up the relation and the **columns at both ends** (a composite key lights up all of them) and fades the others; a balloon shows `pedido.cliente_id → cliente.id`.
+- **Side panel** (**Details** button): selecting a table shows columns (type, null, auto, generated) with `→ table.column` / `← who uses it`, the incoming and outgoing relations (clickable) and the **indexes** (name, unique/primary, method, columns, definition), read from the server on the spot. With a relation selected it shows the columns and whether it is mandatory or optional; with several tables, the set.
+- **Neighborhood focus** (**Focus**, shortcut **F**, or the button in the side panel): redraws only the selection and the tables within up to **N levels** of relation (1 to 4, or all), following **parents and children**, **parents only** (what the table references, and what that references…) or **children only** (who references it…). With several tables selected, it adds up the neighborhoods. The bar shows "focus: …" and **Exit focus** goes back to the whole diagram; the focus layout is temporary (it does not overwrite the one you arranged). Mermaid, DDL and the images of what is on screen apply to the focus.
+- **Mermaid** and **DDL** (buttons in the bar and in the panel): copy to the clipboard, **of the selected tables** (with no selection, of all of them — or only of the focus), the `erDiagram` diagram (cardinality, solid/dotted line) and the **full DDL read from the database**, and offer to open it in an editor (the DDL already bound to the connection).
+  - **Full DDL**: defaults, identity/serial, generated columns, CHECK, UNIQUE, primary keys, **foreign keys with ON DELETE/ON UPDATE**, indexes (partial, DESC, INCLUDE) and, in PostgreSQL, comments and collation; views with their definition. PostgreSQL and SQL Server are assembled from the catalogs; MySQL uses `SHOW CREATE`; SQLite and DuckDB return the stored text (DuckDB with the sequences that the defaults use). Tables come out referenced-first (where the keys go inside the `CREATE`) or with the keys/indexes in commands at the end; in SQL Server the commands are separated by `GO`.
+  - **Triggers**: the text of each one, in the **Triggers** section (a disabled trigger comes out with the corresponding `DISABLE TRIGGER`). In PostgreSQL, the **functions** they call come along, before the tables (those from extensions and the system are left out). DBaser runs this script because the command splitter now understands `BEGIN … END` bodies (see below).
+  - **Partitions**: PostgreSQL (`PARTITION BY` on the parent, one `CREATE TABLE … PARTITION OF` per partition with the exact bound or `DEFAULT`, sub-partitions, the parent's indexes without `ONLY` so they are born on the partitions; up to 2000 partitions, with a warning if exceeded); MySQL (they already come inside `SHOW CREATE TABLE`); SQL Server (`CREATE PARTITION FUNCTION` and `SCHEME` before the tables and `ON schema(column)` on the table and indexes; filegroups become `[PRIMARY]`, with a warning). Traditional PostgreSQL inheritance (`INHERITS`) comes out with an ordering warning.
+  - **Permissions** (the **Permissions** section, always the last, so it can be cut off): PostgreSQL — owner (`OWNER TO`), table and column `GRANT` (with `WITH GRANT OPTION`), row-level security (`ENABLE/FORCE ROW LEVEL SECURITY`) and `CREATE POLICY`; MySQL — table and column `GRANT`; SQL Server — object and column `GRANT`/`DENY`. **The script stops if the user/role does not exist at the destination**: create them beforehand or delete the section. SQLite and DuckDB have no permissions.
+  - **Options**: `dbaser.ddl.triggers` and `dbaser.ddl.permissions` (default: on); when off, the section disappears and a notice remains with the number of triggers omitted.
+  - **Not included**: standalone routines and types (only the functions called by triggers in PostgreSQL), events, storage/tablespace options. What could not be read from the database (busy connection, error) comes out as a structural skeleton, with the reason in a comment.
+  - A test recreates the DDL read into a new schema **in all 5 databases** and checks the structure, indexes and **behavior** (auto id, defaults, generated column, CHECK, UNIQUE, ON DELETE CASCADE/SET NULL, view, the trigger firing and the disabled one staying disabled, each row landing in the right partition, the GRANTs, the row policy).
+- **Group: by schema** (appears when the diagram mixes schemas, on by default): a dashed box with the name around each schema's tables, the most referenced first; relations between schemas that would pass behind a table detour through a lane above or below the diagram.
+- **Find table** (Enter goes to the next one), **Columns: all / keys only**, **Views** toggles, **Rearrange** (discards the arranged positions), **Fit** to the window, **Refresh** (rereads the schema).
+- **SVG** (vector, self-contained) and **PNG** (2× resolution) with fixed light-background colors, good for documentation.
+- A relation that points to another schema shows the table over there as **external** (faded, with only the referenced columns). The schema is read **at once** (2 queries in PostgreSQL/MySQL/SQL Server). Above `dbaser.erdMaxTables` (300) the ones most connected by relations stay, with a warning.
+
+## Known limitations
+
+The complete list, by area. The short version is in the [README](../README.md#known-limitations).
+
+
+- **PostgreSQL**: by default one connection = one database; to see them all, choose "All databases on the server" on the connection.
+- **Data tab**: it does not edit Databricks (no tab yet); in **MongoDB** it is not transactional (the changes in a Save are checked beforehand, but if the server fails midway the earlier ones stay written; the notice says how many), it does not create new fields through the grid (use the editor) nor remove a field (NULL writes `null`), and the columns come from the page's documents (a field that only exists on other pages does not appear); in **Redis** it reads only the first 10,000 elements of each key and does not edit stream, JSON or TTL; it does not edit binary, computed or array columns; no cell-by-cell undo (Ctrl+Z) (use **Discard**); closing the tab discards pending changes without asking; the filter is the `WHERE` condition as text (no visual builder); the result of a query typed in the editor is editable only when it is a plain read of one table with its primary key (see [Editing a query result](#editing-a-query-result)), and its sorting only applies to the loaded rows (the data tab sorts on the server).
+- **Autocomplete**: it does not know CTEs or subquery columns (`FROM (SELECT …) x`); with PostgreSQL on "all databases" it only completes inside a database opened through the tree (the root connection has no default schema); the catalog is valid for 5 min (DDL done outside DBaser only shows up later, or with **Refresh**).
+- **EXPLAIN**: Mongo and Redis do not have it; in SQL Server and SQLite only the estimated plan.
+- **SSH tunnel**: tested with an SSH server built by the test itself (`ssh2`) and **not with a real OpenSSH**; no `ProxyJump`/multiple hops, no `~/.ssh/config`; the key's passphrase only by field (it does not ask on the spot).
+- **Compare data**: only tables/views from SQL databases and files (not Redis/Mongo/Databricks); both tables go into memory; dates with a time zone other than UTC are not normalized (they appear as different); the script does not handle dependencies between tables (FKs).
+- **ER diagram**: the full DDL does not include standalone routines, events or storage options; the filegroup of SQL Server partitions becomes `PRIMARY`; a partitioned heap in SQL Server is not read; a GRANT to a user that does not exist at the destination makes the script stop; it reads one table at a time (in huge schemas it takes a few seconds) and is written for the **same engine** (it does not translate types between databases); in PostgreSQL a partitioned table comes out without the `PARTITION BY` clause; the side panel reads the indexes of one table at a time (there is no "see all the schema's indexes"); grouping by schema only exists when the scope mixes schemas; relations between schemas that detour go through a lane outside the diagram (with many relations this becomes a bundle of parallel lines); SQL databases only (Redis/Mongo/Databricks do not have it); relations coming from **other** schemas into the scope do not appear (only the ones leaving it); the automatic layout is not optimal in schemas with hundreds of relations (use **Columns: keys only**, drag and save the layout); relations are the ones **declared** in the database (real foreign keys — it does not guess from column names); the on-screen appearance with the VS Code theme (colors) has no automated test (the export has fixed colors).
+- **Notebooks**: the output grid is the interactive one, but no charts (on purpose); the file does not store outputs. Editing an output saves to the database and repeats the command in that output; a cell run again replaces its outputs.
+- **Editing query results**: only a plain SELECT of one table with its whole primary key (no joins, grouping, DISTINCT, window functions or CTEs); only the main database of SQLite/DuckDB (not attached ones or temporary tables); not MongoDB/Redis. If the query is repeated after a successful Save and fails, the changes are saved and the grid shows the error.
+- **MySQL**: edit rollback only applies to InnoDB tables (MyISAM ones write each command immediately).
+- **SQL Server**: `decimal`/`numeric`/`money` arrive as a JS number (>~15 digits lose precision; `bigint` is exact, but in T-SQL the literal `9223372036854775807` is `numeric`). `datetime2` loses precision below milliseconds; `datetimeoffset` is shown in UTC.
+- **MySQL**: scripts with the `DELIMITER` command are not understood; **triggers and routines with `BEGIN … END` work** (the splitter treats them as a single command, in MySQL, SQLite and SQL Server — in the query editor too). MariaDB should work (same protocol), but was not tested.
+- **Redis**: binary (non-UTF-8) replies may arrive altered; the tree reads up to 10,000 keys per folder and only fetches type/TTL for up to 300 keys per folder; no Cluster/Sentinel.
+- **MongoDB**: the shell covers the common operations (CRUD, aggregation, indexes, `runCommand`); it is not a full `mongosh` (no `sh.*`, `rs.*`, `print`, `load`). `mongodb+srv` not tested (the string is passed on to the driver).
+- A batch with several result sets shows the last one.
+- Excel: hidden and empty sheets are left out; the header is detected by DuckDB (first row).
+- **Connection form**: the type icons are **initials in a circle**, not logos; discovery only reads `.env*` files (not `docker-compose.yml`, `appsettings.json`, `database.yml`…) and only from the open project; **Test** has a 30 s limit and opens a separate connection (it does not use the tree's); connection strings for types with no known URL format (Databricks, files) are not read, only copied (Databricks); the appearance with your VS Code theme has no automated test (the colors come from the theme variables; it was checked in a screenshot of the page only, with a dark test theme).
+- SQLite: no read-only option in the form; foreign keys stay **on**.
+- Only the Windows x64 package is built: DuckDB ships a native binary per platform, so macOS and Linux packages must be built (and tested) on those systems.

@@ -1,0 +1,113 @@
+# Referência do DBaser
+
+[English](reference.md) · Comandos, configurações e atalhos de teclado. Esta página é **gerada** a partir do `package.json` por `npm run docs`; não edite à mão. O resto está no [guia do usuário](user-guide.pt-BR.md) e no [README](../README.pt-BR.md).
+
+## Comandos
+
+Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também aparecem na árvore de conexões e nos menus do editor.
+
+| Comando | ID |
+|---|---|
+| Nova conexão | `dbaser.addConnection` |
+| Atualizar | `dbaser.refresh` |
+| Editar conexão | `dbaser.editConnection` |
+| Copiar string de conexão | `dbaser.copyConnectionString` |
+| Descobrir conexões (arquivos .env) | `dbaser.discoverConnections` |
+| Remover conexão | `dbaser.removeConnection` |
+| Conectar | `dbaser.connect` |
+| Desconectar | `dbaser.disconnect` |
+| Nova consulta SQL | `dbaser.newQuery` |
+| Escolher conexão deste editor | `dbaser.selectConnection` |
+| Executar consulta | `dbaser.runQuery` |
+| Explicar plano de execução | `dbaser.explainQuery` |
+| Explicar com ANALYZE (executa a consulta) | `dbaser.explainAnalyze` |
+| Cancelar consulta | `dbaser.cancelQuery` |
+| Abrir dados | `dbaser.openTable` |
+| Prévia no painel | `dbaser.previewTable` |
+| Ver definição | `dbaser.showDefinition` |
+| Copiar nome | `dbaser.copyName` |
+| Exportar resultado | `dbaser.exportResults` |
+| Histórico de consultas | `dbaser.showHistory` |
+| Esquecer servidores SSH confiáveis | `dbaser.forgetSshHosts` |
+| Selecionar para comparar dados | `dbaser.compareSelect` |
+| Comparar dados com a selecionada | `dbaser.compareWith` |
+| Limpar a tabela escolhida para comparar | `dbaser.compareClear` |
+| Novo notebook | `dbaser.newNotebook` |
+| Diagrama ER | `dbaser.openDiagram` |
+| Fazer dump do banco… | `dbaser.dump` |
+| Apagar histórico de consultas | `dbaser.clearHistory` |
+
+## Configurações
+
+Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
+
+| Configuração | Padrão | O que faz |
+|---|---|---|
+| `dbaser.maxRows` | `200` | Limite de linhas trazidas por consulta (o resto é descartado e o resultado marcado como cortado, "200+"). 0 = todas as linhas, até dbaser.allRowsLimit. O botão "Limite" da grade muda este valor e repete a consulta. |
+| `dbaser.previewRows` | `200` | Linhas por página na aba de dados e na prévia de tabelas. 0 = todas as linhas numa página só, até dbaser.allRowsLimit. O botão "Por página" da aba muda este valor. |
+| `dbaser.allRowsLimit` | `1000000` | Teto de linhas quando se escolhe "Todas as linhas" (consulta ou aba de dados): todas ficam na memória do VS Code e da grade, então uma tabela enorme não pode vir inteira sem querer. |
+| `dbaser.notebookRows` | `200` | Linhas nas cópias em texto e em HTML da saída de uma célula de notebook (a grade interativa mostra todas as linhas lidas, até o limite dbaser.maxRows). |
+| `dbaser.ddl.triggers` | `true` | DDL do diagrama ER: inclui os triggers das tabelas (no PostgreSQL, também as funções que eles chamam). |
+| `dbaser.ddl.permissions` | `true` | DDL do diagrama ER: inclui dono, GRANT/DENY e políticas de segurança por linha, numa seção no fim que dá para remover (o script para se o usuário/papel não existir no destino). |
+| `dbaser.erdMaxTables` | `300` | Máximo de tabelas no diagrama ER (ficam as mais ligadas por relações; o resto é cortado com um aviso). |
+| `dbaser.compareMaxRows` | `200000` | Máximo de linhas lidas de cada lado ao comparar dados de duas tabelas (as duas são carregadas na memória). |
+| `dbaser.exportMaxRows` | `1000000` | Máximo de linhas ao exportar "todas as linhas" de uma tabela (o resto é descartado e o aviso aparece). |
+| `dbaser.csv.delimiter` | `","` | Separador de campos ao exportar CSV. Valores: `,` vírgula · `;` ponto e vírgula (o Excel em português abre direto) · `\t` tabulação. |
+| `dbaser.csv.bom` | `false` | Grava a marca BOM do UTF-8 no CSV (o Excel só reconhece acentos com ela). |
+| `dbaser.zebraRows` | `false` | Linhas zebradas na grade de resultados e nas abas de dados (também liga e desliga pelo botão Zebrado da grade). |
+| `dbaser.keepUnsavedQueries` | `true` | Guarda uma cópia das consultas sem nome (ainda não salvas num arquivo) e as recupera depois de recarregar a janela ou reabrir o VS Code, mesmo onde o VS Code não guarda arquivos não salvos (a janela de desenvolvimento de extensão, ou com files.hotExit desligado). A cópia some quando a aba é fechada ou a consulta é salva. |
+| `dbaser.historyLimit` | `500` | Quantas consultas o histórico guarda (as mais antigas são descartadas). |
+
+## Atalhos de teclado
+
+O atalho do editor é uma associação de teclas do VS Code que você pode mudar; os atalhos da grade e do diagrama vivem dentro das páginas deles.
+
+**Editores de consulta**
+
+| Teclas | O que faz |
+|---|---|
+| Ctrl+Enter (Cmd+Enter) | Executa a seleção, ou o comando sob o cursor. Numa célula de notebook executa a célula, e a grade abre embaixo dela |
+
+**Grade — edição**
+
+| Teclas | O que faz |
+|---|---|
+| Duplo clique · Enter · F2 · só digitar | Edita a célula selecionada (o duplo clique põe o cursor onde você clicou) |
+| Enter / Tab · Esc | Confirma · cancela a edição |
+| Shift+Enter | Quebra de linha dentro de um valor em edição |
+| Delete | Põe NULL na célula (ou em todo o intervalo selecionado) |
+| Ctrl+S | Salva as alterações pendentes (aba de dados e resultados editáveis) |
+
+**Grade — selecionar, copiar e buscar**
+
+| Teclas | O que faz |
+|---|---|
+| Shift+clique · Shift+setas · Ctrl+A | Estende a seleção · seleciona tudo |
+| Ctrl+C | Copia a seleção como texto separado por tabulação (cola numa planilha) |
+| Ctrl+F | Busca nas células carregadas (Enter / Shift+Enter: próxima / anterior, Esc: fecha) |
+| Alt+Enter | Abre o painel de valor (o valor inteiro da célula, JSON formatado) |
+| Clique no cabeçalho · Shift+clique | Ordena · acrescenta uma coluna à ordenação |
+
+**Grade — chaves estrangeiras**
+
+| Teclas | O que faz |
+|---|---|
+| Alt+F12 | Espia o registro para o qual a chave estrangeira aponta |
+| Ctrl+clique no ícone | Abre a tabela referenciada, filtrada nesse registro, numa aba |
+| Esc | Fecha o painel de registro mais interno |
+
+**Diagrama ER**
+
+| Teclas | O que faz |
+|---|---|
+| Roda do mouse · arrastar o fundo | Zoom · mover |
+| Clique · Ctrl/Shift+clique · Esc | Destaca o que está ligado · acrescenta à seleção · limpa |
+| Duplo clique numa tabela | Abre a aba de dados dela |
+| F | Foca na vizinhança da seleção |
+
+## Tipos de arquivo
+
+| Extensão | O que é |
+|---|---|
+| `.dbnb` | Notebook do DBaser: células SQL (ou JavaScript do Mongo / comandos Redis) e células Markdown. Guarda só o código, não as saídas |
+| `.redis` | Comandos Redis: uma linha = um comando (id da linguagem `dbaser-redis`) |

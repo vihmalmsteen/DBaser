@@ -1,0 +1,113 @@
+# DBaser reference
+
+[Português](reference.pt-BR.md) · Commands, settings and keyboard shortcuts. This page is **generated** from `package.json` by `npm run docs`; do not edit it by hand. Everything else is in the [user guide](user-guide.md) and the [README](../README.md).
+
+## Commands
+
+All of them are in the Command Palette under the **DBaser** category; many also appear in the connection tree and in the editor menus.
+
+| Command | ID |
+|---|---|
+| New Connection | `dbaser.addConnection` |
+| Refresh | `dbaser.refresh` |
+| Edit Connection | `dbaser.editConnection` |
+| Copy Connection String | `dbaser.copyConnectionString` |
+| Discover Connections (.env files) | `dbaser.discoverConnections` |
+| Remove Connection | `dbaser.removeConnection` |
+| Connect | `dbaser.connect` |
+| Disconnect | `dbaser.disconnect` |
+| New SQL Query | `dbaser.newQuery` |
+| Choose This Editor's Connection | `dbaser.selectConnection` |
+| Run Query | `dbaser.runQuery` |
+| Explain Execution Plan | `dbaser.explainQuery` |
+| Explain with ANALYZE (runs the query) | `dbaser.explainAnalyze` |
+| Cancel Query | `dbaser.cancelQuery` |
+| Open Data | `dbaser.openTable` |
+| Preview in Panel | `dbaser.previewTable` |
+| Show Definition | `dbaser.showDefinition` |
+| Copy Name | `dbaser.copyName` |
+| Export Result | `dbaser.exportResults` |
+| Query History | `dbaser.showHistory` |
+| Forget Trusted SSH Servers | `dbaser.forgetSshHosts` |
+| Select to Compare Data | `dbaser.compareSelect` |
+| Compare Data with the Selected One | `dbaser.compareWith` |
+| Clear the Table Chosen for Comparison | `dbaser.compareClear` |
+| New Notebook | `dbaser.newNotebook` |
+| ER Diagram | `dbaser.openDiagram` |
+| Dump Database… | `dbaser.dump` |
+| Clear Query History | `dbaser.clearHistory` |
+
+## Settings
+
+Under **Settings → Extensions → DBaser**, or in `settings.json`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `dbaser.maxRows` | `200` | Maximum number of rows a query returns (the rest is discarded and the result is marked as truncated, "200+"). 0 = all rows, up to dbaser.allRowsLimit. The grid's "Limit" button changes this value and reruns the query. |
+| `dbaser.previewRows` | `200` | Rows per page in the data tab and in table previews. 0 = all rows on a single page, up to dbaser.allRowsLimit. The tab's "Per page" button changes this value. |
+| `dbaser.allRowsLimit` | `1000000` | Row cap when "All rows" is chosen (query or data tab): they all stay in the memory of VS Code and of the grid, so a huge table cannot come in whole by accident. |
+| `dbaser.notebookRows` | `200` | Rows in the plain-text and HTML copies of a notebook cell output (the interactive grid shows every row fetched, up to the dbaser.maxRows limit). |
+| `dbaser.ddl.triggers` | `true` | ER diagram DDL: includes the tables' triggers (in PostgreSQL, also the functions they call). |
+| `dbaser.ddl.permissions` | `true` | ER diagram DDL: includes owner, GRANT/DENY and row-level security policies, in a section at the end that can be removed (the script stops if the user/role does not exist at the destination). |
+| `dbaser.erdMaxTables` | `300` | Maximum number of tables in the ER diagram (the most connected ones by relations are kept; the rest is cut with a warning). |
+| `dbaser.compareMaxRows` | `200000` | Maximum rows read from each side when comparing the data of two tables (both are loaded into memory). |
+| `dbaser.exportMaxRows` | `1000000` | Maximum rows when exporting "all rows" of a table (the rest is discarded and a warning appears). |
+| `dbaser.csv.delimiter` | `","` | Field separator when exporting CSV. Values: `,` comma · `;` semicolon (Excel in Portuguese and other locales opens it directly) · `\t` tab. |
+| `dbaser.csv.bom` | `false` | Writes the UTF-8 BOM mark in the CSV (Excel only recognizes accented characters with it). |
+| `dbaser.zebraRows` | `false` | Zebra-striped rows in the results grid and in the data tabs (also toggled by the grid's Zebra button). |
+| `dbaser.keepUnsavedQueries` | `true` | Keeps a copy of untitled queries (not yet saved to a file) and recovers them after reloading the window or reopening VS Code, even where VS Code does not keep unsaved files (the extension development window, or with files.hotExit turned off). The copy goes away when the tab is closed or the query is saved. |
+| `dbaser.historyLimit` | `500` | How many queries the history keeps (the oldest are discarded). |
+
+## Keyboard shortcuts
+
+The editor shortcut is a VS Code keybinding you can change; the grid and diagram shortcuts live inside their pages.
+
+**Query editors**
+
+| Keys | What it does |
+|---|---|
+| Ctrl+Enter (Cmd+Enter) | Run the selection, or the command under the cursor. Inside a notebook cell it runs the cell, and the grid opens below it |
+
+**Grid — editing**
+
+| Keys | What it does |
+|---|---|
+| Double-click · Enter · F2 · just typing | Edit the selected cell (double-click puts the cursor where you clicked) |
+| Enter / Tab · Esc | Confirm · cancel the edit |
+| Shift+Enter | New line inside a value being edited |
+| Delete | Set the cell (or the whole selected range) to NULL |
+| Ctrl+S | Save the pending changes (data tab and editable results) |
+
+**Grid — selecting, copying and searching**
+
+| Keys | What it does |
+|---|---|
+| Shift+click · Shift+arrows · Ctrl+A | Extend the selection · select everything |
+| Ctrl+C | Copy the selection as tab-separated text (pastes into a spreadsheet) |
+| Ctrl+F | Find in the loaded cells (Enter / Shift+Enter: next / previous, Esc: close) |
+| Alt+Enter | Open the value panel (the cell's whole value, formatted JSON) |
+| Header click · Shift+click | Sort · add a column to the sort |
+
+**Grid — foreign keys**
+
+| Keys | What it does |
+|---|---|
+| Alt+F12 | Peek at the record the foreign key points to |
+| Ctrl+click on the icon | Open the referenced table, filtered to that record, in a tab |
+| Esc | Close the deepest peek panel |
+
+**ER diagram**
+
+| Keys | What it does |
+|---|---|
+| Mouse wheel · drag the background | Zoom · pan |
+| Click · Ctrl/Shift+click · Esc | Highlight what is connected · add to the selection · clear |
+| Double-click on a table | Open its data tab |
+| F | Focus on the neighborhood of the selection |
+
+## File types
+
+| Extension | What it is |
+|---|---|
+| `.dbnb` | DBaser notebook: SQL cells (or Mongo JavaScript / Redis commands) and Markdown cells. It stores only the code, not the outputs |
+| `.redis` | Redis commands: one line = one command (language id `dbaser-redis`) |
