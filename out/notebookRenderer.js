@@ -986,6 +986,7 @@ var require_results = __commonJS({
         let order = [], posArr = [];
         let sel = null, rng = null, selRows = /* @__PURE__ */ new Set(), anchor = null;
         let tbl = null;
+        let rel = null;
         let ed = null;
         let editNote = "";
         let pend = fresh();
@@ -995,7 +996,7 @@ var require_results = __commonJS({
         let lastCopy = "";
         let lastRows = null;
         let zebra = false;
-        let prefLimits = { maxRows: { rows: 200, all: false }, previewRows: { rows: 200, all: false }, allRowsLimit: 1e6 };
+        let prefLimits = { maxRows: { rows: 200, all: false }, previewRows: { rows: 200, all: false }, allRowsLimit: 1e8 };
         let resLimit = null, lastLimitMsg = null;
         let subs = [], subTimer = 0;
         function fresh() {
@@ -1241,7 +1242,7 @@ var require_results = __commonJS({
               if (v === null) cls += " null";
               if (v === void 0) cls += " dflt";
               if (ed && isDirty(r, c)) cls += " dirty";
-              if (tbl && cols[c].fk) cls += v !== null && v !== void 0 ? " fkc fk" : " fkc";
+              if (rel && cols[c].fk) cls += v !== null && v !== void 0 ? " fkc fk" : " fkc";
               const m = marksFor(R, r, c);
               if (m.length) cls += " " + m.join(" ");
               cell.className = cls;
@@ -1253,9 +1254,9 @@ var require_results = __commonJS({
               const text = cellText(v);
               cell.textContent = text;
               if (text.length > 30) cell.title = text.length > 600 ? text.slice(0, 600) + "\u2026" : text;
-              if (tbl && cols[c].fk && v !== null && v !== void 0) {
+              if (rel && cols[c].fk && v !== null && v !== void 0) {
                 const fi = fkAt(r, c);
-                if (fi >= 0) cell.appendChild(Peeks.button(G.fkTip(tbl.fks[fi], valuesOf(r, tbl.fks[fi].columns), fkNumeric(fi)), doc));
+                if (fi >= 0) cell.appendChild(Peeks.button(G.fkTip(rel.fks[fi], valuesOf(r, rel.fks[fi].columns), fkNumeric(fi)), doc));
               }
               row.appendChild(cell);
             }
@@ -1321,11 +1322,14 @@ var require_results = __commonJS({
           const edit = msg.edit && Array.isArray(msg.edit.columns) ? msg.edit : null;
           ed = edit ? { editable: true, primaryKey: edit.primaryKey || [], canInsert: edit.canInsert !== false, canDelete: edit.canDelete !== false, table: edit.table } : null;
           editNote = edit ? "" : msg.editNote || "";
+          const r0 = msg.relations;
+          rel = r0 && Array.isArray(r0.fks) && Array.isArray(r0.incoming) ? { fks: r0.fks, incoming: r0.incoming } : null;
+          const fkMeta = (name) => rel ? { fk: rel.fks.some((f) => f.columns.includes(name)), fks: rel.fks.flatMap((f, i) => f.columns.includes(name) ? [i] : []) } : {};
           cols = res.columns.map((c, i) => {
-            if (!edit) return { name: c.name, type: c.type, numeric: G.isNumericType(c.type) };
+            if (!edit) return { name: c.name, type: c.type, numeric: G.isNumericType(c.type), ...fkMeta(c.name) };
             const m = (edit.columns[i] && edit.columns[i].name === c.name ? edit.columns[i] : edit.columns.find((x) => x.name === c.name)) || {};
             const type = m.type || c.type;
-            return { name: c.name, type, numeric: G.isNumericType(type), family: m.family || "text", nullable: m.nullable !== false, pk: !!m.pk, auto: !!m.auto, editable: !!m.editable };
+            return { name: c.name, type, numeric: G.isNumericType(type), family: m.family || "text", nullable: m.nullable !== false, pk: !!m.pk, auto: !!m.auto, editable: !!m.editable, ...fkMeta(c.name) };
           });
           origRows = res.rows;
           lastRes = res;
@@ -1337,6 +1341,7 @@ var require_results = __commonJS({
             rows = origRows;
             perm = null;
             ed = null;
+            rel = null;
             setOrder([]);
             setMode("note", msg.title);
             ui.note.textContent = res.message || t2("Command executed.");
@@ -1378,6 +1383,7 @@ var require_results = __commonJS({
           const res = msg.result;
           tbl = msg.table;
           ed = tbl;
+          rel = tbl;
           editNote = "";
           busy = false;
           closeEditor();
@@ -1799,17 +1805,17 @@ var require_results = __commonJS({
         }
         const valuesOf = (r, names) => names.map((n) => getVal(r, cols.findIndex((c) => c.name === n)));
         function gotoFk(r, index) {
-          const fk = tbl.fks[index];
+          const fk = rel.fks[index];
           const values = valuesOf(r, fk.columns);
           if (values.some((v) => v === null || v === void 0)) return;
           post({ type: "goto", index, values });
         }
         function fkAt(r, c) {
-          if (!tbl) return -1;
-          for (const i of cols[c].fks || []) if (valuesOf(r, tbl.fks[i].columns).every((v) => v !== null && v !== void 0)) return i;
+          if (!rel) return -1;
+          for (const i of cols[c].fks || []) if (valuesOf(r, rel.fks[i].columns).every((v) => v !== null && v !== void 0)) return i;
           return -1;
         }
-        const fkNumeric = (i) => tbl.fks[i].columns.map((n) => {
+        const fkNumeric = (i) => rel.fks[i].columns.map((n) => {
           const k = cols.find((x) => x.name === n);
           return !!k && !!k.numeric;
         });
@@ -1819,16 +1825,16 @@ var require_results = __commonJS({
           return { top, bottom: top + ROW_H2, left: s.left, right: s.right };
         }
         function peekFor(r, c, forced) {
-          if (!tbl || c < 0 || r < 0 || r >= total()) return;
+          if (!rel || c < 0 || r < 0 || r >= total()) return;
           const i = forced !== void 0 ? forced : fkAt(r, c);
           if (i < 0) return;
-          const fk = tbl.fks[i];
+          const fk = rel.fks[i];
           const values = valuesOf(r, fk.columns);
           if (values.some((v) => v === null || v === void 0)) return;
           peeks.open({ from: null, index: i, fk, values, numeric: fkNumeric(i), anchor: () => rowRect(r) });
         }
         function gotoIncoming(r, index) {
-          const inc = tbl.incoming[index];
+          const inc = rel.incoming[index];
           const values = valuesOf(r, inc.refColumns);
           if (values.some((v) => v === null || v === void 0)) return;
           post({ type: "incoming", index, values });
@@ -2258,9 +2264,9 @@ var require_results = __commonJS({
           });
           items.push({ label: t2("Copy as"), sub: rowsMenu("copy") });
           if (features.export) items.push({ label: t2("Export"), sub: rowsMenu("export") });
-          if (tbl) {
-            const fks = tbl.fks.map((f, i) => [f, i]).filter(([f]) => f.columns.includes(name));
-            const incs = tbl.incoming.map((f, i) => [f, i]).filter(([f]) => f.refColumns.includes(name));
+          if (rel) {
+            const fks = rel.fks.map((f, i) => [f, i]).filter(([f]) => f.columns.includes(name));
+            const incs = rel.incoming.map((f, i) => [f, i]).filter(([f]) => f.refColumns.includes(name));
             if (fks.length || incs.length) items.push("-");
             for (const [f, i] of fks) add(t2("Peek at the referenced record: {0}", f.label), () => peekFor(r, c, i), valuesOf(r, f.columns).some((x2) => x2 === null || x2 === void 0));
             for (const [f, i] of fks) add(t2("Go to the referenced record: {0}", f.label), () => gotoFk(r, i), isNew(r) || valuesOf(r, f.columns).some((x2) => x2 === null || x2 === void 0));
@@ -2634,6 +2640,7 @@ var require_results = __commonJS({
             origRows = [];
             tbl = null;
             ed = null;
+            rel = null;
             editNote = "";
             busy = false;
             pend = fresh();
@@ -2764,8 +2771,8 @@ var require_results = __commonJS({
           const cell = e.target.closest(".cell[data-r]");
           if (!cell) return;
           const r = Number(cell.dataset.r), c = Number(cell.dataset.c);
-          if ((e.ctrlKey || e.metaKey) && tbl && cols[c].fk) {
-            const i = tbl.fks.findIndex((f) => f.columns.includes(cols[c].name));
+          if ((e.ctrlKey || e.metaKey) && rel && cols[c].fk) {
+            const i = rel.fks.findIndex((f) => f.columns.includes(cols[c].name));
             if (i >= 0 && !isNew(r)) {
               gotoFk(r, i);
               e.preventDefault();
@@ -3253,295 +3260,295 @@ var import_peek = __toESM(require_peek(), 1);
 var import_results = __toESM(require_results(), 1);
 
 // media/results.css
-var results_default = `/* a p\xE1gina (painel/aba): a grade ocupa a janela; num ShadowRoot (sa\xEDda de notebook) quem d\xE1 a altura \xE9 o container */
-html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
-#app { height: 100%; }
-:host { display: block; }
-/* a raiz de cada grade montada (results.js): tudo o que flutua (menus, fantasma do arraste, pain\xE9is) fica dentro dela */
-.dbgrid {
-  position: relative; height: 100%; overflow: hidden; box-sizing: border-box;
-  display: flex; flex-direction: column;
-  color: var(--vscode-foreground);
-  background: var(--vscode-editor-background);
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: var(--vscode-editor-font-size, 13px);
-}
-#toolbar {
-  display: flex; align-items: center; gap: 12px; flex: none;
-  padding: 3px 10px; min-height: 24px;
-  border-bottom: 1px solid var(--vscode-panel-border);
-  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;
-}
-#toolbar .spacer { flex: 1; }
-/* a barra n\xE3o quebra o texto dos bot\xF5es e do contador: se faltar largura (sa\xEDda de notebook estreita), os itens passam para a linha de baixo */
-#toolbar { flex-wrap: wrap; row-gap: 2px; }
-#toolbar > *, #toolbar button { white-space: nowrap; }
-#title { font-weight: 600; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
-#stats { opacity: .75; }
-/* resultado cortado no limite ("200+ linhas"): chama aten\xE7\xE3o e abre o menu do limite ao clicar */
-#stats.more { opacity: 1; cursor: pointer; font-weight: 600; color: var(--vscode-editorWarning-foreground, #cca700); }
-#stats.more:hover { text-decoration: underline; }
-button {
-  font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground);
-  border: none; padding: 2px 10px; cursor: pointer; border-radius: 2px;
-}
-button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-[hidden] { display: none !important; }
-
-#main { flex: 1; display: flex; min-height: 0; position: relative; }
-#gridwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-#scroll { flex: 1; min-width: 0; overflow: auto; position: relative; outline: none; min-height: 0; }
-#rows, #header { user-select: none; }
-#sizer { position: relative; }
-#header {
-  position: sticky; top: 0; z-index: 3; display: flex;
-  background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));
-  border-bottom: 1px solid var(--vscode-panel-border);
-}
-#rows { position: absolute; left: 0; will-change: transform; }
-.row { display: flex; }
-.row:hover .cell { background: var(--vscode-list-hoverBackground); }
-.cell, .hcell {
-  flex: none; box-sizing: border-box; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  border-right: 1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.2));
-}
-.cell { border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.12)); }
-/* linhas zebradas: :where() zera a especificidade, ent\xE3o sele\xE7\xE3o, busca, altera\xE7\xE3o pendente e hover (mais abaixo) sempre vencem */
-:where(.dbgrid.zebra .row.alt) > .cell:not(.rn) { background: rgba(128, 128, 128, .07); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }
-.hcell { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; font-family: var(--vscode-font-family, sans-serif); }
-.hcell .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.hcell .type { font-size: 10px; opacity: .6; overflow: hidden; text-overflow: ellipsis; }
-.num { text-align: right; font-variant-numeric: tabular-nums; }
-.hcell.num { align-items: flex-end; }
-.null { opacity: .45; font-style: italic; }
-.rn {
-  position: sticky; left: 0; z-index: 2; text-align: right; opacity: 1; color: var(--vscode-descriptionForeground);
-  background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));
-}
-.cell.sel {
-  background: var(--vscode-list-activeSelectionBackground) !important;
-  color: var(--vscode-list-activeSelectionForeground);
-  outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px;
-}
-#note { flex: none; padding: 8px 12px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; white-space: pre-wrap; user-select: text; }
-#note:empty { display: none; }
-#note.error { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border-top: 1px solid var(--vscode-inputValidation-errorBorder); }
-#note.warn { color: var(--vscode-editorWarning-foreground); }
-.dbgrid.only-note #main, .dbgrid.only-note #selbar { display: none; }
-.dbgrid.only-note #note { flex: 1; overflow: auto; }
-.dbgrid.only-note.has-cmd #note { flex: none; }
-/* consulta em execu\xE7\xE3o: barra animada, tempo e o comando; o bot\xE3o cancela */
-#run { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }
-#run[hidden], #cmd[hidden] { display: none; }
-#run .runbar { position: relative; height: 2px; margin: 0 -12px; overflow: hidden; }
-#run .runbar i { position: absolute; top: 0; bottom: 0; width: 30%; background: var(--vscode-progressBar-background, #0e70c0); animation: dbrun 1.3s ease-in-out infinite; }
-#run .runline { display: flex; align-items: center; gap: 10px; }
-#run .spin { width: 11px; height: 11px; flex: none; box-sizing: border-box; border: 2px solid var(--vscode-progressBar-background, #0e70c0); border-right-color: transparent; border-radius: 50%; animation: dbspin .8s linear infinite; }
-#run #runtime { opacity: .75; font-variant-numeric: tabular-nums; }
-#runsql, #cmdtext { margin: 0; max-height: 150px; overflow: auto; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; user-select: text; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 13px); background: var(--vscode-textCodeBlock-background, rgba(127, 127, 127, .12)); border-radius: 3px; }
-#runsql[hidden] { display: none; }
-@keyframes dbrun { 0% { left: -30%; } 100% { left: 100%; } }
-@keyframes dbspin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #run .runbar i, #run .spin { animation-duration: 3s; } }
-/* o comando executado, embaixo da mensagem de um comando que n\xE3o devolve tabela */
-#cmd { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 0 12px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }
-#cmd .cmdhead { display: flex; align-items: center; gap: 8px; opacity: .85; }
-#cmd .cmdhead button { padding: 0 8px; }
-#cmdtext { flex: 0 1 auto; max-height: none; min-height: 0; }
-
-/* ---- aba de dados ---- */
-#tbar {
-  display: flex; align-items: center; gap: 6px; flex: none; padding: 3px 10px;
-  border-bottom: 1px solid var(--vscode-panel-border);
-  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;
-}
-#tbar .spacer { flex: 1; }
-/* bot\xF5es de edi\xE7\xE3o: na barra da aba de dados ou, no resultado de consulta edit\xE1vel, na barra de ferramentas */
-#editbtns { display: inline-flex; align-items: center; gap: 6px; }
-#filter {
-  flex: 1 1 320px; min-width: 120px; max-width: 640px; font: inherit; font-family: var(--vscode-editor-font-family, monospace);
-  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-input-border, transparent); padding: 2px 6px; border-radius: 2px; outline: none;
-}
-#filter:focus { border-color: var(--vscode-focusBorder); }
-#pageinfo { opacity: .75; min-width: 96px; text-align: center; }
-button:disabled { opacity: .45; cursor: default; }
-button:disabled:hover { background: var(--vscode-button-secondaryBackground); }
-button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
-button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
-.hcell.sortable { cursor: pointer; user-select: none; }
-.hcell.sortable:hover { background: var(--vscode-list-hoverBackground); }
-.hcell .badge {
-  display: inline-block; font-size: 9px; font-weight: 700; padding: 0 3px; margin-right: 4px; border-radius: 2px; vertical-align: 1px;
-  color: var(--vscode-badge-foreground); background: var(--vscode-badge-background);
-}
-.cell.dirty { background: var(--vscode-diffEditor-insertedTextBackground, rgba(80, 160, 80, .25)); }
-.cell.dflt { opacity: .5; font-style: italic; }
-.row.newrow .cell:not(.rn) { background: var(--vscode-diffEditor-insertedLineBackground, rgba(80, 160, 80, .12)); }
-.row.deleted .cell:not(.rn) { text-decoration: line-through; opacity: .55; background: var(--vscode-diffEditor-removedTextBackground, rgba(200, 80, 80, .22)); }
-.row.rsel .cell:not(.sel) { background: var(--vscode-list-inactiveSelectionBackground); }
-.cell.fk { text-decoration: underline dotted; text-underline-offset: 3px; }
-.cell.fk:hover { color: var(--vscode-textLink-foreground); cursor: alias; }
-textarea.editor {
-  position: absolute; z-index: 5; box-sizing: border-box; margin: 0; padding: 0 7px; font: inherit; line-height: 22px;
-  resize: none; white-space: pre; overflow: hidden;
-  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-focusBorder); outline: none;
-}
-textarea.editor.num { text-align: right; }
-textarea.editor.invalid { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }
-.menu {
-  position: absolute; z-index: 20; min-width: 220px; max-height: calc(100% - 8px); box-sizing: border-box; overflow-y: auto; padding: 4px 0; font-family: var(--vscode-font-family, sans-serif); font-size: 12px;
-  color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
-  border: 1px solid var(--vscode-menu-border, var(--vscode-editorWidget-border, rgba(128, 128, 128, .4)));
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
-}
-.menu.sub { z-index: 21; min-width: 180px; }
-.menu .item { position: relative; padding: 4px 16px; cursor: pointer; white-space: nowrap; }
-.menu .item.checked::before { content: '\\2713'; position: absolute; left: 4px; }
-.menu .item:hover:not(.disabled), .menu .item.open { color: var(--vscode-menu-selectionForeground); background: var(--vscode-menu-selectionBackground); }
-.menu .item.disabled { opacity: .45; cursor: default; }
-.menu .item.has-sub::after { content: '\\25B8'; float: right; margin-left: 24px; opacity: .8; }
-.menu .sep { height: 1px; margin: 4px 0; background: var(--vscode-menu-separatorBackground, rgba(128, 128, 128, .35)); }
-
-/* al\xE7a para redimensionar colunas: borda direita do cabe\xE7alho */
-.hcell:not(.rn) { position: relative; } /* a c\xE9lula do canto (.rn) continua sticky */
-.hcell .rsz { position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; z-index: 4; }
-.hcell .rsz::after { content: ''; position: absolute; top: 18%; bottom: 18%; right: 3px; width: 2px; border-radius: 1px; background: transparent; }
-.hcell:hover .rsz::after { background: var(--vscode-editorWidget-border, rgba(128, 128, 128, .5)); }
-.hcell .rsz:hover::after, .hcell .rsz.active::after { background: var(--vscode-focusBorder); }
-.dbgrid.resizing, .dbgrid.resizing * { cursor: col-resize !important; user-select: none; }
-
-/* ---- intervalo de c\xE9lulas ---- */
-.cell.inr { background: var(--vscode-list-inactiveSelectionBackground); }
-.cell.inr { box-shadow: var(--bt, 0 0 0 0 transparent), var(--bb, 0 0 0 0 transparent), var(--bl, 0 0 0 0 transparent), var(--br, 0 0 0 0 transparent); }
-.cell.inr.et { --bt: inset 0 1px 0 0 var(--vscode-focusBorder); }
-.cell.inr.eb { --bb: inset 0 -1px 0 0 var(--vscode-focusBorder); }
-.cell.inr.el { --bl: inset 1px 0 0 0 var(--vscode-focusBorder); }
-.cell.inr.er { --br: inset -1px 0 0 0 var(--vscode-focusBorder); }
-.cell.sel { box-shadow: none; }
-
-/* ---- busca nas c\xE9lulas ---- */
-.cell.hit { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, .33)); }
-.cell.hitcur { background: var(--vscode-editor-findMatchBackground, #515c6a); outline: 1px solid var(--vscode-editor-findMatchBorder, #ea5c00); outline-offset: -1px; }
-#find {
-  flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px;
-  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;
-  background: var(--vscode-editorWidget-background); border-bottom: 1px solid var(--vscode-panel-border);
-}
-#findq {
-  width: 240px; max-width: 40%; font: inherit; font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-input-foreground);
-  background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 2px 6px; border-radius: 2px; outline: none;
-}
-#findq:focus { border-color: var(--vscode-focusBorder); }
-#findq.bad { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }
-#findcount { min-width: 74px; text-align: center; opacity: .8; white-space: nowrap; }
-button.tog { background: transparent; color: var(--vscode-foreground); padding: 2px 6px; }
-button.tog:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .25)); }
-button.tog.on, button.on { background: var(--vscode-inputOption-activeBackground, rgba(0, 120, 212, .35)); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); outline-offset: -1px; }
-
-/* ---- barra da sele\xE7\xE3o (contagem, soma, m\xE9dia...) ---- */
-#selbar {
-  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 3px 12px;
-  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;
-  border-top: 1px solid var(--vscode-panel-border); background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));
-}
-#selbar .stat { cursor: pointer; white-space: nowrap; }
-#selbar .stat b { font-weight: 600; opacity: .7; margin-right: 5px; }
-#selbar .stat:hover { color: var(--vscode-textLink-foreground); }
-#selbar .stat.copied { color: var(--vscode-charts-green, #89d185); }
-#selbar .dim { opacity: .7; }
-
-/* ---- painel de valor ---- */
-#split { flex: none; width: 5px; cursor: col-resize; margin-left: -2px; margin-right: -2px; z-index: 7; background: transparent; }
-#split:hover, #split.active { background: var(--vscode-focusBorder); opacity: .6; }
-#side {
-  flex: none; width: 360px; min-width: 0; display: flex; flex-direction: column; min-height: 0;
-  border-left: 1px solid var(--vscode-panel-border); font-family: var(--vscode-font-family, sans-serif); font-size: 12px;
-  background: var(--vscode-editor-background);
-}
-#sidehead { display: flex; align-items: center; gap: 6px; flex: none; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); }
-#sidehead .spacer, #sidefoot .spacer { flex: 1; }
-#sidetitle { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sidetitle .ty { font-weight: 400; opacity: .6; margin-left: 6px; font-size: 11px; }
-#sidemeta { flex: none; padding: 4px 8px; opacity: .75; border-bottom: 1px solid var(--vscode-panel-border); min-height: 16px; }
-#sidebody, #sidetext {
-  flex: 1; min-height: 0; margin: 0; padding: 8px; overflow: auto; box-sizing: border-box; width: 100%;
-  font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 13px); line-height: 1.45;
-  white-space: pre-wrap; word-break: break-word; user-select: text; tab-size: 2;
-}
-#sidebody.nowrap, #sidetext.nowrap { white-space: pre; word-break: normal; }
-#sidebody.empty { opacity: .6; font-family: var(--vscode-font-family, sans-serif); font-style: italic; }
-#sidebody.isnull { opacity: .55; font-style: italic; }
-#sidetext {
-  resize: none; border: none; outline: none; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
-  border-top: 1px solid var(--vscode-focusBorder); border-bottom: 1px solid var(--vscode-focusBorder);
-}
-#sidefoot { display: flex; align-items: center; gap: 6px; flex: none; padding: 5px 8px; border-top: 1px solid var(--vscode-panel-border); }
-#sideerr { color: var(--vscode-errorForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-key { color: var(--vscode-symbolIcon-propertyForeground, #9cdcfe); }
-.j-str { color: var(--vscode-debugTokenExpression-string, #ce9178); }
-.j-num { color: var(--vscode-debugTokenExpression-number, #b5cea8); }
-.j-bool, .j-null { color: var(--vscode-debugTokenExpression-boolean, #569cd6); }
-.j-p { opacity: .8; }
-
-/* ---- reordenar colunas arrastando o cabe\xE7alho ---- */
-.hcell.moving { opacity: .35; }
-.hghost {
-  position: absolute; z-index: 30; pointer-events: none; box-sizing: border-box; padding: 4px 10px; font-family: var(--vscode-font-family, sans-serif); font-weight: 600;
-  color: var(--vscode-list-activeSelectionForeground, #fff); background: var(--vscode-list-activeSelectionBackground); border: 1px solid var(--vscode-focusBorder);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .92;
-}
-#dropmark { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--vscode-focusBorder); z-index: 6; pointer-events: none; }
-.dbgrid.reordering, .dbgrid.reordering * { cursor: grabbing !important; user-select: none; }
-.hcell[data-c] { cursor: grab; }
-.hcell.sortable[data-c] { cursor: pointer; }
-
-/* ---- bot\xE3o de expandir do editor de c\xE9lula ---- */
-button.editor-expand { position: absolute; z-index: 6; width: 24px; height: 24px; padding: 0; line-height: 22px; text-align: center; border: 1px solid var(--vscode-focusBorder); border-radius: 0; }
-
-/* ---- relacionamento (chave estrangeira): \xEDcone na c\xE9lula e pain\xE9is com o registro apontado (peek.js) ---- */
-#gridwrap { position: relative; }
-.cell.fkc { position: relative; padding-right: 26px; } /* o lugar do \xEDcone: ele nunca cobre o valor */
-.fkgo {
-  position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: none; align-items: center; justify-content: center;
-  width: 20px; height: 20px; border-radius: 3px; cursor: pointer; line-height: 0;
-  color: var(--vscode-textLink-foreground); background: var(--fkbg, var(--vscode-editor-background));
-}
-.fkgo:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); outline: 1px solid var(--vscode-focusBorder); }
-.row:hover { --fkbg: var(--vscode-list-hoverBackground); }
-.cell.sel { --fkbg: var(--vscode-list-activeSelectionBackground); }
-.cell.fk:hover > .fkgo, .cell.fk.sel > .fkgo, td.fk:hover > .fkgo { display: flex; }
-#peeks { position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }
-.pk {
-  position: absolute; display: flex; flex-direction: column; box-sizing: border-box; pointer-events: auto; min-width: 280px; isolation: isolate; /* o cabe\xE7alho fixo de um painel n\xE3o passa por cima do painel de dentro */
-  background: var(--vscode-editor-background); border: 1px solid var(--vscode-focusBorder); box-shadow: 0 6px 18px rgba(0, 0, 0, .5);
-}
-.pk-head {
-  flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px;
-  background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)); border-bottom: 1px solid var(--vscode-panel-border);
-}
-.pk-head svg { flex: none; color: var(--vscode-textLink-foreground); }
-.pk-head .spacer { flex: 1; }
-.pk-title { font-weight: 600; color: var(--vscode-textLink-foreground); white-space: nowrap; }
-.pk-filter { opacity: .75; font-family: var(--vscode-editor-font-family, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pk-x { padding: 0 6px; background: transparent; }
-.pk-body { flex: 1; min-height: 0; overflow: auto; }
-.pk-msg { padding: 10px 14px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; white-space: pre-wrap; }
-.pk-msg.warn { color: var(--vscode-editorWarning-foreground, #cca700); }
-.pk-msg.err { color: var(--vscode-errorForeground); }
-.pk-foot { flex: none; padding: 2px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 11px; opacity: .7; border-top: 1px solid var(--vscode-panel-border); }
-.pk-foot:empty { display: none; }
-.pk table { border-collapse: separate; border-spacing: 0; }
-.pk th, .pk td { box-sizing: border-box; height: 24px; padding: 0 8px; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, .2)); border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, .12)); }
-.pk th { position: sticky; top: 0; z-index: 1; height: 34px; text-align: left; line-height: 1.15; font-family: var(--vscode-font-family, sans-serif); background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)); }
-.pk th .n { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.pk th .t { display: block; font-size: 10px; font-weight: 400; opacity: .6; overflow: hidden; text-overflow: ellipsis; }
-.pk .num { text-align: right; font-variant-numeric: tabular-nums; }
-.pk td.null { opacity: .45; font-style: italic; }
-.pk td.fkc { position: relative; padding-right: 28px; }
-.pk td.fk { text-decoration: underline dotted; text-underline-offset: 3px; }
-.pk tbody tr:hover td { background: var(--vscode-list-hoverBackground); --fkbg: var(--vscode-list-hoverBackground); }
+var results_default = `/* a p\xE1gina (painel/aba): a grade ocupa a janela; num ShadowRoot (sa\xEDda de notebook) quem d\xE1 a altura \xE9 o container */\r
+html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }\r
+#app { height: 100%; }\r
+:host { display: block; }\r
+/* a raiz de cada grade montada (results.js): tudo o que flutua (menus, fantasma do arraste, pain\xE9is) fica dentro dela */\r
+.dbgrid {\r
+  position: relative; height: 100%; overflow: hidden; box-sizing: border-box;\r
+  display: flex; flex-direction: column;\r
+  color: var(--vscode-foreground);\r
+  background: var(--vscode-editor-background);\r
+  font-family: var(--vscode-editor-font-family, monospace);\r
+  font-size: var(--vscode-editor-font-size, 13px);\r
+}\r
+#toolbar {\r
+  display: flex; align-items: center; gap: 12px; flex: none;\r
+  padding: 3px 10px; min-height: 24px;\r
+  border-bottom: 1px solid var(--vscode-panel-border);\r
+  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;\r
+}\r
+#toolbar .spacer { flex: 1; }\r
+/* a barra n\xE3o quebra o texto dos bot\xF5es e do contador: se faltar largura (sa\xEDda de notebook estreita), os itens passam para a linha de baixo */\r
+#toolbar { flex-wrap: wrap; row-gap: 2px; }\r
+#toolbar > *, #toolbar button { white-space: nowrap; }\r
+#title { font-weight: 600; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }\r
+#stats { opacity: .75; }\r
+/* resultado cortado no limite ("200+ linhas"): chama aten\xE7\xE3o e abre o menu do limite ao clicar */\r
+#stats.more { opacity: 1; cursor: pointer; font-weight: 600; color: var(--vscode-editorWarning-foreground, #cca700); }\r
+#stats.more:hover { text-decoration: underline; }\r
+button {\r
+  font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground);\r
+  border: none; padding: 2px 10px; cursor: pointer; border-radius: 2px;\r
+}\r
+button:hover { background: var(--vscode-button-secondaryHoverBackground); }\r
+[hidden] { display: none !important; }\r
+\r
+#main { flex: 1; display: flex; min-height: 0; position: relative; }\r
+#gridwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }\r
+#scroll { flex: 1; min-width: 0; overflow: auto; position: relative; outline: none; min-height: 0; }\r
+#rows, #header { user-select: none; }\r
+#sizer { position: relative; }\r
+#header {\r
+  position: sticky; top: 0; z-index: 3; display: flex;\r
+  background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));\r
+  border-bottom: 1px solid var(--vscode-panel-border);\r
+}\r
+#rows { position: absolute; left: 0; will-change: transform; }\r
+.row { display: flex; }\r
+.row:hover .cell { background: var(--vscode-list-hoverBackground); }\r
+.cell, .hcell {\r
+  flex: none; box-sizing: border-box; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;\r
+  border-right: 1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.2));\r
+}\r
+.cell { border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.12)); }\r
+/* linhas zebradas: :where() zera a especificidade, ent\xE3o sele\xE7\xE3o, busca, altera\xE7\xE3o pendente e hover (mais abaixo) sempre vencem */\r
+:where(.dbgrid.zebra .row.alt) > .cell:not(.rn) { background: rgba(128, 128, 128, .07); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }\r
+.hcell { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; font-family: var(--vscode-font-family, sans-serif); }\r
+.hcell .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }\r
+.hcell .type { font-size: 10px; opacity: .6; overflow: hidden; text-overflow: ellipsis; }\r
+.num { text-align: right; font-variant-numeric: tabular-nums; }\r
+.hcell.num { align-items: flex-end; }\r
+.null { opacity: .45; font-style: italic; }\r
+.rn {\r
+  position: sticky; left: 0; z-index: 2; text-align: right; opacity: 1; color: var(--vscode-descriptionForeground);\r
+  background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));\r
+}\r
+.cell.sel {\r
+  background: var(--vscode-list-activeSelectionBackground) !important;\r
+  color: var(--vscode-list-activeSelectionForeground);\r
+  outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px;\r
+}\r
+#note { flex: none; padding: 8px 12px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; white-space: pre-wrap; user-select: text; }\r
+#note:empty { display: none; }\r
+#note.error { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border-top: 1px solid var(--vscode-inputValidation-errorBorder); }\r
+#note.warn { color: var(--vscode-editorWarning-foreground); }\r
+.dbgrid.only-note #main, .dbgrid.only-note #selbar { display: none; }\r
+.dbgrid.only-note #note { flex: 1; overflow: auto; }\r
+.dbgrid.only-note.has-cmd #note { flex: none; }\r
+/* consulta em execu\xE7\xE3o: barra animada, tempo e o comando; o bot\xE3o cancela */\r
+#run { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }\r
+#run[hidden], #cmd[hidden] { display: none; }\r
+#run .runbar { position: relative; height: 2px; margin: 0 -12px; overflow: hidden; }\r
+#run .runbar i { position: absolute; top: 0; bottom: 0; width: 30%; background: var(--vscode-progressBar-background, #0e70c0); animation: dbrun 1.3s ease-in-out infinite; }\r
+#run .runline { display: flex; align-items: center; gap: 10px; }\r
+#run .spin { width: 11px; height: 11px; flex: none; box-sizing: border-box; border: 2px solid var(--vscode-progressBar-background, #0e70c0); border-right-color: transparent; border-radius: 50%; animation: dbspin .8s linear infinite; }\r
+#run #runtime { opacity: .75; font-variant-numeric: tabular-nums; }\r
+#runsql, #cmdtext { margin: 0; max-height: 150px; overflow: auto; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; user-select: text; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 13px); background: var(--vscode-textCodeBlock-background, rgba(127, 127, 127, .12)); border-radius: 3px; }\r
+#runsql[hidden] { display: none; }\r
+@keyframes dbrun { 0% { left: -30%; } 100% { left: 100%; } }\r
+@keyframes dbspin { to { transform: rotate(360deg); } }\r
+@media (prefers-reduced-motion: reduce) { #run .runbar i, #run .spin { animation-duration: 3s; } }\r
+/* o comando executado, embaixo da mensagem de um comando que n\xE3o devolve tabela */\r
+#cmd { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 0 12px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }\r
+#cmd .cmdhead { display: flex; align-items: center; gap: 8px; opacity: .85; }\r
+#cmd .cmdhead button { padding: 0 8px; }\r
+#cmdtext { flex: 0 1 auto; max-height: none; min-height: 0; }\r
+\r
+/* ---- aba de dados ---- */\r
+#tbar {\r
+  display: flex; align-items: center; gap: 6px; flex: none; padding: 3px 10px;\r
+  border-bottom: 1px solid var(--vscode-panel-border);\r
+  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;\r
+}\r
+#tbar .spacer { flex: 1; }\r
+/* bot\xF5es de edi\xE7\xE3o: na barra da aba de dados ou, no resultado de consulta edit\xE1vel, na barra de ferramentas */\r
+#editbtns { display: inline-flex; align-items: center; gap: 6px; }\r
+#filter {\r
+  flex: 1 1 320px; min-width: 120px; max-width: 640px; font: inherit; font-family: var(--vscode-editor-font-family, monospace);\r
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background);\r
+  border: 1px solid var(--vscode-input-border, transparent); padding: 2px 6px; border-radius: 2px; outline: none;\r
+}\r
+#filter:focus { border-color: var(--vscode-focusBorder); }\r
+#pageinfo { opacity: .75; min-width: 96px; text-align: center; }\r
+button:disabled { opacity: .45; cursor: default; }\r
+button:disabled:hover { background: var(--vscode-button-secondaryBackground); }\r
+button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }\r
+button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }\r
+.hcell.sortable { cursor: pointer; user-select: none; }\r
+.hcell.sortable:hover { background: var(--vscode-list-hoverBackground); }\r
+.hcell .badge {\r
+  display: inline-block; font-size: 9px; font-weight: 700; padding: 0 3px; margin-right: 4px; border-radius: 2px; vertical-align: 1px;\r
+  color: var(--vscode-badge-foreground); background: var(--vscode-badge-background);\r
+}\r
+.cell.dirty { background: var(--vscode-diffEditor-insertedTextBackground, rgba(80, 160, 80, .25)); }\r
+.cell.dflt { opacity: .5; font-style: italic; }\r
+.row.newrow .cell:not(.rn) { background: var(--vscode-diffEditor-insertedLineBackground, rgba(80, 160, 80, .12)); }\r
+.row.deleted .cell:not(.rn) { text-decoration: line-through; opacity: .55; background: var(--vscode-diffEditor-removedTextBackground, rgba(200, 80, 80, .22)); }\r
+.row.rsel .cell:not(.sel) { background: var(--vscode-list-inactiveSelectionBackground); }\r
+.cell.fk { text-decoration: underline dotted; text-underline-offset: 3px; }\r
+.cell.fk:hover { color: var(--vscode-textLink-foreground); cursor: alias; }\r
+textarea.editor {\r
+  position: absolute; z-index: 5; box-sizing: border-box; margin: 0; padding: 0 7px; font: inherit; line-height: 22px;\r
+  resize: none; white-space: pre; overflow: hidden;\r
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background);\r
+  border: 1px solid var(--vscode-focusBorder); outline: none;\r
+}\r
+textarea.editor.num { text-align: right; }\r
+textarea.editor.invalid { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }\r
+.menu {\r
+  position: absolute; z-index: 20; min-width: 220px; max-height: calc(100% - 8px); box-sizing: border-box; overflow-y: auto; padding: 4px 0; font-family: var(--vscode-font-family, sans-serif); font-size: 12px;\r
+  color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editorWidget-background));\r
+  border: 1px solid var(--vscode-menu-border, var(--vscode-editorWidget-border, rgba(128, 128, 128, .4)));\r
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);\r
+}\r
+.menu.sub { z-index: 21; min-width: 180px; }\r
+.menu .item { position: relative; padding: 4px 16px; cursor: pointer; white-space: nowrap; }\r
+.menu .item.checked::before { content: '\\2713'; position: absolute; left: 4px; }\r
+.menu .item:hover:not(.disabled), .menu .item.open { color: var(--vscode-menu-selectionForeground); background: var(--vscode-menu-selectionBackground); }\r
+.menu .item.disabled { opacity: .45; cursor: default; }\r
+.menu .item.has-sub::after { content: '\\25B8'; float: right; margin-left: 24px; opacity: .8; }\r
+.menu .sep { height: 1px; margin: 4px 0; background: var(--vscode-menu-separatorBackground, rgba(128, 128, 128, .35)); }\r
+\r
+/* al\xE7a para redimensionar colunas: borda direita do cabe\xE7alho */\r
+.hcell:not(.rn) { position: relative; } /* a c\xE9lula do canto (.rn) continua sticky */\r
+.hcell .rsz { position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; z-index: 4; }\r
+.hcell .rsz::after { content: ''; position: absolute; top: 18%; bottom: 18%; right: 3px; width: 2px; border-radius: 1px; background: transparent; }\r
+.hcell:hover .rsz::after { background: var(--vscode-editorWidget-border, rgba(128, 128, 128, .5)); }\r
+.hcell .rsz:hover::after, .hcell .rsz.active::after { background: var(--vscode-focusBorder); }\r
+.dbgrid.resizing, .dbgrid.resizing * { cursor: col-resize !important; user-select: none; }\r
+\r
+/* ---- intervalo de c\xE9lulas ---- */\r
+.cell.inr { background: var(--vscode-list-inactiveSelectionBackground); }\r
+.cell.inr { box-shadow: var(--bt, 0 0 0 0 transparent), var(--bb, 0 0 0 0 transparent), var(--bl, 0 0 0 0 transparent), var(--br, 0 0 0 0 transparent); }\r
+.cell.inr.et { --bt: inset 0 1px 0 0 var(--vscode-focusBorder); }\r
+.cell.inr.eb { --bb: inset 0 -1px 0 0 var(--vscode-focusBorder); }\r
+.cell.inr.el { --bl: inset 1px 0 0 0 var(--vscode-focusBorder); }\r
+.cell.inr.er { --br: inset -1px 0 0 0 var(--vscode-focusBorder); }\r
+.cell.sel { box-shadow: none; }\r
+\r
+/* ---- busca nas c\xE9lulas ---- */\r
+.cell.hit { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, .33)); }\r
+.cell.hitcur { background: var(--vscode-editor-findMatchBackground, #515c6a); outline: 1px solid var(--vscode-editor-findMatchBorder, #ea5c00); outline-offset: -1px; }\r
+#find {\r
+  flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 10px;\r
+  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;\r
+  background: var(--vscode-editorWidget-background); border-bottom: 1px solid var(--vscode-panel-border);\r
+}\r
+#findq {\r
+  width: 240px; max-width: 40%; font: inherit; font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-input-foreground);\r
+  background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 2px 6px; border-radius: 2px; outline: none;\r
+}\r
+#findq:focus { border-color: var(--vscode-focusBorder); }\r
+#findq.bad { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }\r
+#findcount { min-width: 74px; text-align: center; opacity: .8; white-space: nowrap; }\r
+button.tog { background: transparent; color: var(--vscode-foreground); padding: 2px 6px; }\r
+button.tog:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .25)); }\r
+button.tog.on, button.on { background: var(--vscode-inputOption-activeBackground, rgba(0, 120, 212, .35)); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); outline-offset: -1px; }\r
+\r
+/* ---- barra da sele\xE7\xE3o (contagem, soma, m\xE9dia...) ---- */\r
+#selbar {\r
+  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 3px 12px;\r
+  font-family: var(--vscode-font-family, sans-serif); font-size: 12px;\r
+  border-top: 1px solid var(--vscode-panel-border); background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background));\r
+}\r
+#selbar .stat { cursor: pointer; white-space: nowrap; }\r
+#selbar .stat b { font-weight: 600; opacity: .7; margin-right: 5px; }\r
+#selbar .stat:hover { color: var(--vscode-textLink-foreground); }\r
+#selbar .stat.copied { color: var(--vscode-charts-green, #89d185); }\r
+#selbar .dim { opacity: .7; }\r
+\r
+/* ---- painel de valor ---- */\r
+#split { flex: none; width: 5px; cursor: col-resize; margin-left: -2px; margin-right: -2px; z-index: 7; background: transparent; }\r
+#split:hover, #split.active { background: var(--vscode-focusBorder); opacity: .6; }\r
+#side {\r
+  flex: none; width: 360px; min-width: 0; display: flex; flex-direction: column; min-height: 0;\r
+  border-left: 1px solid var(--vscode-panel-border); font-family: var(--vscode-font-family, sans-serif); font-size: 12px;\r
+  background: var(--vscode-editor-background);\r
+}\r
+#sidehead { display: flex; align-items: center; gap: 6px; flex: none; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); }\r
+#sidehead .spacer, #sidefoot .spacer { flex: 1; }\r
+#sidetitle { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\r
+#sidetitle .ty { font-weight: 400; opacity: .6; margin-left: 6px; font-size: 11px; }\r
+#sidemeta { flex: none; padding: 4px 8px; opacity: .75; border-bottom: 1px solid var(--vscode-panel-border); min-height: 16px; }\r
+#sidebody, #sidetext {\r
+  flex: 1; min-height: 0; margin: 0; padding: 8px; overflow: auto; box-sizing: border-box; width: 100%;\r
+  font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 13px); line-height: 1.45;\r
+  white-space: pre-wrap; word-break: break-word; user-select: text; tab-size: 2;\r
+}\r
+#sidebody.nowrap, #sidetext.nowrap { white-space: pre; word-break: normal; }\r
+#sidebody.empty { opacity: .6; font-family: var(--vscode-font-family, sans-serif); font-style: italic; }\r
+#sidebody.isnull { opacity: .55; font-style: italic; }\r
+#sidetext {\r
+  resize: none; border: none; outline: none; color: var(--vscode-input-foreground); background: var(--vscode-input-background);\r
+  border-top: 1px solid var(--vscode-focusBorder); border-bottom: 1px solid var(--vscode-focusBorder);\r
+}\r
+#sidefoot { display: flex; align-items: center; gap: 6px; flex: none; padding: 5px 8px; border-top: 1px solid var(--vscode-panel-border); }\r
+#sideerr { color: var(--vscode-errorForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\r
+.j-key { color: var(--vscode-symbolIcon-propertyForeground, #9cdcfe); }\r
+.j-str { color: var(--vscode-debugTokenExpression-string, #ce9178); }\r
+.j-num { color: var(--vscode-debugTokenExpression-number, #b5cea8); }\r
+.j-bool, .j-null { color: var(--vscode-debugTokenExpression-boolean, #569cd6); }\r
+.j-p { opacity: .8; }\r
+\r
+/* ---- reordenar colunas arrastando o cabe\xE7alho ---- */\r
+.hcell.moving { opacity: .35; }\r
+.hghost {\r
+  position: absolute; z-index: 30; pointer-events: none; box-sizing: border-box; padding: 4px 10px; font-family: var(--vscode-font-family, sans-serif); font-weight: 600;\r
+  color: var(--vscode-list-activeSelectionForeground, #fff); background: var(--vscode-list-activeSelectionBackground); border: 1px solid var(--vscode-focusBorder);\r
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .92;\r
+}\r
+#dropmark { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--vscode-focusBorder); z-index: 6; pointer-events: none; }\r
+.dbgrid.reordering, .dbgrid.reordering * { cursor: grabbing !important; user-select: none; }\r
+.hcell[data-c] { cursor: grab; }\r
+.hcell.sortable[data-c] { cursor: pointer; }\r
+\r
+/* ---- bot\xE3o de expandir do editor de c\xE9lula ---- */\r
+button.editor-expand { position: absolute; z-index: 6; width: 24px; height: 24px; padding: 0; line-height: 22px; text-align: center; border: 1px solid var(--vscode-focusBorder); border-radius: 0; }\r
+\r
+/* ---- relacionamento (chave estrangeira): \xEDcone na c\xE9lula e pain\xE9is com o registro apontado (peek.js) ---- */\r
+#gridwrap { position: relative; }\r
+.cell.fkc { position: relative; padding-right: 26px; } /* o lugar do \xEDcone: ele nunca cobre o valor */\r
+.fkgo {\r
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: none; align-items: center; justify-content: center;\r
+  width: 20px; height: 20px; border-radius: 3px; cursor: pointer; line-height: 0;\r
+  color: var(--vscode-textLink-foreground); background: var(--fkbg, var(--vscode-editor-background));\r
+}\r
+.fkgo:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); outline: 1px solid var(--vscode-focusBorder); }\r
+.row:hover { --fkbg: var(--vscode-list-hoverBackground); }\r
+.cell.sel { --fkbg: var(--vscode-list-activeSelectionBackground); }\r
+.cell.fk:hover > .fkgo, .cell.fk.sel > .fkgo, td.fk:hover > .fkgo { display: flex; }\r
+#peeks { position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }\r
+.pk {\r
+  position: absolute; display: flex; flex-direction: column; box-sizing: border-box; pointer-events: auto; min-width: 280px; isolation: isolate; /* o cabe\xE7alho fixo de um painel n\xE3o passa por cima do painel de dentro */\r
+  background: var(--vscode-editor-background); border: 1px solid var(--vscode-focusBorder); box-shadow: 0 6px 18px rgba(0, 0, 0, .5);\r
+}\r
+.pk-head {\r
+  flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px;\r
+  background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)); border-bottom: 1px solid var(--vscode-panel-border);\r
+}\r
+.pk-head svg { flex: none; color: var(--vscode-textLink-foreground); }\r
+.pk-head .spacer { flex: 1; }\r
+.pk-title { font-weight: 600; color: var(--vscode-textLink-foreground); white-space: nowrap; }\r
+.pk-filter { opacity: .75; font-family: var(--vscode-editor-font-family, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }\r
+.pk-x { padding: 0 6px; background: transparent; }\r
+.pk-body { flex: 1; min-height: 0; overflow: auto; }\r
+.pk-msg { padding: 10px 14px; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; white-space: pre-wrap; }\r
+.pk-msg.warn { color: var(--vscode-editorWarning-foreground, #cca700); }\r
+.pk-msg.err { color: var(--vscode-errorForeground); }\r
+.pk-foot { flex: none; padding: 2px 10px; font-family: var(--vscode-font-family, sans-serif); font-size: 11px; opacity: .7; border-top: 1px solid var(--vscode-panel-border); }\r
+.pk-foot:empty { display: none; }\r
+.pk table { border-collapse: separate; border-spacing: 0; }\r
+.pk th, .pk td { box-sizing: border-box; height: 24px; padding: 0 8px; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, .2)); border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, .12)); }\r
+.pk th { position: sticky; top: 0; z-index: 1; height: 34px; text-align: left; line-height: 1.15; font-family: var(--vscode-font-family, sans-serif); background: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editor-background)); }\r
+.pk th .n { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }\r
+.pk th .t { display: block; font-size: 10px; font-weight: 400; opacity: .6; overflow: hidden; text-overflow: ellipsis; }\r
+.pk .num { text-align: right; font-variant-numeric: tabular-nums; }\r
+.pk td.null { opacity: .45; font-style: italic; }\r
+.pk td.fkc { position: relative; padding-right: 28px; }\r
+.pk td.fk { text-decoration: underline dotted; text-underline-offset: 3px; }\r
+.pk tbody tr:hover td { background: var(--vscode-list-hoverBackground); --fkbg: var(--vscode-list-hoverBackground); }\r
 `;
 
 // renderer/index.mjs

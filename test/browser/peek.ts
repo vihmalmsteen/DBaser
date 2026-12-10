@@ -393,3 +393,120 @@ describe('espiar registro: aparência', { skip }, () => {
     });
   });
 });
+
+// ---- resultado de consulta (painel inferior / saída de notebook) ----------------------------------------------------------------
+// A extensão manda `relations` junto de um resultado de uma tabela só (as chaves estrangeiras cujas colunas estão todas no resultado, com os
+// nomes do RESULTADO); a grade usa o mesmo ícone, painel e menu da aba de dados.
+
+/** `select * from pedidos`: `cliente_id` aponta para public.clientes(id); public.pedidos_itens(pedido_id) aponta para `id`. */
+const RFK = { columns: ['cliente_id'], label: 'public.clientes(id)', refTable: 'public.clientes', refColumns: ['id'], refPath: ['public', 'clientes'] };
+const RINC = { refColumns: ['id'], label: 'public.pedidos_itens(pedido_id)', path: ['public', 'pedidos_itens'], columns: ['pedido_id'] };
+const RCOL = { id: 0, cliente_id: 1, obs: 2 } as const;
+/** `cliente_id` é NULL nas linhas 3, 7 e 11 (i % 4 === 3). */
+const pedidos = (n = 12, over: S = {}): S => ({
+  type: 'result',
+  title: 'select * from pedidos',
+  result: {
+    columns: [{ name: 'id', type: 'int4' }, { name: 'cliente_id', type: 'int4' }, { name: 'obs', type: 'text' }],
+    rows: Array.from({ length: n }, (_, i) => [i + 1, i % 4 === 3 ? null : 100 + i, 'obs ' + i]),
+    rowCount: n, durationMs: 2, truncated: false,
+  },
+  limit: { rows: 200, all: false },
+  relations: { table: { path: ['public', 'pedidos'], label: 'public.pedidos' }, fks: [RFK], incoming: [RINC] },
+  ...over,
+});
+const readyResult = async (g: Grid, msg: S = pedidos()) => {
+  await g.send(msg);
+  await g.page.waitForSelector('.cell[data-r="3"]');
+};
+const clientes = (id: number, cliente: number): S => ({
+  type: 'peek:result', id, title: 'public.clientes',
+  columns: [{ name: 'id', type: 'integer', pk: true, fk: [] }, { name: 'nome', type: 'text', pk: false, fk: [] }],
+  fks: [], rows: [[cliente, 'Cliente ' + cliente]], more: false, durationMs: 1,
+});
+
+describe('espiar registro: resultado de consulta (painel de resultados)', { skip }, () => {
+  it('com relations: o ícone aparece nas células da chave estrangeira com valor, e clicar espia o registro num painel', () =>
+    withGrid(async (g) => {
+      await readyResult(g);
+      const s = await g.state();
+      assert.equal(s.mode, 'grid', 'é o modo resultado (não a aba de dados)');
+      assert.equal(await g.page.locator('.cell .fkgo').count(), 9, 'um ícone por célula de cliente_id com valor (3 são NULL)');
+      assert.equal(await icon(g, 3, RCOL.cliente_id).count(), 0);
+      assert.equal(await icon(g, 1, RCOL.obs).count(), 0);
+      assert.equal(await icon(g, 1, RCOL.cliente_id).getAttribute('title'), 'Relationship: select * from public.clientes where id = 101\nClick to peek at the record');
+      await clickIcon(g, 1, RCOL.cliente_id);
+      assert.deepEqual((await peekMsgs(g)).map((m) => [m.from, m.index, m.values]), [[null, 0, [101]]]);
+      const id = (await peekMsgs(g))[0]!.id as number;
+      await g.send(clientes(id, 101));
+      const p = (await g.state()).peeks[0];
+      assert.deepEqual([p.status, p.title, p.filter], ['ready', 'public.clientes', 'id = 101']);
+      assert.deepEqual(p.rows, [['101', 'Cliente 101']]);
+      const row = (await cell(g, 1, RCOL.cliente_id).boundingBox())!;
+      const box = (await panel(g, id).boundingBox())!;
+      assert.ok(Math.abs(box.y - (row.y + row.height)) <= 2, `o painel começa na base da linha (${box.y} × ${row.y + row.height})`);
+      if (process.env.DBASER_SHOTS) await g.page.screenshot({ path: `${process.env.DBASER_SHOTS}/peek-result.png` });
+    }));
+
+  it('menu de contexto: espiar e ir ao registro na chave estrangeira; "registros que referenciam" na coluna referenciada', () =>
+    withGrid(async (g) => {
+      await readyResult(g);
+      let s = await g.state({ op: 'menu', r: 1, col: 'cliente_id' });
+      assert.ok(s.menu.includes('Peek at the referenced record: public.clientes(id)'), JSON.stringify(s.menu));
+      assert.ok(s.menu.includes('Go to the referenced record: public.clientes(id)'), JSON.stringify(s.menu));
+      await g.state({ op: 'menuClick', text: 'Go to the referenced record: public.clientes(id)' });
+      assert.deepEqual((await g.sent('goto')).map((m) => [m.index, m.values]), [[0, [101]]]);
+      s = await g.state({ op: 'menu', r: 2, col: 'id' });
+      assert.ok(s.menu.includes('Records that reference: public.pedidos_itens(pedido_id)'), JSON.stringify(s.menu));
+      await g.state({ op: 'menuClick', text: 'Records that reference: public.pedidos_itens(pedido_id)' });
+      assert.deepEqual((await g.sent('incoming')).map((m) => [m.index, m.values]), [[0, [3]]]);
+      s = await g.state({ op: 'menu', r: 3, col: 'cliente_id' });
+      assert.ok(s.menu.includes('Peek at the referenced record: public.clientes(id) (off)'), 'NULL: desligado');
+    }));
+
+  it('ordenado na tela (a ordenação do resultado é local): o valor espiado é o da linha que se vê', () =>
+    withGrid(async (g) => {
+      await readyResult(g);
+      await g.state({ op: 'sort', col: 'cliente_id' }); // asc
+      await g.state({ op: 'sort', col: 'cliente_id' }); // desc: 110 em cima
+      assert.equal(await cell(g, 0, RCOL.cliente_id).innerText(), '110');
+      await clickIcon(g, 0, RCOL.cliente_id);
+      assert.deepEqual((await peekMsgs(g)).map((m) => m.values), [[110]]);
+    }));
+
+  it('Ctrl+clique na célula da chave estrangeira vai ao registro (abre a aba filtrada)', () =>
+    withGrid(async (g) => {
+      await readyResult(g);
+      const b = await g.box(2, RCOL.cliente_id);
+      await g.page.keyboard.down('Control');
+      await g.page.mouse.click(b.x + 10, b.y + b.height / 2);
+      await g.page.keyboard.up('Control');
+      assert.deepEqual((await g.sent('goto')).map((m) => [m.index, m.values]), [[0, [102]]]);
+    }));
+
+  it('resultado editável com relations: edição e espiar convivem (o valor ainda não salvo também se espia)', () =>
+    withGrid(async (g) => {
+      const meta = (name: string, over: S = {}) => ({ name, column: name, type: 'integer', family: 'int', nullable: true, pk: false, auto: false, editable: true, ...over });
+      const edit = { table: { path: ['public', 'pedidos'], label: 'public.pedidos' }, primaryKey: ['id'], columns: [meta('id', { pk: true, nullable: false, editable: false }), meta('cliente_id'), meta('obs', { type: 'text', family: 'text' })], canInsert: true, canDelete: true };
+      await readyResult(g, pedidos(12, { edit }));
+      assert.equal((await g.state()).editable, true);
+      await g.state({ op: 'edit', r: 1, col: 'cliente_id', text: '7' });
+      await g.page.waitForSelector(`.cell[data-r="1"][data-c="${RCOL.cliente_id}"].dirty`);
+      await clickIcon(g, 1, RCOL.cliente_id);
+      assert.deepEqual((await peekMsgs(g)).map((m) => m.values), [['7']], 'o que se digitou, antes de salvar');
+    }));
+
+  it('sem relations (consulta com junção, outra coisa) ou um resultado novo: nenhum ícone, e os painéis abertos fecham', () =>
+    withGrid(async (g) => {
+      await readyResult(g);
+      await clickIcon(g, 1, RCOL.cliente_id);
+      const id = (await peekMsgs(g))[0]!.id as number;
+      await g.send(clientes(id, 101));
+      await readyResult(g, pedidos(12, { relations: undefined }));
+      assert.equal((await g.state()).peeks.length, 0);
+      assert.deepEqual((await g.sent('peek:close')).at(-1)!.ids, [id], 'a extensão é avisada');
+      assert.equal(await g.page.locator('.cell .fkgo').count(), 0);
+      const s = await g.state({ op: 'menu', r: 1, col: 'cliente_id' });
+      assert.ok(!s.menu.some((m: string) => /referenced record|Records that reference/.test(m)), JSON.stringify(s.menu));
+    }));
+});

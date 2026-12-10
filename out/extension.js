@@ -2964,11 +2964,11 @@ var require_verify_stream = __commonJS({
     var toString = require_tostring();
     var util = require("util");
     var JWS_REGEX = /^[a-zA-Z0-9\-_]+?\.[a-zA-Z0-9\-_]+?\.([a-zA-Z0-9\-_]+)?$/;
-    function isObject3(thing) {
+    function isObject4(thing) {
       return Object.prototype.toString.call(thing) === "[object Object]";
     }
     function safeJsonParse(thing) {
-      if (isObject3(thing))
+      if (isObject4(thing))
         return thing;
       try {
         return JSON.parse(thing);
@@ -5946,13 +5946,13 @@ var require_lodash = __commonJS({
       return isObjectLike(value) && isArrayLike(value);
     }
     function isFunction(value) {
-      var tag = isObject3(value) ? objectToString.call(value) : "";
+      var tag = isObject4(value) ? objectToString.call(value) : "";
       return tag == funcTag || tag == genTag;
     }
     function isLength(value) {
       return typeof value == "number" && value > -1 && value % 1 == 0 && value <= MAX_SAFE_INTEGER;
     }
-    function isObject3(value) {
+    function isObject4(value) {
       var type = typeof value;
       return !!value && (type == "object" || type == "function");
     }
@@ -5987,9 +5987,9 @@ var require_lodash = __commonJS({
       if (isSymbol2(value)) {
         return NAN;
       }
-      if (isObject3(value)) {
+      if (isObject4(value)) {
         var other = typeof value.valueOf == "function" ? value.valueOf() : value;
-        value = isObject3(other) ? other + "" : other;
+        value = isObject4(other) ? other + "" : other;
       }
       if (typeof value != "string") {
         return value === 0 ? value : +value;
@@ -6041,7 +6041,7 @@ var require_lodash3 = __commonJS({
     function isInteger(value) {
       return typeof value == "number" && value == toInteger(value);
     }
-    function isObject3(value) {
+    function isObject4(value) {
       var type = typeof value;
       return !!value && (type == "object" || type == "function");
     }
@@ -6073,9 +6073,9 @@ var require_lodash3 = __commonJS({
       if (isSymbol2(value)) {
         return NAN;
       }
-      if (isObject3(value)) {
+      if (isObject4(value)) {
         var other = typeof value.valueOf == "function" ? value.valueOf() : value;
-        value = isObject3(other) ? other + "" : other;
+        value = isObject4(other) ? other + "" : other;
       }
       if (typeof value != "string") {
         return value === 0 ? value : +value;
@@ -6199,7 +6199,7 @@ var require_lodash7 = __commonJS({
     function once(func) {
       return before(2, func);
     }
-    function isObject3(value) {
+    function isObject4(value) {
       var type = typeof value;
       return !!value && (type == "object" || type == "function");
     }
@@ -6231,9 +6231,9 @@ var require_lodash7 = __commonJS({
       if (isSymbol2(value)) {
         return NAN;
       }
-      if (isObject3(value)) {
+      if (isObject4(value)) {
         var other = typeof value.valueOf == "function" ? value.valueOf() : value;
-        value = isObject3(other) ? other + "" : other;
+        value = isObject4(other) ? other + "" : other;
       }
       if (typeof value != "string") {
         return value === 0 ? value : +value;
@@ -17505,10 +17505,10 @@ var require_object = __commonJS({
     var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var object_exports = {};
     __export2(object_exports, {
-      isObject: () => isObject3
+      isObject: () => isObject4
     });
     module2.exports = __toCommonJS2(object_exports);
-    function isObject3(input) {
+    function isObject4(input) {
       return typeof input === "object" && input !== null && !Array.isArray(input) && !(input instanceof RegExp) && !(input instanceof Date);
     }
   }
@@ -18414,7 +18414,7 @@ var require_commonjs4 = __commonJS({
       isNode: () => isNode,
       isNodeLike: () => isNodeLike2,
       isNodeRuntime: () => isNodeRuntime2,
-      isObject: () => isObject3,
+      isObject: () => isObject4,
       isObjectWithProperties: () => import_typeGuards.isObjectWithProperties,
       isReactNative: () => isReactNative2,
       isWebWorker: () => isWebWorker2,
@@ -18445,7 +18445,7 @@ var require_commonjs4 = __commonJS({
     function isError2(e) {
       return tspRuntime.isError(e);
     }
-    function isObject3(input) {
+    function isObject4(input) {
       return tspRuntime.isObject(input);
     }
     function randomUUID4() {
@@ -23357,11 +23357,11 @@ var require_parse_proxy_response = __commonJS({
             }
             const key = header.slice(0, firstColon).toLowerCase();
             const value = header.slice(firstColon + 1).trimStart();
-            const current = headers[key];
-            if (typeof current === "string") {
-              headers[key] = [current, value];
-            } else if (Array.isArray(current)) {
-              current.push(value);
+            const current2 = headers[key];
+            if (typeof current2 === "string") {
+              headers[key] = [current2, value];
+            } else if (Array.isArray(current2)) {
+              current2.push(value);
             } else {
               headers[key] = value;
             }
@@ -28150,18 +28150,18 @@ var require_deserializationPolicy = __commonJS({
     }
     async function parse(jsonContentTypes, xmlContentTypes, operationResponse, opts, parseXML) {
       if (!operationResponse.request.streamResponseStatusCodes?.has(operationResponse.status) && operationResponse.bodyAsText) {
-        const text2 = operationResponse.bodyAsText;
+        const text3 = operationResponse.bodyAsText;
         const contentType = operationResponse.headers.get("Content-Type") || "";
         const contentComponents = !contentType ? [] : contentType.split(";").map((component) => component.toLowerCase());
         try {
           if (contentComponents.length === 0 || contentComponents.some((component) => jsonContentTypes.indexOf(component) !== -1)) {
-            operationResponse.parsedBody = JSON.parse(text2);
+            operationResponse.parsedBody = JSON.parse(text3);
             return operationResponse;
           } else if (contentComponents.some((component) => xmlContentTypes.indexOf(component) !== -1)) {
             if (!parseXML) {
               throw new Error("Parsing XML not supported.");
             }
-            const body = await parseXML(text2, opts.xml);
+            const body = await parseXML(text3, opts.xml);
             operationResponse.parsedBody = body;
             return operationResponse;
           }
@@ -28829,8 +28829,8 @@ var require_authorizeRequestOnTenantChallenge = __commonJS({
         AUTHORIZATION: "authorization"
       }
     };
-    function isUuid(text2) {
-      return /^[0-9a-fA-F]{8}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{12}$/.test(text2);
+    function isUuid(text3) {
+      return /^[0-9a-fA-F]{8}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{4}\b-[0-9a-fA-F]{12}$/.test(text3);
     }
     var authorizeRequestOnTenantChallenge = async (challengeOptions) => {
       const requestOptions = requestToOptions(challengeOptions.request);
@@ -33318,7 +33318,7 @@ var require_azureDeveloperCliCredential = __commonJS({
           "--output",
           "json",
           "--no-prompt",
-          ...scopes.reduce((previous, current) => previous.concat("--scope", current), []),
+          ...scopes.reduce((previous, current2) => previous.concat("--scope", current2), []),
           ...tenantSection,
           ...claimsSections
         ];
@@ -33403,7 +33403,7 @@ var require_azureDeveloperCliCredential = __commonJS({
               throw error;
             }
             if (isMFARequiredError) {
-              const scope = scopeList.reduce((previous, current) => previous.concat("--scope", current), []).join(" ");
+              const scope = scopeList.reduce((previous, current2) => previous.concat("--scope", current2), []).join(" ");
               const loginCmd = `azd auth login ${scope}`;
               const error = new import_errors.CredentialUnavailableError(
                 `${azureDeveloperCliPublicErrorMessages.claim} ${loginCmd}`
@@ -34950,9 +34950,9 @@ var require_azurePipelinesCredential = __commonJS({
       }
     };
     function handleOidcResponse(response) {
-      const text2 = response.bodyAsText;
+      const text3 = response.bodyAsText;
       const responseDetails = stringifyOidcResponse(response);
-      if (!text2) {
+      if (!text3) {
         logger2.error(
           `${credentialName}: Authentication Failed. Received null token from OIDC request. Response status- ${response.status}. Complete response - ${responseDetails}`
         );
@@ -34962,7 +34962,7 @@ var require_azurePipelinesCredential = __commonJS({
         });
       }
       try {
-        const result = JSON.parse(text2);
+        const result = JSON.parse(text3);
         if (result?.oidcToken) {
           return result.oidcToken;
         } else {
@@ -35806,8 +35806,8 @@ var require_debug3 = __commonJS({
       haveListeners() {
         return this.listeners("debug").length > 0;
       }
-      log(text2) {
-        this.emit("debug", text2);
+      log(text3) {
+        this.emit("debug", text3);
       }
     };
     var _default = exports2.default = Debug;
@@ -36158,8 +36158,8 @@ var require_packet = __commonJS({
       }
       headerToString(indent = "") {
         const type = this.buffer.readUInt8(OFFSET.Type);
-        const text2 = `type:0x${(0, _formatHex.formatHex)(type, 2)}(${typeByValue[type]}), status:0x${(0, _formatHex.formatHex)(this.buffer.readUInt8(OFFSET.Status), 2)}(${this.statusAsString()}), length:0x${(0, _formatHex.formatHex)(this.buffer.readUInt16BE(OFFSET.Length), 4)}, spid:0x${(0, _formatHex.formatHex)(this.buffer.readUInt16BE(OFFSET.SPID), 4)}, packetId:0x${(0, _formatHex.formatHex)(this.buffer.readUInt8(OFFSET.PacketID), 2)}, window:0x${(0, _formatHex.formatHex)(this.buffer.readUInt8(OFFSET.Window), 2)}`;
-        return indent + text2;
+        const text3 = `type:0x${(0, _formatHex.formatHex)(type, 2)}(${typeByValue[type]}), status:0x${(0, _formatHex.formatHex)(this.buffer.readUInt8(OFFSET.Status), 2)}(${this.statusAsString()}), length:0x${(0, _formatHex.formatHex)(this.buffer.readUInt16BE(OFFSET.Length), 4)}, spid:0x${(0, _formatHex.formatHex)(this.buffer.readUInt16BE(OFFSET.SPID), 4)}, packetId:0x${(0, _formatHex.formatHex)(this.buffer.readUInt8(OFFSET.PacketID), 2)}, window:0x${(0, _formatHex.formatHex)(this.buffer.readUInt8(OFFSET.Window), 2)}`;
+        return indent + text3;
       }
       dataToString(indent = "") {
         const BYTES_PER_GROUP = 4;
@@ -37349,8 +37349,8 @@ var require_ntlm_payload = __commonJS({
         const identity = Buffer.from(user.toUpperCase() + domain.toUpperCase(), "ucs2");
         return this.hmacMD5(identity, hash);
       }
-      ntHash(text2) {
-        const unicodeString = Buffer.from(text2, "ucs2");
+      ntHash(text3) {
+        const unicodeString = Buffer.from(text3, "ucs2");
         return Buffer.from(_jsMd.default.arrayBuffer(unicodeString));
       }
       hmacMD5(data, key) {
@@ -45448,7 +45448,7 @@ var require_event_target_shim = __commonJS({
     var CAPTURE = 1;
     var BUBBLE = 2;
     var ATTRIBUTE = 3;
-    function isObject3(x) {
+    function isObject4(x) {
       return x !== null && typeof x === "object";
     }
     function getListeners(eventTarget) {
@@ -45474,7 +45474,7 @@ var require_event_target_shim = __commonJS({
           return null;
         },
         set(listener) {
-          if (typeof listener !== "function" && !isObject3(listener)) {
+          if (typeof listener !== "function" && !isObject4(listener)) {
             listener = null;
           }
           const listeners = getListeners(this);
@@ -45565,11 +45565,11 @@ var require_event_target_shim = __commonJS({
         if (listener == null) {
           return;
         }
-        if (typeof listener !== "function" && !isObject3(listener)) {
+        if (typeof listener !== "function" && !isObject4(listener)) {
           throw new TypeError("'listener' should be a function or an object.");
         }
         const listeners = getListeners(this);
-        const optionsIsObj = isObject3(options);
+        const optionsIsObj = isObject4(options);
         const capture = optionsIsObj ? Boolean(options.capture) : Boolean(options);
         const listenerType = capture ? CAPTURE : BUBBLE;
         const newNode = {
@@ -45606,7 +45606,7 @@ var require_event_target_shim = __commonJS({
           return;
         }
         const listeners = getListeners(this);
-        const capture = isObject3(options) ? Boolean(options.capture) : Boolean(options);
+        const capture = isObject4(options) ? Boolean(options.capture) : Boolean(options);
         const listenerType = capture ? CAPTURE : BUBBLE;
         let prev = null;
         let node = listeners.get(eventName);
@@ -62846,11 +62846,11 @@ var require_bson = __commonJS({
           const leadingPart = props.slice(0, index).map((prop) => `${prop} -> `).join("");
           const alreadySeen = props[index];
           const circularPart = " -> " + props.slice(index + 1, props.length - 1).map((prop) => `${prop} -> `).join("");
-          const current = props[props.length - 1];
+          const current2 = props[props.length - 1];
           const leadingSpace = " ".repeat(leadingPart.length + alreadySeen.length / 2);
-          const dashes = "-".repeat(circularPart.length + (alreadySeen.length + current.length) / 2 - 1);
+          const dashes = "-".repeat(circularPart.length + (alreadySeen.length + current2.length) / 2 - 1);
           throw new BSONError(`Converting circular structure to EJSON:
-    ${leadingPart}${alreadySeen}${circularPart}${current}
+    ${leadingPart}${alreadySeen}${circularPart}${current2}
     ${leadingSpace}\\${dashes}/`);
         }
         options.seenObjects[options.seenObjects.length - 1].obj = value;
@@ -62959,13 +62959,13 @@ var require_bson = __commonJS({
         throw new BSONError("_bsontype must be a string, but was: " + typeof bsontype);
       }
     }
-    function parse(text2, options) {
+    function parse(text3, options) {
       const ejsonOptions = {
         useBigInt64: options?.useBigInt64 ?? false,
         relaxed: options?.relaxed ?? true,
         legacy: options?.legacy ?? false
       };
-      return JSON.parse(text2, (key, value) => {
+      return JSON.parse(text3, (key, value) => {
         if (key.indexOf("\0") !== -1) {
           throw new BSONError(`BSON Document field names cannot contain null bytes, found: ${JSON.stringify(key)}`);
         }
@@ -63532,11 +63532,11 @@ var require_error3 = __commonJS({
        * @param label - The error label to check for
        * @returns returns true if the error has the provided error label
        */
-      hasErrorLabel(label3) {
-        return this.errorLabelSet.has(label3);
+      hasErrorLabel(label4) {
+        return this.errorLabelSet.has(label4);
       }
-      addErrorLabel(label3) {
-        this.errorLabelSet.add(label3);
+      addErrorLabel(label4) {
+        this.errorLabelSet.add(label4);
       }
     };
     exports2.MongoError = MongoError;
@@ -63555,8 +63555,8 @@ var require_error3 = __commonJS({
       constructor(message) {
         super(message.message || message.errmsg || message.$err || "n/a");
         if (message.errorLabels) {
-          for (const label3 of message.errorLabels)
-            this.addErrorLabel(label3);
+          for (const label4 of message.errorLabels)
+            this.addErrorLabel(label4);
         }
         this.errorResponse = message;
         for (const name in message) {
@@ -65671,7 +65671,7 @@ var require_utils5 = __commonJS({
     exports2.isUint8Array = isUint8Array;
     exports2.hostMatchesWildcards = hostMatchesWildcards;
     exports2.normalizeHintField = normalizeHintField;
-    exports2.isObject = isObject3;
+    exports2.isObject = isObject4;
     exports2.mergeOptions = mergeOptions;
     exports2.filterOptions = filterOptions;
     exports2.isPromiseLike = isPromiseLike;
@@ -65775,7 +65775,7 @@ var require_utils5 = __commonJS({
       return finalHint;
     }
     var TO_STRING = (object) => Object.prototype.toString.call(object);
-    function isObject3(arg) {
+    function isObject4(arg) {
       return "[object Object]" === TO_STRING(arg);
     }
     function mergeOptions(target, source) {
@@ -66015,12 +66015,12 @@ var require_utils5 = __commonJS({
     }
     var HAS_OWN = (object, prop) => Object.prototype.hasOwnProperty.call(object, prop);
     function isRecord2(value, requiredKeys = void 0) {
-      if (!isObject3(value)) {
+      if (!isObject4(value)) {
         return false;
       }
       const ctor = value.constructor;
       if (ctor && ctor.prototype) {
-        if (!isObject3(ctor.prototype)) {
+        if (!isObject4(ctor.prototype)) {
           return false;
         }
         if (!HAS_OWN(ctor.prototype, "isPrototypeOf")) {
@@ -71185,8 +71185,8 @@ var require_sessions = __commonJS({
           cause
         });
         if (cause instanceof error_1.MongoError) {
-          for (const label3 of cause.errorLabels) {
-            timeoutError.addErrorLabel(label3);
+          for (const label4 of cause.errorLabels) {
+            timeoutError.addErrorLabel(label4);
           }
         }
         return timeoutError;
@@ -76326,7 +76326,7 @@ var require_lib2 = __commonJS({
 var require_utils6 = __commonJS({
   "node_modules/whatwg-url/lib/utils.js"(exports2, module2) {
     "use strict";
-    function isObject3(value) {
+    function isObject4(value) {
       return typeof value === "object" && value !== null || typeof value === "function";
     }
     var call = Function.call.bind(Function.call);
@@ -76447,7 +76447,7 @@ var require_utils6 = __commonJS({
         if (!ownDesc.writable) {
           return false;
         }
-        if (!isObject3(receiver)) {
+        if (!isObject4(receiver)) {
           return false;
         }
         const existingDesc = Reflect.getOwnPropertyDescriptor(receiver, property);
@@ -76496,7 +76496,7 @@ var require_utils6 = __commonJS({
     var asyncIteratorInit = /* @__PURE__ */ Symbol("async iterator initialization steps");
     var asyncIteratorEOI = /* @__PURE__ */ Symbol("async iterator end of iteration");
     module2.exports = exports2 = {
-      isObject: isObject3,
+      isObject: isObject4,
       define: define2,
       newObjectInRealm,
       wrapperSymbol,
@@ -76885,7 +76885,7 @@ var require_tr46 = __commonJS({
       }
       return processed;
     }
-    function validateLabel(label3, {
+    function validateLabel(label4, {
       checkHyphens,
       checkBidi,
       checkJoiners,
@@ -76893,24 +76893,24 @@ var require_tr46 = __commonJS({
       useSTD3ASCIIRules,
       isBidi
     }) {
-      if (label3.length === 0) {
+      if (label4.length === 0) {
         return true;
       }
-      if (label3.normalize("NFC") !== label3) {
+      if (label4.normalize("NFC") !== label4) {
         return false;
       }
-      const codePoints = Array.from(label3);
+      const codePoints = Array.from(label4);
       if (checkHyphens) {
-        if (codePoints[2] === "-" && codePoints[3] === "-" || (label3.startsWith("-") || label3.endsWith("-"))) {
+        if (codePoints[2] === "-" && codePoints[3] === "-" || (label4.startsWith("-") || label4.endsWith("-"))) {
           return false;
         }
       }
       if (!checkHyphens) {
-        if (label3.startsWith("xn--")) {
+        if (label4.startsWith("xn--")) {
           return false;
         }
       }
-      if (label3.includes(".")) {
+      if (label4.includes(".")) {
         return false;
       }
       if (regexes.combiningMarks.test(codePoints[0])) {
@@ -76963,25 +76963,25 @@ var require_tr46 = __commonJS({
           return false;
         }
         if (rtl) {
-          if (!regexes.bidiS2.test(label3) || !regexes.bidiS3.test(label3) || regexes.bidiS4EN.test(label3) && regexes.bidiS4AN.test(label3)) {
+          if (!regexes.bidiS2.test(label4) || !regexes.bidiS3.test(label4) || regexes.bidiS4EN.test(label4) && regexes.bidiS4AN.test(label4)) {
             return false;
           }
-        } else if (!regexes.bidiS5.test(label3) || !regexes.bidiS6.test(label3)) {
+        } else if (!regexes.bidiS5.test(label4) || !regexes.bidiS6.test(label4)) {
           return false;
         }
       }
       return true;
     }
     function isBidiDomain(labels) {
-      const domain = labels.map((label3) => {
-        if (label3.startsWith("xn--")) {
+      const domain = labels.map((label4) => {
+        if (label4.startsWith("xn--")) {
           try {
-            return punycode.decode(label3.substring(4));
+            return punycode.decode(label4.substring(4));
           } catch {
             return "";
           }
         }
-        return label3;
+        return label4;
       }).join(".");
       return regexes.bidiDomain.test(domain);
     }
@@ -76992,23 +76992,23 @@ var require_tr46 = __commonJS({
       const isBidi = isBidiDomain(labels);
       let error = false;
       for (const [i, origLabel] of labels.entries()) {
-        let label3 = origLabel;
+        let label4 = origLabel;
         let transitionalProcessingForThisLabel = options.transitionalProcessing;
-        if (label3.startsWith("xn--")) {
-          if (containsNonASCII(label3)) {
+        if (label4.startsWith("xn--")) {
+          if (containsNonASCII(label4)) {
             error = true;
             continue;
           }
           try {
-            label3 = punycode.decode(label3.substring(4));
+            label4 = punycode.decode(label4.substring(4));
           } catch {
             if (!options.ignoreInvalidPunycode) {
               error = true;
               continue;
             }
           }
-          labels[i] = label3;
-          if (label3 === "" || !containsNonASCII(label3)) {
+          labels[i] = label4;
+          if (label4 === "" || !containsNonASCII(label4)) {
             error = true;
           }
           transitionalProcessingForThisLabel = false;
@@ -77016,7 +77016,7 @@ var require_tr46 = __commonJS({
         if (error) {
           continue;
         }
-        const validation = validateLabel(label3, {
+        const validation = validateLabel(label4, {
           ...options,
           transitionalProcessing: transitionalProcessingForThisLabel,
           isBidi
@@ -87649,14 +87649,14 @@ var require_scram = __commonJS({
       }
       return bson_1.ByteUtils.toBase64(bson_1.ByteUtils.fromNumberArray(res));
     }
-    async function H(method, text2) {
-      const buffer = await crypto.subtle.digest(method === "sha256" ? "SHA-256" : "SHA-1", text2);
+    async function H(method, text3) {
+      const buffer = await crypto.subtle.digest(method === "sha256" ? "SHA-256" : "SHA-1", text3);
       return new Uint8Array(buffer);
     }
-    async function HMAC(method, key, text2) {
+    async function HMAC(method, key, text3) {
       const keyBuffer = bson_1.ByteUtils.toLocalBufferType(key);
       const cryptoKey = await crypto.subtle.importKey("raw", keyBuffer, { name: "HMAC", hash: { name: method === "sha256" ? "SHA-256" : "SHA-1" } }, false, ["sign", "verify"]);
-      const textData = typeof text2 === "string" ? new TextEncoder().encode(text2) : text2;
+      const textData = typeof text3 === "string" ? new TextEncoder().encode(text3) : text3;
       const textBuffer = bson_1.ByteUtils.toLocalBufferType(textData);
       const signature = await crypto.subtle.sign("HMAC", cryptoKey, textBuffer);
       return new Uint8Array(signature);
@@ -91450,9 +91450,9 @@ var require_acorn = __commonJS({
         }
         return isInAstralSet(code, astralIdentifierStartCodes) || isInAstralSet(code, astralIdentifierCodes);
       }
-      var TokenType = function TokenType2(label3, conf) {
+      var TokenType = function TokenType2(label4, conf) {
         if (conf === void 0) conf = {};
-        this.label = label3;
+        this.label = label4;
         this.keyword = conf.keyword;
         this.beforeExpr = !!conf.beforeExpr;
         this.startsExpr = !!conf.startsExpr;
@@ -91772,10 +91772,10 @@ var require_acorn = __commonJS({
         return options;
       }
       function pushComment(options, array) {
-        return function(block, text2, start, end, startLoc, endLoc) {
+        return function(block, text3, start, end, startLoc, endLoc) {
           var comment2 = {
             type: block ? "Block" : "Line",
-            value: text2,
+            value: text3,
             start,
             end
           };
@@ -92591,8 +92591,8 @@ var require_acorn = __commonJS({
       };
       pp$8.parseLabeledStatement = function(node, maybeName, expr, context) {
         for (var i$1 = 0, list2 = this.labels; i$1 < list2.length; i$1 += 1) {
-          var label3 = list2[i$1];
-          if (label3.name === maybeName) {
+          var label4 = list2[i$1];
+          if (label4.name === maybeName) {
             this.raise(expr.start, "Label '" + maybeName + "' is already declared");
           }
         }
@@ -94989,7 +94989,7 @@ var require_acorn = __commonJS({
         }
         return i2 + 2;
       };
-      RegExpValidationState.prototype.current = function current(forceU) {
+      RegExpValidationState.prototype.current = function current2(forceU) {
         if (forceU === void 0) forceU = false;
         return this.at(this.pos, forceU);
       };
@@ -95014,8 +95014,8 @@ var require_acorn = __commonJS({
         var pos = this.pos;
         for (var i2 = 0, list2 = chs; i2 < list2.length; i2 += 1) {
           var ch = list2[i2];
-          var current = this.at(pos, forceU);
-          if (current === -1 || current !== ch) {
+          var current2 = this.at(pos, forceU);
+          if (current2 === -1 || current2 !== ch) {
             return false;
           }
           pos = this.nextIndex(pos, forceU);
@@ -97461,18 +97461,18 @@ var require_lib5 = __commonJS({
       overlappingStart: 2,
       divergentEnd: 3
     };
-    var writesCommentDelimiter = (text2, before, after) => {
-      const length = text2.length;
+    var writesCommentDelimiter = (text3, before, after) => {
+      const length = text3.length;
       let previous = before;
       for (let index = 0; index < length; index++) {
-        const code = text2.charCodeAt(index);
+        const code = text3.charCodeAt(index);
         if (formsCommentDelimiter(previous, code)) return true;
         previous = code;
       }
       return formsCommentDelimiter(previous, after);
     };
-    var rejectCommentDelimiter = (sql, placeholderPosition, placeholderEnd, text2) => {
-      if (writesCommentDelimiter(text2, sql.charCodeAt(placeholderPosition - 1), sql.charCodeAt(placeholderEnd))) throw new TypeError(`argument sql has a placeholder at position ${placeholderPosition} inside an executable comment or optimizer hint, and its value forms */ or /*, which a server that skips the comment reads as comment syntax: move the placeholder out of the comment`);
+    var rejectCommentDelimiter = (sql, placeholderPosition, placeholderEnd, text3) => {
+      if (writesCommentDelimiter(text3, sql.charCodeAt(placeholderPosition - 1), sql.charCodeAt(placeholderEnd))) throw new TypeError(`argument sql has a placeholder at position ${placeholderPosition} inside an executable comment or optimizer hint, and its value forms */ or /*, which a server that skips the comment reads as comment syntax: move the placeholder out of the comment`);
     };
     var rejectPlaceholderInVersion = (position) => {
       throw new TypeError(`argument sql has a placeholder at position ${position} in the version of an executable comment, where its value would decide which servers run the comment: move the placeholder out of the version`);
@@ -97687,20 +97687,20 @@ var require_lib5 = __commonJS({
     };
     var passHiddenDelimiters = (sql, start, end, state) => {
       const last = end - 1;
-      let current = state;
+      let current2 = state;
       for (let index = start + 1; index < last; index++) {
         const code = sql.charCodeAt(index);
         const nextCode = sql.charCodeAt(index + 1);
-        if ((current & NESTING_STATES) !== 0 && opensBlockComment(code, nextCode)) {
-          current = nestInSkippedComment(current);
+        if ((current2 & NESTING_STATES) !== 0 && opensBlockComment(code, nextCode)) {
+          current2 = nestInSkippedComment(current2);
           index++;
         } else if (closesBlockComment(code, nextCode)) {
-          current = endSkippedComment(current);
+          current2 = endSkippedComment(current2);
           index++;
-          if ((current & TOKENIZING_STATES) !== 0) return ~(index + 1);
+          if ((current2 & TOKENIZING_STATES) !== 0) return ~(index + 1);
         }
       }
-      return current;
+      return current2;
     };
     var blankMariaDbMarkers = (sql) => sql.split("/*M!").join("/*  ");
     var recordExposedPlaceholder = (reader, sqlStart, readsMariaDbMarker) => {
@@ -98118,24 +98118,24 @@ var require_lib5 = __commonJS({
       let position = placeholderPosition;
       while (position !== -1) position = findNextPlaceholder(sql, position + 1, modeFlags);
     };
-    var lastCodeOf = (text2, fallback) => text2.length > 0 ? text2.charCodeAt(text2.length - 1) : fallback;
+    var lastCodeOf = (text3, fallback) => text3.length > 0 ? text3.charCodeAt(text3.length - 1) : fallback;
     var joinsComment = (secondBefore, before, after, secondAfter) => opensBlockComment(before, after) || formsDashComment(secondBefore, before, after) || formsDashComment(before, after, secondAfter);
     var rejectJoinedComment = (placeholderPosition) => {
       throw new TypeError(`argument sql has a placeholder at position ${placeholderPosition} whose value forms /* or -- with the characters around it, which starts a comment: separate the placeholder from those characters with a space or parentheses`);
     };
-    var closesOwnComment = (text2, modeFlags) => {
-      const length = text2.length;
+    var closesOwnComment = (text3, modeFlags) => {
+      const length = text3.length;
       for (let position = 0; position < length; position++) {
-        const code = text2.charCodeAt(position);
+        const code = text3.charCodeAt(position);
         if (code >= 128 || !MAY_OPEN_QUOTE_OR_COMMENT[code]) continue;
-        if (opensBlockComment(code, text2.charCodeAt(position + 1))) {
-          const commentEnd = text2.indexOf("*/", position + 2);
+        if (opensBlockComment(code, text3.charCodeAt(position + 1))) {
+          const commentEnd = text3.indexOf("*/", position + 2);
           if (commentEnd === -1) return false;
           if (commentEnd + 2 === length) return true;
           position = commentEnd + 1;
           continue;
         }
-        const contextEnd = skipSqlContext(text2, position, modeFlags | scanFlag.reportAmbiguousQuote);
+        const contextEnd = skipSqlContext(text3, position, modeFlags | scanFlag.reportAmbiguousQuote);
         if (contextEnd < -1) return false;
         if (contextEnd !== -1) position = contextEnd - 1;
       }
@@ -98159,18 +98159,18 @@ var require_lib5 = __commonJS({
         if (commentReader === void 0) commentReader = createCommentReader(sql, modeFlags, firstExecutableCommentOpener);
         return locateInComments(commentReader, placeholderPosition) === executableCommentLocation.afterEnd;
       };
-      return (placeholderPosition, placeholderEnd, text2, secondBefore) => {
+      return (placeholderPosition, placeholderEnd, text3, secondBefore) => {
         const before = sql.charCodeAt(placeholderPosition - 1);
         const next = sql.charCodeAt(placeholderEnd);
         const afterNext = sql.charCodeAt(placeholderEnd + 1);
-        const length = text2.length;
-        const first = length > 0 ? text2.charCodeAt(0) : next;
-        const second = length > 1 ? text2.charCodeAt(1) : length === 1 ? next : afterNext;
+        const length = text3.length;
+        const first = length > 0 ? text3.charCodeAt(0) : next;
+        const second = length > 1 ? text3.charCodeAt(1) : length === 1 ? next : afterNext;
         if (joinsComment(secondBefore, before, first, second) && !(closesBlockComment(secondBefore, before) && closesCommentBefore(placeholderPosition))) return true;
         if (length === 0) return false;
-        const last = text2.charCodeAt(length - 1);
-        const beforeLast = length > 1 ? text2.charCodeAt(length - 2) : before;
-        return joinsComment(beforeLast, last, next, afterNext) && !(closesBlockComment(beforeLast, last) && closesOwnComment(text2, modeFlags));
+        const last = text3.charCodeAt(length - 1);
+        const beforeLast = length > 1 ? text3.charCodeAt(length - 2) : before;
+        return joinsComment(beforeLast, last, next, afterNext) && !(closesBlockComment(beforeLast, last) && closesOwnComment(text3, modeFlags));
       };
     };
     var SET_CLAUSE_TERMINATORS_BY_FIRST = {};
@@ -98444,7 +98444,7 @@ var require_lib6 = __commonJS({
         linkTail(index);
       };
       const _shrink = (newMax) => {
-        let current = tail;
+        let current2 = tail;
         const preserve = Math.min(size, newMax);
         const remove = size - preserve;
         const newKeyList = new Array(preserve);
@@ -98456,10 +98456,10 @@ var require_lib6 = __commonJS({
           head = next[head];
         }
         for (let i = preserve - 1; i >= 0; i--) {
-          newKeyList[i] = keyList[current];
-          newValList[i] = valList[current];
-          keyMap.set(keyList[current], i);
-          current = prev[current];
+          newKeyList[i] = keyList[current2];
+          newValList[i] = valList[current2];
+          keyMap.set(keyList[current2], i);
+          current2 = prev[current2];
         }
         head = 0;
         tail = preserve - 1;
@@ -98540,36 +98540,36 @@ var require_lib6 = __commonJS({
         has: (key) => keyMap.has(key),
         /** Iterates over all keys in the cache, from most recent to least recent. */
         *keys() {
-          let current = tail;
+          let current2 = tail;
           for (let i = 0; i < size; i++) {
-            yield keyList[current];
-            current = prev[current];
+            yield keyList[current2];
+            current2 = prev[current2];
           }
         },
         /** Iterates over all values in the cache, from most recent to least recent. */
         *values() {
-          let current = tail;
+          let current2 = tail;
           for (let i = 0; i < size; i++) {
-            yield valList[current];
-            current = prev[current];
+            yield valList[current2];
+            current2 = prev[current2];
           }
         },
         /** Iterates over `[key, value]` pairs in the cache, from most recent to least recent. */
         *entries() {
-          let current = tail;
+          let current2 = tail;
           for (let i = 0; i < size; i++) {
-            yield [keyList[current], valList[current]];
-            current = prev[current];
+            yield [keyList[current2], valList[current2]];
+            current2 = prev[current2];
           }
         },
         /** Iterates over each value-key pair in the cache, from most recent to least recent. */
         forEach: (callback) => {
-          let current = tail;
+          let current2 = tail;
           for (let i = 0; i < size; i++) {
-            const key = keyList[current];
-            const value = valList[current];
+            const key = keyList[current2];
+            const value = valList[current2];
             callback(value, key);
-            current = prev[current];
+            current2 = prev[current2];
           }
         },
         /** Deletes a key-value pair from the cache. */
@@ -98617,10 +98617,10 @@ var require_lib6 = __commonJS({
         /** Clears all key-value pairs from the cache. */
         clear() {
           if (onEviction) {
-            let current = head;
+            let current2 = head;
             for (let i = 0; i < size; i++) {
-              onEviction(keyList[current], valList[current]);
-              current = next[current];
+              onEviction(keyList[current2], valList[current2]);
+              current2 = next[current2];
             }
           }
           keyMap.clear();
@@ -104350,12 +104350,12 @@ var require_helpers4 = __commonJS({
       const REQUIRE_TERMINATOR = "";
       highlightFn = require(`cardinal${REQUIRE_TERMINATOR}`).highlight;
     } catch {
-      highlightFn = (text2) => {
+      highlightFn = (text3) => {
         if (!cardinalRecommended) {
           console.log("For nicer debug output consider install cardinal@^2.0.0");
           cardinalRecommended = true;
         }
-        return text2;
+        return text3;
       };
     }
     function printDebugWithCode(msg, code) {
@@ -116597,11 +116597,11 @@ var require_utils8 = __commonJS({
       const outer = await md5(Buffer.concat([Buffer.from(inner), salt]));
       return "md5" + outer;
     }
-    async function sha256(text2) {
-      return await subtleCrypto.digest("SHA-256", text2);
+    async function sha256(text3) {
+      return await subtleCrypto.digest("SHA-256", text3);
     }
-    async function hashByName(hashName, text2) {
-      return await subtleCrypto.digest(hashName, text2);
+    async function hashByName(hashName, text3) {
+      return await subtleCrypto.digest(hashName, text3);
     }
     async function hmacSha256(keyBuffer, msg) {
       const key = await subtleCrypto.importKey("raw", keyBuffer, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -116822,21 +116822,21 @@ var require_sasl = __commonJS({
         throw new Error("SASL: SCRAM-SERVER-FINAL-MESSAGE: server signature does not match");
       }
     }
-    function isPrintableChars(text2) {
-      if (typeof text2 !== "string") {
+    function isPrintableChars(text3) {
+      if (typeof text3 !== "string") {
         throw new TypeError("SASL: text must be a string");
       }
-      return text2.split("").map((_, i) => text2.charCodeAt(i)).every((c) => c >= 33 && c <= 43 || c >= 45 && c <= 126);
+      return text3.split("").map((_, i) => text3.charCodeAt(i)).every((c) => c >= 33 && c <= 43 || c >= 45 && c <= 126);
     }
-    function isBase64(text2) {
-      return /^(?:[a-zA-Z0-9+/]{4})*(?:[a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$/.test(text2);
+    function isBase64(text3) {
+      return /^(?:[a-zA-Z0-9+/]{4})*(?:[a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$/.test(text3);
     }
-    function parseAttributePairs(text2) {
-      if (typeof text2 !== "string") {
+    function parseAttributePairs(text3) {
+      if (typeof text3 !== "string") {
         throw new TypeError("SASL: attribute pairs text must be a string");
       }
       return new Map(
-        text2.split(",").map((attrValue) => {
+        text3.split(",").map((attrValue) => {
           if (!/^.=/.test(attrValue)) {
             throw new Error("SASL: Invalid attribute pair entry");
           }
@@ -117718,9 +117718,9 @@ var require_messages = __commonJS({
     };
     exports2.ReadyForQueryMessage = ReadyForQueryMessage;
     var CommandCompleteMessage = class {
-      constructor(length, text2) {
+      constructor(length, text3) {
         this.length = length;
-        this.text = text2;
+        this.text = text3;
         this.name = "commandComplete";
       }
     };
@@ -117901,8 +117901,8 @@ var require_serializer2 = __commonJS({
         /* code.startup */
       );
     };
-    var query2 = (text2) => {
-      return writer.addCString(text2).flush(
+    var query2 = (text3) => {
+      return writer.addCString(text3).flush(
         81
         /* code.query */
       );
@@ -118019,8 +118019,8 @@ var require_serializer2 = __commonJS({
       return msg.name ? cstringMessage(68, `${msg.type}${msg.name || ""}`) : msg.type === "P" ? emptyDescribePortal : emptyDescribeStatement;
     };
     var close = (msg) => {
-      const text2 = `${msg.type}${msg.name || ""}`;
-      return cstringMessage(67, text2);
+      const text3 = `${msg.type}${msg.name || ""}`;
+      return cstringMessage(67, text3);
     };
     var copyData = (chunk) => {
       return writer.add(chunk).flush(
@@ -118292,8 +118292,8 @@ var require_parser = __commonJS({
       return new messages_1.ReadyForQueryMessage(LATEINIT_LENGTH, status);
     };
     var parseCommandCompleteMessage = (reader) => {
-      const text2 = reader.cstring();
-      return new messages_1.CommandCompleteMessage(LATEINIT_LENGTH, text2);
+      const text3 = reader.cstring();
+      return new messages_1.CommandCompleteMessage(LATEINIT_LENGTH, text3);
     };
     var parseCopyData = (reader, length) => {
       const chunk = reader.bytes(length - 4);
@@ -118680,8 +118680,8 @@ var require_connection6 = __commonJS({
         }
         return this.stream.write(buffer);
       }
-      query(text2) {
-        this._send(serialize.query(text2));
+      query(text3) {
+        this._send(serialize.query(text3));
       }
       // send parse message
       parse(query2) {
@@ -120076,9 +120076,9 @@ var require_pg_pool = __commonJS({
         this._idle.push(new IdleItem(client, idleListener, tid));
         this._pulseQueue();
       }
-      query(text2, values, cb) {
-        if (typeof text2 === "function") {
-          const response2 = promisify7(this.Promise, text2);
+      query(text3, values, cb) {
+        if (typeof text3 === "function") {
+          const response2 = promisify7(this.Promise, text3);
           setImmediate(function() {
             return response2.callback(new Error("Passing a function as the first parameter to pool.query is not supported"));
           });
@@ -120106,7 +120106,7 @@ var require_pg_pool = __commonJS({
           client.once("error", onError);
           this.log("dispatching query");
           try {
-            client.query(text2, values, (err2, res) => {
+            client.query(text3, values, (err2, res) => {
               this.log("query dispatched");
               client.removeListener("error", onError);
               if (clientReleased) {
@@ -120720,10 +120720,10 @@ var require_pg_cursor = __commonJS({
     var util = require("util");
     var nextUniqueID = 1;
     var Cursor = class extends EventEmitter4 {
-      constructor(text2, values, config2) {
+      constructor(text3, values, config2) {
         super();
         this._conf = config2 || {};
-        this.text = text2;
+        this.text = text3;
         this.values = values ? values.map(prepare) : null;
         this.connection = null;
         this._queue = [];
@@ -126639,7 +126639,7 @@ var require_defaults3 = __commonJS({
     function isArrayLike(value) {
       return value != null && typeof value !== "function" && isLength(value.length);
     }
-    function isObject3(value) {
+    function isObject4(value) {
       return value !== null && (typeof value === "object" || typeof value === "function");
     }
     function isIndex(value, length = Number.MAX_SAFE_INTEGER) {
@@ -126653,7 +126653,7 @@ var require_defaults3 = __commonJS({
       }
     }
     function isIterateeCall(value, index, object) {
-      if (!isObject3(object)) {
+      if (!isObject4(object)) {
         return false;
       }
       if (typeof index === "number" && isArrayLike(object) && isIndex(index) && index < object.length || typeof index === "string" && index in object) {
@@ -128618,12 +128618,12 @@ var require_HimportCoordinator = __commonJS({
       }
       ensurePrepared(connection, definition5) {
         const session = this.getSession(connection);
-        const current = session.fieldsets.get(definition5.canonicalName);
-        if (current?.status === "prepared") {
+        const current2 = session.fieldsets.get(definition5.canonicalName);
+        if (current2?.status === "prepared") {
           return void 0;
         }
-        if (current?.status === "preparing") {
-          return current.promise;
+        if (current2?.status === "preparing") {
+          return current2.promise;
         }
         const command = new Command_1.default("himport", [
           "PREPARE",
@@ -132920,7 +132920,7 @@ var require_parser2 = __commonJS({
       if (host.length > 253 || host.endsWith(".")) {
         return false;
       }
-      return host.split(".").every((label3) => label3.length > 0 && label3.length <= 63 && /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label3));
+      return host.split(".").every((label4) => label4.length > 0 && label4.length <= 63 && /^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/.test(label4));
     }
   }
 });
@@ -135967,7 +135967,7 @@ function setTranslator(fn, language2, catalog = {}) {
   currentLocale = language2;
   webviewCatalog = catalog;
 }
-var escapeHtml = (text2) => text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var escapeHtml = (text3) => text3.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 var safeJson = (value) => JSON.stringify(value).replace(/</g, String.fromCharCode(92) + "u003c").split(String.fromCharCode(8232)).join(String.fromCharCode(92) + "u2028").split(String.fromCharCode(8233)).join(String.fromCharCode(92) + "u2029");
 var webviewI18nData = () => ({ locale: currentLocale, catalog: webviewCatalog });
 function webviewI18n(nonce, asUri) {
@@ -136092,12 +136092,12 @@ var ConnectionManager = class {
   }
   /** Troca nome/opções (e, se informados, os segredos; `clearSecrets` apaga os que a pessoa mandou remover). Derruba a conexão aberta: a próxima chamada reconecta com os novos dados. */
   async update(id, changes) {
-    const current = this.get(id);
-    if (!current) throw new Error(t("Connection not found."));
+    const current2 = this.get(id);
+    if (!current2) throw new Error(t("Connection not found."));
     const next = {
-      ...current,
-      name: changes.name ?? current.name,
-      options: changes.options ?? current.options
+      ...current2,
+      name: changes.name ?? current2.name,
+      options: changes.options ?? current2.options
     };
     const clear = changes.clearSecrets ?? [];
     if (changes.secrets && Object.keys(changes.secrets).length > 0 || clear.length > 0) {
@@ -136144,10 +136144,10 @@ var ConnectionManager = class {
         }
       );
     }
-    const current = pending;
-    return current.then((driver) => {
+    const current2 = pending;
+    return current2.then((driver) => {
       if (driver.isAlive?.() !== false) return driver;
-      if (this.live.get(id) === current) {
+      if (this.live.get(id) === current2) {
         this.live.delete(id);
         this.opened.delete(id);
         void driver.disconnect().catch(() => void 0);
@@ -136309,18 +136309,18 @@ function statementAt(statements, offset) {
   return best ?? statements[0];
 }
 var LINE_COMMENT = /^(?:#|\/\/)/;
-function splitByLines(text2, mode) {
+function splitByLines(text3, mode) {
   const out = [];
   let offset = 0;
   let block;
   const flush = () => {
     if (!block) return;
     if (block.lines.some((l) => !LINE_COMMENT.test(l.trim()))) {
-      out.push({ text: text2.slice(block.start, block.end), start: block.start, end: block.end });
+      out.push({ text: text3.slice(block.start, block.end), start: block.start, end: block.end });
     }
     block = void 0;
   };
-  for (const line of text2.split("\n")) {
+  for (const line of text3.split("\n")) {
     const trimmed = line.trim();
     const start = offset + (line.length - line.trimStart().length);
     const end = offset + line.trimEnd().length;
@@ -136346,8 +136346,8 @@ function isDml(sql) {
 function affectedMessage(n) {
   return tn("{0} row affected.", "{0} rows affected.", n);
 }
-function isOnlyComments(text2) {
-  const stripped = text2.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "").trim();
+function isOnlyComments(text3) {
+  const stripped = text3.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "").trim();
   return stripped === "";
 }
 
@@ -136441,10 +136441,10 @@ var SchemaCatalog = class {
     if (parts2.length === 0) return void 0;
     const chain = await this.defaultScope();
     for (let depth = chain.length; depth >= 0; depth--) {
-      let current = depth > 0 ? chain[depth - 1] : void 0;
+      let current2 = depth > 0 ? chain[depth - 1] : void 0;
       let found;
       for (const [i, part] of parts2.entries()) {
-        const nodes = await this.list(current);
+        const nodes = await this.list(current2);
         found = nodes.find((n) => n.label === part) ?? nodes.find((n) => same(n.label, part));
         if (!found) break;
         if (i < parts2.length - 1) {
@@ -136452,7 +136452,7 @@ var SchemaCatalog = class {
             found = void 0;
             break;
           }
-          current = found.ref;
+          current2 = found.ref;
         }
       }
       if (found) return found;
@@ -136490,21 +136490,21 @@ var SchemaCatalog = class {
 var WORD = /[\p{L}_][\p{L}\p{N}_$]*/uy;
 var NUMBER = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 var DOLLAR_TAG = /\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$/uy;
-function tokenize(text2, options = {}) {
+function tokenize(text3, options = {}) {
   const out = [];
-  const n = text2.length;
+  const n = text3.length;
   let i = 0;
-  const push = (kind, start, end, value, open2) => out.push({ kind, text: text2.slice(start, end), value, start, end, ...open2 ? { open: true } : {} });
+  const push = (kind, start, end, value, open2) => out.push({ kind, text: text3.slice(start, end), value, start, end, ...open2 ? { open: true } : {} });
   const readUntil = (open2, close, backslash) => {
     let j = open2 + 1;
     let content = "";
     while (j < n) {
-      const c = text2[j];
+      const c = text3[j];
       if (backslash && c === "\\" && j + 1 < n) {
-        content += text2[j + 1];
+        content += text3[j + 1];
         j += 2;
       } else if (c === close) {
-        if (text2[j + 1] === close) {
+        if (text3[j + 1] === close) {
           content += close;
           j += 2;
         } else return [j + 1, content, true];
@@ -136516,18 +136516,18 @@ function tokenize(text2, options = {}) {
     return [n, content, false];
   };
   while (i < n) {
-    const c = text2[i];
+    const c = text3[i];
     if (/\s/.test(c)) {
       i++;
-    } else if (c === "-" && text2[i + 1] === "-") {
+    } else if (c === "-" && text3[i + 1] === "-") {
       let j = i;
-      while (j < n && text2[j] !== "\n") j++;
-      push("comment", i, j, text2.slice(i, j));
+      while (j < n && text3[j] !== "\n") j++;
+      push("comment", i, j, text3.slice(i, j));
       i = j;
-    } else if (c === "/" && text2[i + 1] === "*") {
-      const close = text2.indexOf("*/", i + 2);
+    } else if (c === "/" && text3[i + 1] === "*") {
+      const close = text3.indexOf("*/", i + 2);
       const end = close < 0 ? n : close + 2;
-      push("comment", i, end, text2.slice(i, end), close < 0);
+      push("comment", i, end, text3.slice(i, end), close < 0);
       i = end;
     } else if (c === "'") {
       const [end, content, closed] = readUntil(i, "'", options.backslashEscapes === true);
@@ -136543,11 +136543,11 @@ function tokenize(text2, options = {}) {
       i = end;
     } else if (c === "$") {
       DOLLAR_TAG.lastIndex = i;
-      const tag = DOLLAR_TAG.exec(text2);
+      const tag = DOLLAR_TAG.exec(text3);
       if (tag) {
-        const close = text2.indexOf(tag[0], i + tag[0].length);
+        const close = text3.indexOf(tag[0], i + tag[0].length);
         const end = close < 0 ? n : close + tag[0].length;
-        push("string", i, end, text2.slice(i + tag[0].length, close < 0 ? n : close), close < 0);
+        push("string", i, end, text3.slice(i + tag[0].length, close < 0 ? n : close), close < 0);
         i = end;
       } else {
         push("symbol", i, i + 1, c);
@@ -136555,12 +136555,12 @@ function tokenize(text2, options = {}) {
       }
     } else if (/\d/.test(c)) {
       NUMBER.lastIndex = i;
-      const m = NUMBER.exec(text2);
+      const m = NUMBER.exec(text3);
       push("number", i, i + m[0].length, m[0]);
       i += m[0].length;
     } else {
       WORD.lastIndex = i;
-      const m = WORD.exec(text2);
+      const m = WORD.exec(text3);
       if (m) {
         push("word", i, i + m[0].length, m[0]);
         i += m[0].length;
@@ -136672,8 +136672,8 @@ function scanClause(before) {
   return {};
 }
 var NONE = { kind: "none", prefix: "", from: 0, to: 0, qualifier: [], tables: [] };
-function analyzeSql(text2, offset, options = {}) {
-  const all = tokenize(text2, options);
+function analyzeSql(text3, offset, options = {}) {
+  const all = tokenize(text3, options);
   for (const t2 of all) {
     if (t2.kind !== "string" && t2.kind !== "comment") continue;
     const lineComment = t2.kind === "comment" && t2.text.startsWith("--");
@@ -136858,8 +136858,8 @@ async function suggestSql(ctx, env11) {
         for (const { ref, node } of resolved) {
           for (const c of await catalog.columns(node.ref)) {
             if ((seen.get(c.label.toLowerCase()) ?? 0) > 1) {
-              const text2 = `${identifier(label(ref), flavor, ctx.quote)}.${identifier(c.label, flavor, ctx.quote)}`;
-              out.push({ label: `${label(ref)}.${c.label}`, insert: text2, kind: "column", ...c.description ? { detail: c.description } : {}, rank: 0 });
+              const text3 = `${identifier(label(ref), flavor, ctx.quote)}.${identifier(c.label, flavor, ctx.quote)}`;
+              out.push({ label: `${label(ref)}.${c.label}`, insert: text3, kind: "column", ...c.description ? { detail: c.description } : {}, rank: 0 });
             }
           }
         }
@@ -136973,8 +136973,8 @@ function bytesToHex(bytes, limit = 64) {
 function quoteIdent(name) {
   return `"${name.replace(/"/g, '""')}"`;
 }
-function quoteLiteral(text2) {
-  return `'${text2.replace(/'/g, "''")}'`;
+function quoteLiteral(text3) {
+  return `'${text3.replace(/'/g, "''")}'`;
 }
 
 // src/core/tunnel.ts
@@ -137337,14 +137337,14 @@ function convert(v, type) {
   return toJsonValue(v);
 }
 var ident = (name) => `\`${name.replace(/`/g, "``")}\``;
-var literal = (text2) => `'${text2.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+var literal = (text3) => `'${text3.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 function normalizeHost(raw) {
-  const text2 = raw.trim();
-  if (!text2.includes("://")) return text2.replace(/\/.*$/, "");
+  const text3 = raw.trim();
+  if (!text3.includes("://")) return text3.replace(/\/.*$/, "");
   try {
-    return new URL(text2).hostname;
+    return new URL(text3).hostname;
   } catch {
-    return text2;
+    return text3;
   }
 }
 var DatabricksDriver = class {
@@ -137558,14 +137558,14 @@ var DatabricksDriver = class {
     if (options.analyze) throw new Error(t("Databricks only shows the estimated plan (EXPLAIN FORMATTED), without running it."));
     return planText(await this.execute(`EXPLAIN FORMATTED ${statement}`, { maxRows: 5e3 }));
   }
-  async execute(text2, options = {}) {
+  async execute(text3, options = {}) {
     const started = performance.now();
     const run = { cancelled: false };
     this.run = run;
     const cancelled = new Promise((_, reject2) => {
       run.abort = () => reject2(new Error(t("Query canceled.")));
     });
-    const work = this.fetch(text2, options.maxRows ?? DEFAULT_MAX_ROWS, run);
+    const work = this.fetch(text3, options.maxRows ?? DEFAULT_MAX_ROWS, run);
     work.catch(() => void 0);
     try {
       const { columns, rows, truncated } = await Promise.race([work, cancelled]);
@@ -137735,8 +137735,8 @@ async function groupItems(q2, ref) {
 }
 async function browse(q2, parent, schemas) {
   if (!parent) {
-    const current = String((await q2("SELECT current_schema()"))[0]?.[0] ?? "");
-    return (await schemas()).map((n) => n.label === current ? { ...n, description: t("Default") } : n);
+    const current2 = String((await q2("SELECT current_schema()"))[0]?.[0] ?? "");
+    return (await schemas()).map((n) => n.label === current2 ? { ...n, description: t("Default") } : n);
   }
   if (parent.kind === "schema") return schemaGroups(q2, parent.path[0] ?? "");
   if (parent.kind === "folder") return groupItems(q2, parent);
@@ -137745,15 +137745,15 @@ async function browse(q2, parent, schemas) {
 async function definition(q2, ref) {
   const [schema = "", name = ""] = ref.path;
   if (ref.kind === "view") {
-    const text2 = (await q2(`SELECT sql FROM duckdb_views() WHERE ${HERE} AND view_name = ? AND NOT internal`, [schema, name]))[0]?.[0];
-    if (typeof text2 !== "string") throw new Error(t("Could not find the view {0}.", `${schema}.${name}`));
-    return `${text2.trim().replace(/;+$/, "")};
+    const text3 = (await q2(`SELECT sql FROM duckdb_views() WHERE ${HERE} AND view_name = ? AND NOT internal`, [schema, name]))[0]?.[0];
+    if (typeof text3 !== "string") throw new Error(t("Could not find the view {0}.", `${schema}.${name}`));
+    return `${text3.trim().replace(/;+$/, "")};
 `;
   }
   if (ref.kind === "sequence") {
-    const text2 = (await q2(`SELECT sql FROM duckdb_sequences() WHERE ${HERE} AND sequence_name = ?`, [schema, name]))[0]?.[0];
-    if (typeof text2 !== "string") throw new Error(t("Could not find the sequence {0}.", `${schema}.${name}`));
-    return `${text2.trim().replace(/^CREATE SEQUENCE (?:IF NOT EXISTS )?([^\s.(]+)/, (_all, n) => `CREATE SEQUENCE ${quoteIdent(schema)}.${n}`).replace(/;+$/, "")};
+    const text3 = (await q2(`SELECT sql FROM duckdb_sequences() WHERE ${HERE} AND sequence_name = ?`, [schema, name]))[0]?.[0];
+    if (typeof text3 !== "string") throw new Error(t("Could not find the sequence {0}.", `${schema}.${name}`));
+    return `${text3.trim().replace(/^CREATE SEQUENCE (?:IF NOT EXISTS )?([^\s.(]+)/, (_all, n) => `CREATE SEQUENCE ${quoteIdent(schema)}.${n}`).replace(/;+$/, "")};
 `;
   }
   throw new Error(t("This object type has no definition."));
@@ -138007,7 +138007,7 @@ function literalWith(style) {
   };
 }
 var quoteDouble = (name) => `"${name.replace(/"/g, '""')}"`;
-var plain = (text2) => `'${text2.replace(/'/g, "''")}'`;
+var plain = (text3) => `'${text3.replace(/'/g, "''")}'`;
 var limitOffset = ({ from, where: where2, orderBy, limit, offset }) => `SELECT * FROM ${from}${where2 ? `
 WHERE (
 ${where2}
@@ -138348,8 +138348,8 @@ var DuckDbDriver = class {
     for (const m of create.matchAll(/nextval\('([^']+)'\)/g)) {
       const [a = schema, b = m[1]] = m[1].includes(".") ? m[1].split(".") : [schema, m[1]];
       const s2 = (await conn.runAndReadAll("SELECT sql FROM duckdb_sequences() WHERE database_name = current_database() AND schema_name = ? AND sequence_name = ?", [a, b])).getRowsJson();
-      const text2 = typeof s2[0]?.[0] === "string" ? s2[0][0].replace(/^CREATE SEQUENCE (?:IF NOT EXISTS )?([^\s.(]+)/, (_all, n) => `CREATE SEQUENCE ${quoteIdent(a)}.${n}`) : void 0;
-      if (text2 && !before.includes(text2)) before.push(text2);
+      const text3 = typeof s2[0]?.[0] === "string" ? s2[0][0].replace(/^CREATE SEQUENCE (?:IF NOT EXISTS )?([^\s.(]+)/, (_all, n) => `CREATE SEQUENCE ${quoteIdent(a)}.${n}`) : void 0;
+      if (text3 && !before.includes(text3)) before.push(text3);
     }
     return { ...before.length > 0 ? { before } : {}, create, after: idx.map((r) => String(r[0])).filter((s2) => s2 !== "null") };
   }
@@ -138428,10 +138428,10 @@ var DuckDbDriver = class {
       ...files ? { readOnlyReason: t("Files are read-only.") } : String(kind[0]?.[0]) === "VIEW" ? { readOnlyReason: t("Views are not editable.") } : {}
     };
   }
-  async execute(text2, options = {}) {
+  async execute(text3, options = {}) {
     const max = options.maxRows ?? DEFAULT_MAX_ROWS2;
     const started = performance.now();
-    const reader = await this.connection().runAndReadUntil(text2, max + 1);
+    const reader = await this.connection().runAndReadUntil(text3, max + 1);
     const durationMs = Math.round(performance.now() - started);
     if (reader.returnType === duck().ResultReturnType.CHANGED_ROWS) {
       const n = reader.rowsChanged;
@@ -138614,10 +138614,10 @@ async function groupItems2(q2, ref, declared) {
         `SELECT q.name, ty.name, CAST(q.current_value AS nvarchar(40)) FROM ${db}.sys.sequences q JOIN ${db}.sys.schemas s ON s.schema_id = q.schema_id
            JOIN ${db}.sys.types ty ON ty.user_type_id = q.user_type_id WHERE s.name = @s ORDER BY q.name`,
         p
-      )).map(([name, type, current]) => ({
+      )).map(([name, type, current2]) => ({
         ref: { kind: "sequence", path: [database, schema, String(name)] },
         label: String(name),
-        description: joinDescription(String(type), t("current {0}", String(current))),
+        description: joinDescription(String(type), t("current {0}", String(current2))),
         hasChildren: false
       }));
     case "types":
@@ -138667,13 +138667,13 @@ async function definition2(q2, ref, declared) {
     case "procedure":
     case "function":
     case "trigger": {
-      const text2 = (await q2(
+      const text3 = (await q2(
         `SELECT m.definition FROM ${db}.sys.sql_modules m JOIN ${db}.sys.objects o ON o.object_id = m.object_id JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
            WHERE s.name = @s AND o.name = @n`,
         p
       ))[0]?.[0];
-      if (typeof text2 !== "string") throw new Error(t("Could not find the text of {0} (encrypted object or no permission?).", full));
-      return `${text2.trim().replace(/\r\n/g, "\n")}
+      if (typeof text3 !== "string") throw new Error(t("Could not find the text of {0} (encrypted object or no permission?).", full));
+      return `${text3.trim().replace(/\r\n/g, "\n")}
 GO
 `;
     }
@@ -139003,9 +139003,9 @@ var MsSqlDriver = class {
     }
     if (String(kind[0][0]).trim() === "V") {
       const def = await this.rows(`SELECT OBJECT_DEFINITION(${objectId})`, params);
-      const text2 = String(def[0]?.[0] ?? "").trim();
-      if (!text2) throw new Error(t("The definition of view {0}.{1} is encrypted or unavailable.", schema, table));
-      return { create: text2, triggers, permissions, notes };
+      const text3 = String(def[0]?.[0] ?? "").trim();
+      if (!text3) throw new Error(t("The definition of view {0}.{1} is encrypted or unavailable.", schema, table));
+      return { create: text3, triggers, permissions, notes };
     }
     const cols = await this.rows(
       `SELECT c.name, t.name, c.max_length, c.precision, c.scale, c.is_nullable, c.is_identity, ic.seed_value, ic.increment_value,
@@ -139308,7 +139308,7 @@ var MsSqlDriver = class {
       ...String(cols[0][9]).trim() === "V" ? { readOnlyReason: t("Views are not editable.") } : {}
     };
   }
-  execute(text2, options = {}) {
+  execute(text3, options = {}) {
     const max = options.maxRows ?? DEFAULT_MAX_ROWS3;
     return this.enqueue(
       () => new Promise((resolve, reject2) => {
@@ -139319,13 +139319,13 @@ var MsSqlDriver = class {
         let meta;
         let rows = [];
         let truncated = false;
-        const req = new (tedious()).Request(text2, (err, rowCount) => {
+        const req = new (tedious()).Request(text3, (err, rowCount) => {
           this.busy = false;
           if (this.cancelRequested) return reject2(new Error(t("Query canceled.")));
           if (err && !(truncated && err.code === "ECANCEL")) return reject2(new Error(describeError(err)));
           const durationMs = Math.round(performance.now() - started);
           if (!meta || meta.length === 0) {
-            const message = isDml(text2) && rowCount !== void 0 ? affectedMessage(rowCount) : t("Command executed.");
+            const message = isDml(text3) && rowCount !== void 0 ? affectedMessage(rowCount) : t("Command executed.");
             return resolve({
               columns: [],
               rows: [],
@@ -139333,7 +139333,7 @@ var MsSqlDriver = class {
               truncated: false,
               durationMs,
               message,
-              ...isDml(text2) && rowCount !== void 0 ? { affected: rowCount } : {}
+              ...isDml(text3) && rowCount !== void 0 ? { affected: rowCount } : {}
             });
           }
           resolve({
@@ -139858,42 +139858,42 @@ function coerceByType(type, v, field, cur) {
   if (v === null || v === void 0) return null;
   const m = mongodb();
   const bad = (what) => new Error(t('Field "{0}": {1}', field, what));
-  const text2 = typeof v === "string" ? v.trim() : String(v);
+  const text3 = typeof v === "string" ? v.trim() : String(v);
   switch (type) {
     case "objectid":
-      if (HEX24.test(text2)) return new m.ObjectId(text2);
+      if (HEX24.test(text3)) return new m.ObjectId(text3);
       throw bad(t("invalid ObjectId (it has 24 hexadecimal characters)."));
     case "date": {
-      const d = new Date(text2);
+      const d = new Date(text3);
       if (Number.isNaN(d.getTime())) throw bad(t("invalid date (use the ISO format, for example 2024-03-01T10:20:30Z)."));
       return d;
     }
     case "long":
-      if (!INTEGER.test(text2)) throw bad(t("enter a whole number."));
-      return m.Long.fromString(text2.replace(/^\+/, ""));
+      if (!INTEGER.test(text3)) throw bad(t("enter a whole number."));
+      return m.Long.fromString(text3.replace(/^\+/, ""));
     case "int": {
-      if (!INTEGER.test(text2)) throw bad(t("enter a whole number."));
-      const n = Number(text2);
-      return Math.abs(n) <= 2147483647 ? n : m.Long.fromString(text2.replace(/^\+/, ""));
+      if (!INTEGER.test(text3)) throw bad(t("enter a whole number."));
+      const n = Number(text3);
+      return Math.abs(n) <= 2147483647 ? n : m.Long.fromString(text3.replace(/^\+/, ""));
     }
     case "double":
     case "number": {
-      if (!NUMBER2.test(text2)) throw bad(t("enter a number (use a dot as the decimal separator)."));
-      const n = Number(text2);
+      if (!NUMBER2.test(text3)) throw bad(t("enter a number (use a dot as the decimal separator)."));
+      const n = Number(text3);
       return type === "double" && Number.isInteger(n) ? new m.Double(n) : n;
     }
     case "decimal":
-      if (!NUMBER2.test(text2)) throw bad(t("enter a number (use a dot as the decimal separator)."));
-      return m.Decimal128.fromString(text2.replace(/^\+/, ""));
+      if (!NUMBER2.test(text3)) throw bad(t("enter a number (use a dot as the decimal separator)."));
+      return m.Decimal128.fromString(text3.replace(/^\+/, ""));
     case "bool": {
       if (typeof v === "boolean") return v;
-      const b = BOOLS[text2.toLowerCase()];
+      const b = BOOLS[text3.toLowerCase()];
       if (b === void 0) throw bad(t("enter true or false."));
       return b;
     }
     case "uuid":
-      if (!UUID_TEXT.test(text2)) throw bad(t("invalid UUID."));
-      return new m.UUID(text2);
+      if (!UUID_TEXT.test(text3)) throw bad(t("invalid UUID."));
+      return new m.UUID(text3);
     case "string":
       return typeof v === "string" ? v : String(v);
     // texto fica como foi digitado (sem tirar espaços)
@@ -139939,24 +139939,24 @@ function reconcile(cur, next) {
 function idCandidates(display, idType) {
   const m = mongodb();
   if (display === null || display === void 0) return [];
-  const text2 = String(display).trim();
+  const text3 = String(display).trim();
   const byType = {
-    objectid: HEX24.test(text2) ? [new m.ObjectId(text2)] : [],
-    uuid: UUID_TEXT.test(text2) ? [new m.UUID(text2)] : [],
+    objectid: HEX24.test(text3) ? [new m.ObjectId(text3)] : [],
+    uuid: UUID_TEXT.test(text3) ? [new m.UUID(text3)] : [],
     number: [],
     string: [typeof display === "string" ? display : String(display)]
   };
-  if (INTEGER.test(text2)) {
-    const n = Number(text2);
-    byType.number.push(...Number.isSafeInteger(n) ? [n] : [m.Long.fromString(text2.replace(/^\+/, ""))]);
-  } else if (NUMBER2.test(text2)) byType.number.push(Number(text2));
+  if (INTEGER.test(text3)) {
+    const n = Number(text3);
+    byType.number.push(...Number.isSafeInteger(n) ? [n] : [m.Long.fromString(text3.replace(/^\+/, ""))]);
+  } else if (NUMBER2.test(text3)) byType.number.push(Number(text3));
   const order = [idType === "long" || idType === "int" || idType === "double" || idType === "decimal" ? "number" : idType, "objectid", "uuid", "number", "string"];
   const out = [];
   for (const k of order) for (const c of byType[k ?? ""] ?? []) if (!out.some((o) => String(o) === String(c) && typeof o === typeof c)) out.push(c);
   return out;
 }
-async function evalFilter(env11, text2) {
-  const source = text2.trim();
+async function evalFilter(env11, text3) {
+  const source = text3.trim();
   if (!source) return {};
   let out;
   try {
@@ -140210,7 +140210,7 @@ var MongoDriver = class {
     const [db, collection] = ref.path;
     return `db.getSiblingDB(${JSON.stringify(db)}).getCollection(${JSON.stringify(collection)}).find({}).limit(${limit})`;
   }
-  async execute(text2, options = {}) {
+  async execute(text3, options = {}) {
     const client = this.mongo();
     const max = options.maxRows ?? DEFAULT_MAX_ROWS4;
     const started = performance.now();
@@ -140218,7 +140218,7 @@ var MongoDriver = class {
     this.abort = abort;
     this.cancelRequested = false;
     try {
-      const out = await runShell(text2, { client, defaultDb: this.defaultDb(), maxRows: max, signal: abort.signal });
+      const out = await runShell(text3, { client, defaultDb: this.defaultDb(), maxRows: max, signal: abort.signal });
       const shaped = out.kind === "docs" ? docsToResult(out.docs, max, out.truncated) : valueToResult(out.value, max);
       return { ...shaped, durationMs: Math.round(performance.now() - started) };
     } catch (e) {
@@ -140370,9 +140370,9 @@ async function definition3(q2, ref) {
   const target = `${quote(schema)}.${quote(name)}`;
   const [what, column] = ref.kind === "procedure" ? ["PROCEDURE", 2] : ref.kind === "function" ? ["FUNCTION", 2] : ref.kind === "trigger" ? ["TRIGGER", 2] : ref.kind === "event" ? ["EVENT", 3] : ref.kind === "view" ? ["VIEW", 1] : ["", 0];
   if (!what) throw new Error(t("This object type has no definition."));
-  const text2 = (await q2(`SHOW CREATE ${what} ${target}`))[0]?.[column];
-  if (typeof text2 !== "string" || text2 === "") throw new Error(t("Could not read the definition of {0} (missing permission?).", target));
-  const create = `${text2.trim().replace(/;+$/, "")};
+  const text3 = (await q2(`SHOW CREATE ${what} ${target}`))[0]?.[column];
+  if (typeof text3 !== "string" || text3 === "") throw new Error(t("Could not read the definition of {0} (missing permission?).", target));
+  const create = `${text3.trim().replace(/;+$/, "")};
 `;
   return `USE ${quote(schema)};
 ${create}`;
@@ -140616,8 +140616,8 @@ var MySqlDriver = class {
     else {
       for (const [name] of trg) {
         const r = await this.rows(`SHOW CREATE TRIGGER ${q(schema)}.${q(String(name))}`);
-        const text2 = String(r[0]?.[2] ?? "");
-        if (text2) triggers.push(noDefiner(text2));
+        const text3 = String(r[0]?.[2] ?? "");
+        if (text3) triggers.push(noDefiner(text3));
       }
     }
     if (options.permissions !== false) {
@@ -140755,7 +140755,7 @@ var MySqlDriver = class {
       ...String(kind[0]?.[0]) === "VIEW" ? { readOnlyReason: t("Views are not editable.") } : {}
     };
   }
-  execute(text2, options = {}) {
+  execute(text3, options = {}) {
     const max = options.maxRows ?? DEFAULT_MAX_ROWS5;
     const core = this.pconn().connection;
     const started = performance.now();
@@ -140775,7 +140775,7 @@ var MySqlDriver = class {
         if (err) return reject2(new Error(describeError(err)));
         const durationMs = Math.round(performance.now() - started);
         if (!fields || fields.length === 0) {
-          const message = isDml(text2) || affected > 0 ? affectedMessage(affected) : t("Command executed.");
+          const message = isDml(text3) || affected > 0 ? affectedMessage(affected) : t("Command executed.");
           return resolve({ columns: [], rows: [], rowCount: 0, truncated: false, durationMs, message, affected });
         }
         resolve({
@@ -140786,7 +140786,7 @@ var MySqlDriver = class {
           durationMs
         });
       };
-      core.query({ sql: text2, rowsAsArray: true }).on("fields", (f) => {
+      core.query({ sql: text3, rowsAsArray: true }).on("fields", (f) => {
         fields = f;
         rows = [];
         truncated = false;
@@ -140854,13 +140854,13 @@ async function databaseNode(q2) {
     hasChildren: true
   };
 }
-async function databaseNodes2(q2, current) {
+async function databaseNodes2(q2, current2) {
   const rows = await q2(
     `SELECT datname, pg_database_size(datname) FROM pg_database
      WHERE datallowconn AND NOT datistemplate AND has_database_privilege(datname, 'CONNECT')`
   );
   const size = new Map(rows.map((r) => [String(r[0]), num5(r[1])]));
-  return sortNames([...size.keys()], current).map((name) => ({
+  return sortNames([...size.keys()], current2).map((name) => ({
     ref: { kind: "database", path: [name] },
     label: name,
     ...formatBytes(size.get(name)) ? { description: formatBytes(size.get(name)) } : {},
@@ -140874,16 +140874,16 @@ async function databaseContent(q2) {
 }
 async function schemaNodes3(q2) {
   const names = (await q2(`SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_(toast|temp)'`)).map((r) => String(r[0]));
-  const current = String((await q2("SELECT current_schema()"))[0]?.[0] ?? "");
+  const current2 = String((await q2("SELECT current_schema()"))[0]?.[0] ?? "");
   const user = sortNames(
     names.filter((n) => !SYSTEM.has(n)),
-    current || "public"
+    current2 || "public"
   );
   const system = names.filter((n) => SYSTEM.has(n)).sort();
   return [...user, ...system].map((name) => ({
     ref: { kind: "schema", path: [name] },
     label: name,
-    ...name === current ? { description: t("Default") } : SYSTEM.has(name) ? { description: t("system") } : {},
+    ...name === current2 ? { description: t("Default") } : SYSTEM.has(name) ? { description: t("system") } : {},
     hasChildren: true
   }));
 }
@@ -141019,9 +141019,9 @@ async function definition4(q2, ref) {
   switch (ref.kind) {
     case "function":
     case "procedure": {
-      const text2 = (await q2("SELECT pg_get_functiondef($1::oid)", [oid]))[0]?.[0];
-      if (typeof text2 !== "string") throw new Error(t("Could not find the definition of {0}.", qualified));
-      return `${stripSemicolon(text2)};
+      const text3 = (await q2("SELECT pg_get_functiondef($1::oid)", [oid]))[0]?.[0];
+      if (typeof text3 !== "string") throw new Error(t("Could not find the definition of {0}.", qualified));
+      return `${stripSemicolon(text3)};
 `;
     }
     case "view": {
@@ -141225,9 +141225,9 @@ var PostgresDriver = class {
     if (!this.client) throw new Error(t("Connection closed."));
     return this.client;
   }
-  async rows(text2, values = []) {
+  async rows(text3, values = []) {
     try {
-      const r = await this.pg().query({ text: text2, values, rowMode: "array" });
+      const r = await this.pg().query({ text: text3, values, rowMode: "array" });
       return r.rows;
     } catch (e) {
       throw new Error(describeError(e));
@@ -141239,8 +141239,8 @@ var PostgresDriver = class {
       const rows2 = await this.rows(
         `SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND has_database_privilege(datname, 'CONNECT')`
       );
-      const current = serverSettings(this.config, this.secrets, 5432).database;
-      return sortNames(rows2.map((r) => String(r[0])), current).map((name) => ({
+      const current2 = serverSettings(this.config, this.secrets, 5432).database;
+      return sortNames(rows2.map((r) => String(r[0])), current2).map((name) => ({
         ref: { kind: "database", path: [name] },
         label: name,
         hasChildren: true,
@@ -141292,14 +141292,14 @@ var PostgresDriver = class {
   /** A árvore em detalhe (ver postgresBrowse.ts); as colunas de tabelas e views seguem sendo as de `children`. */
   async browse(parent, context = {}) {
     if (parent?.kind === "table" || parent?.kind === "view") return this.children(parent);
-    return browse4((text2, values) => this.rows(text2, values), parent, {
+    return browse4((text3, values) => this.rows(text3, values), parent, {
       allDatabases: this.config.options.allDatabases === "true",
       scoped: context.scoped === true,
       current: serverSettings(this.config, this.secrets, 5432).database ?? ""
     });
   }
   definition(ref) {
-    return definition4((text2, values) => this.rows(text2, values), ref);
+    return definition4((text3, values) => this.rows(text3, values), ref);
   }
   previewQuery(ref, limit) {
     return `SELECT * FROM ${ref.path.slice(0, 2).map(quoteIdent).join(".")} LIMIT ${limit}`;
@@ -141340,7 +141340,7 @@ var PostgresDriver = class {
     const after = [];
     const triggers = [];
     const permissions = [];
-    const commentOn = (target, text2) => text2 === null || text2 === void 0 ? [] : [`COMMENT ON ${target} IS ${quoteLiteral(String(text2))}`];
+    const commentOn = (target, text3) => text3 === null || text3 === void 0 ? [] : [`COMMENT ON ${target} IS ${quoteLiteral(String(text3))}`];
     if (kind === "f") notes.push(t("foreign table: the remote server options were not included"));
     const relWord = kind === "m" ? "MATERIALIZED VIEW" : "TABLE";
     const indexes = (await this.rows(
@@ -141364,8 +141364,8 @@ var PostgresDriver = class {
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')`,
           [fn]
         )) {
-          const text2 = String(f[0]).trim();
-          if (!before.includes(text2)) before.push(text2);
+          const text3 = String(f[0]).trim();
+          if (!before.includes(text3)) before.push(text3);
         }
         triggers.push(String(def));
         if (enabled === "D") triggers.push(`ALTER ${relWord} ${full} DISABLE TRIGGER ${q2(String(name))}`);
@@ -141663,7 +141663,7 @@ ${def}`,
       ...kind === "v" || kind === "m" ? { readOnlyReason: t("Views are not editable.") } : kind === "f" ? { readOnlyReason: t("Foreign tables are read-only here.") } : {}
     };
   }
-  async execute(text2, options = {}) {
+  async execute(text3, options = {}) {
     const max = options.maxRows ?? DEFAULT_MAX_ROWS6;
     const client = this.pg();
     const started = performance.now();
@@ -141671,7 +141671,7 @@ ${def}`,
     this.running = true;
     try {
       const Cursor = cursorLib();
-      const cursor = client.query(new Cursor(text2, [], { rowMode: "array", types: typeParsers }));
+      const cursor = client.query(new Cursor(text3, [], { rowMode: "array", types: typeParsers }));
       const { rows, fields, command, rowCount } = await new Promise((resolve, reject2) => {
         cursor.read(max + 1, (err, got, result) => {
           if (err) reject2(err);
@@ -141681,7 +141681,7 @@ ${def}`,
       await new Promise((resolve) => cursor.close(() => resolve()));
       const durationMs = Math.round(performance.now() - started);
       if (fields.length === 0) {
-        const counted = isDml(text2) || /^(INSERT|UPDATE|DELETE|MERGE|COPY)$/.test(command ?? "");
+        const counted = isDml(text3) || /^(INSERT|UPDATE|DELETE|MERGE|COPY)$/.test(command ?? "");
         const message = counted ? affectedMessage(rowCount) : t("Command executed.");
         return { columns: [], rows: [], rowCount: 0, truncated: false, durationMs, message, ...counted ? { affected: rowCount } : {} };
       }
@@ -141887,10 +141887,10 @@ function toPairs(flat2) {
   for (let i = 0; i < flat2.length; i += 2) out.push([toJsonValue(flat2[i]), toJsonValue(flat2[i + 1])]);
   return out;
 }
-function shapeInfo(text2, finish) {
+function shapeInfo(text3, finish) {
   const rows = [];
   let section = "";
-  for (const line of text2.split(/\r?\n/)) {
+  for (const line of text3.split(/\r?\n/)) {
     if (!line) continue;
     if (line.startsWith("#")) {
       section = line.slice(1).trim();
@@ -141912,8 +141912,8 @@ var keyOfRef2 = (ref) => `${ref.path[0]}\0${ref.copyText ?? ref.path.slice(1).jo
 var parts = (ref) => ({ db: Number(ref.path[0]), key: ref.copyText ?? ref.path.slice(1).join(":") });
 function decode(b) {
   const buf = Buffer.isBuffer(b) ? b : Buffer.from(String(b ?? ""), "utf8");
-  const text2 = buf.toString("utf8");
-  return { text: text2, valid: Buffer.from(text2, "utf8").equals(buf) };
+  const text3 = buf.toString("utf8");
+  return { text: text3, valid: Buffer.from(text3, "utf8").equals(buf) };
 }
 var collator = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
 var NUMBER3 = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
@@ -141935,7 +141935,7 @@ function columnsFor(type, editable) {
       return [];
   }
 }
-var score = (text2) => NUMBER3.test(text2) ? Number(text2) : text2;
+var score = (text3) => NUMBER3.test(text3) ? Number(text3) : text3;
 async function scanAll(conn, command, key) {
   const out = [];
   let cursor = "0";
@@ -141975,32 +141975,32 @@ async function readKey(env11, ref, req) {
   let rows = [];
   let binary = false;
   let total = 0;
-  const text2 = (b) => {
+  const text3 = (b) => {
     const d = decode(b);
     if (!d.valid) binary = true;
     return d.text;
   };
   if (type === "string") {
     const raw = await conn.getBuffer(key);
-    rows = [[text2(raw ?? "")]];
+    rows = [[text3(raw ?? "")]];
     total = 1;
   } else if (type === "hash") {
     total = Number(await conn.hlen(key));
     const flat2 = await scanAll(conn, "HSCAN", key);
-    for (let i = 0; i + 1 < flat2.length; i += 2) rows.push([text2(flat2[i]), text2(flat2[i + 1])]);
+    for (let i = 0; i + 1 < flat2.length; i += 2) rows.push([text3(flat2[i]), text3(flat2[i + 1])]);
     rows.sort((a, b) => collator.compare(String(a[0]), String(b[0])));
   } else if (type === "list") {
     total = Number(await conn.llen(key));
     const items = await conn.callBuffer("LRANGE", key, 0, MAX_ELEMENTS - 1);
-    rows = items.map((b, i) => [i, text2(b)]);
+    rows = items.map((b, i) => [i, text3(b)]);
   } else if (type === "set") {
     total = Number(await conn.scard(key));
-    rows = (await scanAll(conn, "SSCAN", key)).map((b) => [text2(b)]);
+    rows = (await scanAll(conn, "SSCAN", key)).map((b) => [text3(b)]);
     rows.sort((a, b) => collator.compare(String(a[0]), String(b[0])));
   } else {
     total = Number(await conn.zcard(key));
     const flat2 = await conn.callBuffer("ZRANGE", key, 0, MAX_ELEMENTS - 1, "WITHSCORES");
-    for (let i = 0; i + 1 < flat2.length; i += 2) rows.push([text2(flat2[i]), score(text2(flat2[i + 1]))]);
+    for (let i = 0; i + 1 < flat2.length; i += 2) rows.push([text3(flat2[i]), score(text3(flat2[i + 1]))]);
   }
   snapshots.set(keyOfRef2(ref), { type, rows: rows.map((r) => [...r]) });
   const filter = req.filter.trim().toLowerCase();
@@ -142416,10 +142416,10 @@ var RedisDriver = class {
     return `SELECT ${db}
 ${previewCommand(type, key, limit)}`;
   }
-  async execute(text2, options = {}) {
+  async execute(text3, options = {}) {
     const redis = this.main;
     if (!redis) throw new Error(t("Connection closed."));
-    const args = splitArgs(text2);
+    const args = splitArgs(text3);
     if (args.length === 0) throw new Error(t("Empty command."));
     const name = args[0].toUpperCase();
     if (UNSUPPORTED.has(name)) {
@@ -142522,9 +142522,9 @@ var SqliteDriver = class {
     await this.ensureChild();
     return this.call("tableInfo", [ref]);
   }
-  async execute(text2, options = {}) {
+  async execute(text3, options = {}) {
     await this.ensureChild();
-    return this.call("execute", [text2, options.maxRows ?? DEFAULT_MAX_ROWS8]);
+    return this.call("execute", [text3, options.maxRows ?? DEFAULT_MAX_ROWS8]);
   }
   async cancel() {
     if (!this.child || this.pending.size === 0) return;
@@ -142692,22 +142692,22 @@ function lastCollection(segment) {
   }
   return found;
 }
-function analyzeMongo(text2, offset) {
-  const blockStart = Math.max(0, text2.lastIndexOf("\n\n", offset - 1) + 1);
+function analyzeMongo(text3, offset) {
+  const blockStart = Math.max(0, text3.lastIndexOf("\n\n", offset - 1) + 1);
   const stack = [];
   let string;
   let i = blockStart;
   while (i < offset) {
-    const c = text2[i];
+    const c = text3[i];
     if (string) {
       if (c === "\\") i++;
       else if (c === string.quote) string = void 0;
-    } else if (c === "/" && text2[i + 1] === "/") {
-      const nl = text2.indexOf("\n", i);
+    } else if (c === "/" && text3[i + 1] === "/") {
+      const nl = text3.indexOf("\n", i);
       if (nl < 0 || nl >= offset) return { kind: "none" };
       i = nl;
-    } else if (c === "/" && text2[i + 1] === "*") {
-      const close = text2.indexOf("*/", i + 2);
+    } else if (c === "/" && text3[i + 1] === "*") {
+      const close = text3.indexOf("*/", i + 2);
       if (close < 0 || close + 2 > offset) return { kind: "none" };
       i = close + 1;
     } else if (c === '"' || c === "'" || c === "`") string = { quote: c, pos: i };
@@ -142716,12 +142716,12 @@ function analyzeMongo(text2, offset) {
     else if (c === ";") stack.length = 0;
     i++;
   }
-  const head = text2.slice(blockStart, offset);
+  const head = text3.slice(blockStart, offset);
   const word = /[\p{L}\p{N}_$]*$/u.exec(head)[0];
   const from = offset - word.length;
-  const to = offset + WORD_AFTER.exec(text2.slice(offset))[0].length;
+  const to = offset + WORD_AFTER.exec(text3.slice(offset))[0].length;
   if (!string) {
-    const before = text2.slice(blockStart, from);
+    const before = text3.slice(blockStart, from);
     const dbLevel = new RegExp(String.raw`(?:^|[^\w$.])db\s*\.\s*(?:${SIBLING}\s*\.\s*)?$`, "u").exec(before);
     if (dbLevel) return { kind: "db", prefix: word, from, to, ...dbLevel[2] ? { database: dbLevel[2] } : {} };
     const chain = /\.\s*$/.test(before) ? lastCollection(before + "x") : void 0;
@@ -142729,19 +142729,19 @@ function analyzeMongo(text2, offset) {
       return { kind: "collection", prefix: word, from, to, ...chain };
     }
   } else {
-    const lead = text2.slice(string.pos + 1, offset);
-    const isKey = /[{,]\s*$/.test(text2.slice(blockStart, string.pos));
+    const lead = text3.slice(string.pos + 1, offset);
+    const isKey = /[{,]\s*$/.test(text3.slice(blockStart, string.pos));
     if (!isKey && !lead.startsWith("$")) return { kind: "none" };
   }
   for (let k = stack.length - 1; k >= 0; k--) {
     const frame = stack[k];
     if (frame.ch !== "(") continue;
-    const beforeParen = text2.slice(blockStart, frame.pos);
+    const beforeParen = text3.slice(blockStart, frame.pos);
     if (!/[\p{L}\p{N}_$)]\s*$/u.test(beforeParen)) continue;
     const owner = lastCollection(beforeParen + ".");
     if (owner) {
       if (string) {
-        const lead = text2.slice(string.pos + 1, offset);
+        const lead = text3.slice(string.pos + 1, offset);
         const ref = lead.startsWith("$");
         const prefix = ref ? lead.slice(1) : lead;
         return { kind: "fields", prefix, from: offset - prefix.length, to: Math.max(offset, offset), ...owner, inString: true };
@@ -142868,11 +142868,11 @@ async function suggestMongo(ctx, catalog) {
     const parent = ctx.database ? await catalog.resolve([ctx.database]) : void 0;
     const scopeRef = parent?.ref ?? await catalog.defaultScope().then((c) => c[c.length - 1]);
     for (const n of (await catalog.list(scopeRef)).filter(isRelation)) out.push({ label: n.label, insert: /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(n.label) ? n.label : 'getCollection("' + n.label + '")', kind: "collection", rank: 0 });
-    for (const [name, text2] of DB_METHODS) out.push({ label: name, insert: snip(text2), kind: "method", snippet: true, rank: 1 });
+    for (const [name, text3] of DB_METHODS) out.push({ label: name, insert: snip(text3), kind: "method", snippet: true, rank: 1 });
     return out;
   }
   if (ctx.kind === "collection") {
-    for (const [name, text2] of COLLECTION_METHODS) out.push({ label: name, insert: snip(text2), kind: "method", snippet: true, rank: 0 });
+    for (const [name, text3] of COLLECTION_METHODS) out.push({ label: name, insert: snip(text3), kind: "method", snippet: true, rank: 0 });
     return out;
   }
   const node = await catalog.resolve(ctx.database ? [ctx.database, ctx.collection] : [ctx.collection]);
@@ -142903,13 +142903,13 @@ ${c.syntax}`;
   else acc.push({ ...c });
   return acc;
 }, []);
-function suggestRedis(text2, offset) {
-  const lineStart = text2.lastIndexOf("\n", offset - 1) + 1;
-  const head = text2.slice(lineStart, offset);
+function suggestRedis(text3, offset) {
+  const lineStart = text3.lastIndexOf("\n", offset - 1) + 1;
+  const head = text3.slice(lineStart, offset);
   if (/^\s*[#]/.test(head) || /^\s*\S+\s/.test(head)) return void 0;
   const prefix = head.trim();
   const from = lineStart + head.length - prefix.length;
-  const to = offset + (/^\S*/.exec(text2.slice(offset))[0]?.length ?? 0);
+  const to = offset + (/^\S*/.exec(text3.slice(offset))[0]?.length ?? 0);
   return {
     prefix,
     from,
@@ -142968,7 +142968,7 @@ var CompletionProvider = class {
     if (!connectionId || !config2) return void 0;
     const language2 = this.bindings.languageOf(config2);
     if (language2 !== doc.languageId) return void 0;
-    const text2 = doc.getText();
+    const text3 = doc.getText();
     const offset = doc.offsetAt(position);
     const catalog = this.catalogFor(connectionId);
     const byTrigger = context.triggerKind === vscode2.CompletionTriggerKind.TriggerCharacter;
@@ -142976,18 +142976,18 @@ var CompletionProvider = class {
     let load;
     let quick = [];
     if (language2 === "sql") {
-      const ctx = analyzeSql(text2, offset, tokenOptionsFor(config2.kind));
+      const ctx = analyzeSql(text3, offset, tokenOptionsFor(config2.kind));
       if (byTrigger && context.triggerCharacter !== "." && !(ctx.kind === "table" || ctx.kind === "column")) return void 0;
       range = ctx;
       load = suggestSql(ctx, { catalog, flavor: flavorFor(config2.kind) });
       quick = ctx.kind === "keyword" || ctx.kind === "start" ? await load : [];
     } else if (language2 === "javascript" && config2.kind === "mongodb") {
-      const ctx = analyzeMongo(text2, offset);
+      const ctx = analyzeMongo(text3, offset);
       if (ctx.kind === "none") return void 0;
       range = ctx;
       load = suggestMongo(ctx, catalog);
     } else if (language2 === "dbaser-redis") {
-      const hit = suggestRedis(text2, offset);
+      const hit = suggestRedis(text3, offset);
       if (!hit || byTrigger) return void 0;
       range = hit;
       load = Promise.resolve(hit.items);
@@ -143057,10 +143057,10 @@ function compareKeys(a, b) {
   }
   return 0;
 }
-function project(side, names, label3) {
+function project(side, names, label4) {
   const idx = names.map((n) => side.columns.findIndex((c) => lower2(c.name) === lower2(n)));
   const missing = names.filter((_, i) => idx[i] < 0);
-  if (missing.length > 0) throw new Error(t("{0} does not have the column {1}.", label3, missing.join(", ")));
+  if (missing.length > 0) throw new Error(t("{0} does not have the column {1}.", label4, missing.join(", ")));
   return side.rows.map((r) => idx.map((i) => r[i] ?? null));
 }
 function compareSides(a, b, keys, only) {
@@ -143074,11 +143074,11 @@ function compareSides(a, b, keys, only) {
   const rowsB = project(b, compared, "B");
   const keyOf4 = (row) => keyIdx.map((i) => row[i]);
   const hash = (row) => keyIdx.map((i) => canon(row[i])).join("");
-  const index = (rows, label3) => {
+  const index = (rows, label4) => {
     const map = /* @__PURE__ */ new Map();
     for (const row of rows) {
       const h = hash(row);
-      if (map.has(h)) throw new Error(t("{0} has rows with the same key ({1}): choose columns that identify each row.", label3, keys.map((k, i) => `${k}=${canon(keyOf4(row)[i])}`).join(", ")));
+      if (map.has(h)) throw new Error(t("{0} has rows with the same key ({1}): choose columns that identify each row.", label4, keys.map((k, i) => `${k}=${canon(keyOf4(row)[i])}`).join(", ")));
       map.set(h, row);
     }
     return map;
@@ -143176,8 +143176,8 @@ var DiffDocs = class {
   provideTextDocumentContent(uri) {
     return this.docs.get(uri.path) ?? "";
   }
-  set(uri, text2) {
-    this.docs.set(uri.path, text2);
+  set(uri, text3) {
+    this.docs.set(uri.path, text3);
   }
 };
 var DataCompare = class {
@@ -143359,8 +143359,8 @@ function toMermaid(model, keys) {
     const child = tables.find((t2) => t2.key === r.from);
     const optional = r.fromColumns.some((n) => child.columns.find((c) => lower3(c.name) === lower3(n))?.nullable);
     const identifying = r.fromColumns.every((n) => child.columns.find((c) => lower3(c.name) === lower3(n))?.primaryKey);
-    const label3 = (r.name || r.fromColumns.join(",")).replace(/"/g, "'");
-    out.push(`    ${ids.get(r.to)} ${optional ? "|o" : "||"}${identifying ? "--" : ".."}o{ ${ids.get(r.from)} : "${label3}"`);
+    const label4 = (r.name || r.fromColumns.join(",")).replace(/"/g, "'");
+    out.push(`    ${ids.get(r.to)} ${optional ? "|o" : "||"}${identifying ? "--" : ".."}o{ ${ids.get(r.from)} : "${label4}"`);
   }
   return out.join("\n") + "\n";
 }
@@ -143463,16 +143463,16 @@ function composeDdl(model, keys, parts2, options) {
   ];
   let context;
   for (const tbl of sequence) {
-    const label3 = tbl.path.slice(-2).join(".");
+    const label4 = tbl.path.slice(-2).join(".");
     const part = parts2.get(tbl.key);
     if (!part) {
       const why = options.failed?.get(tbl.key);
-      header.push(`-- ${t("Warning ({0}): {1}; only the structural skeleton was produced.", label3, why ? t("could not read it from the database ({0})", why) : t("DDL not available"))}`);
+      header.push(`-- ${t("Warning ({0}): {1}; only the structural skeleton was produced.", label4, why ? t("could not read it from the database ({0})", why) : t("DDL not available"))}`);
       const skeleton = toDdl(model, [tbl.key], options.quote).split("\n").filter((l) => !l.startsWith("--") && l.trim() !== "").join("\n");
       body.push(skeleton.replace(/;\s*$/, "") + end, "");
       continue;
     }
-    for (const n of part.notes ?? []) header.push(`-- ${t("Warning ({0}): {1}", label3, n)}`);
+    for (const n of part.notes ?? []) header.push(`-- ${t("Warning ({0}): {1}", label4, n)}`);
     for (const b of part.before ?? []) if (!before.includes(b)) before.push(b);
     if (part.context && part.context !== context) {
       context = part.context;
@@ -143506,6 +143506,56 @@ function composeDdl(model, keys, parts2, options) {
     out.push("");
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+}
+
+// src/core/panelState.ts
+var PANEL_STATE_VERSION = 1;
+var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var text = (v, max = 2e3) => typeof v === "string" && v.length > 0 && v.length <= max;
+var KINDS2 = /* @__PURE__ */ new Set([
+  "database",
+  "schema",
+  "table",
+  "view",
+  "column",
+  "folder",
+  "collection",
+  "key",
+  "procedure",
+  "function",
+  "sequence",
+  "type",
+  "trigger",
+  "event",
+  "server"
+]);
+function parseRef(v) {
+  if (!isObject2(v) || typeof v.kind !== "string" || !KINDS2.has(v.kind) || !Array.isArray(v.path) || v.path.length > 16) return void 0;
+  if (!v.path.every((p) => typeof p === "string" && p.length <= 2e3)) return void 0;
+  const ref = { kind: v.kind, path: [...v.path] };
+  if (typeof v.copyText === "string") ref.copyText = v.copyText;
+  if (isObject2(v.meta) && Object.values(v.meta).every((x) => typeof x === "string")) ref.meta = { ...v.meta };
+  return ref;
+}
+var current = (v) => isObject2(v) && v.v === PANEL_STATE_VERSION;
+function parseErdState(v) {
+  if (!current(v) || !text(v.connectionId) || !text(v.label)) return void 0;
+  if (v.ref === void 0) return { v: PANEL_STATE_VERSION, connectionId: v.connectionId, label: v.label };
+  const ref = parseRef(v.ref);
+  return ref ? { v: PANEL_STATE_VERSION, connectionId: v.connectionId, ref, label: v.label } : void 0;
+}
+function parseTableState(v) {
+  if (!current(v) || !text(v.connectionId) || !text(v.title)) return void 0;
+  const ref = parseRef(v.ref);
+  if (!ref || ref.path.length === 0) return void 0;
+  const filter = typeof v.filter === "string" && v.filter.length <= 1e5 ? v.filter : "";
+  const sort = Array.isArray(v.sort) ? v.sort.slice(0, 64).flatMap((k) => isObject2(k) && text(k.column) ? [{ column: k.column, desc: k.desc === true }] : []) : [];
+  return { v: PANEL_STATE_VERSION, connectionId: v.connectionId, ref, title: v.title, filter, sort };
+}
+function parseFormState(v) {
+  if (!current(v)) return void 0;
+  if (v.editing === void 0) return { v: PANEL_STATE_VERSION };
+  return text(v.editing) ? { v: PANEL_STATE_VERSION, editing: v.editing } : void 0;
 }
 
 // src/extension/erdView.ts
@@ -143554,18 +143604,20 @@ ${webviewI18n(nonce, asUri)}
 </html>`;
 }
 var ErdPanel = class {
-  constructor(deps, panels, connectionId, ref, label3) {
+  constructor(deps, panels, connectionId, ref, label4, existing) {
     this.deps = deps;
     this.panels = panels;
     this.connectionId = connectionId;
     this.ref = ref;
-    this.label = label3;
+    this.label = label4;
     const media = vscode4.Uri.joinPath(deps.extensionUri, "media");
-    this.panel = vscode4.window.createWebviewPanel("dbaser.erd", t("ER \xB7 {0}", label3), vscode4.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: [media]
-    });
+    this.waitForConnection = existing !== void 0;
+    const options = { enableScripts: true, localResourceRoots: [media] };
+    this.panel = existing ?? vscode4.window.createWebviewPanel(ErdPanels.viewType, t("ER \xB7 {0}", label4), vscode4.ViewColumn.Active, { ...options, retainContextWhenHidden: true });
+    if (existing) {
+      existing.webview.options = options;
+      existing.title = t("ER \xB7 {0}", label4);
+    }
     this.panel.iconPath = vscode4.Uri.joinPath(media, "icon.svg");
     this.panel.webview.html = html(this.panel.webview, media, (f) => this.panel.webview.asWebviewUri(vscode4.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
@@ -143592,6 +143644,8 @@ var ErdPanel = class {
   queued;
   pendingExport;
   loading;
+  /** Reaberto com a janela: a primeira leitura espera a conexão (as outras abas reabertas dela carregam ao mesmo tempo). */
+  waitForConnection;
   get key() {
     return `${this.connectionId}|${this.ref ? this.ref.path.join("\u241F") : ""}`;
   }
@@ -143603,6 +143657,11 @@ var ErdPanel = class {
     if (this.ready) void this.panel.webview.postMessage(message);
     else this.queued = message;
   }
+  /** A página guarda (setState) o que o VS Code devolve ao reabrir a janela: sem isso a aba voltava vazia. */
+  persist() {
+    const state = { v: PANEL_STATE_VERSION, connectionId: this.connectionId, ...this.ref ? { ref: this.ref } : {}, label: this.label };
+    if (!this.disposed) this.panel.webview.postMessage({ type: "persist", state }).then(void 0, () => void 0);
+  }
   layouts() {
     return this.deps.state.get(LAYOUTS) ?? {};
   }
@@ -143611,6 +143670,7 @@ var ErdPanel = class {
       switch (m.type) {
         case "ready":
           this.ready = true;
+          this.persist();
           if (this.queued) {
             const q2 = this.queued;
             this.queued = void 0;
@@ -143660,11 +143720,15 @@ var ErdPanel = class {
     this.loading = (async () => {
       this.send({ type: "loading" });
       try {
+        if (!this.deps.manager.get(this.connectionId)) throw new Error(t("The connection of this diagram no longer exists."));
         const max = vscode4.workspace.getConfiguration("dbaser").get("erdMaxTables", 300);
-        const model = await this.deps.runner.exclusive(this.connectionId, async (driver) => {
+        const read = async (driver) => {
           if (!driver.erd) throw new Error(t("This connection type has no ER diagram."));
           return driver.erd(this.ref, { maxTables: max });
-        });
+        };
+        const wait = this.waitForConnection;
+        this.waitForConnection = false;
+        const model = await (wait ? this.deps.runner.exclusiveWhenFree(this.connectionId, read) : this.deps.runner.exclusive(this.connectionId, read));
         this.model = model;
         this.panel.title = t("ER \xB7 {0} \xB7 {1}", model.title, this.deps.manager.get(this.connectionId)?.name ?? "");
         this.send({ type: "model", model, saved: this.layouts()[this.key] ?? { positions: {} } });
@@ -143739,12 +143803,12 @@ var ErdPanel = class {
     const known = new Set(model.tables.map((t2) => t2.key));
     const sel = keys.filter((k) => known.has(k));
     const kind = this.deps.manager.get(this.connectionId)?.kind ?? "";
-    const text2 = what === "ddl" ? await this.readDdl(model, sel, kind) : toMermaid(model, sel);
-    await vscode4.env.clipboard.writeText(text2);
-    this.lastText = { what, keys: sel, text: text2 };
+    const text3 = what === "ddl" ? await this.readDdl(model, sel, kind) : toMermaid(model, sel);
+    await vscode4.env.clipboard.writeText(text3);
+    this.lastText = { what, keys: sel, text: text3 };
     const n = sel.length || model.tables.length;
-    void vscode4.window.showInformationMessage(tn("Copied {1} for {0} table.", "Copied {1} for {0} tables.", n, what === "ddl" ? "DDL" : "Mermaid"), t("Open in editor")).then((pick2) => pick2 ? this.deps.openText(this.connectionId, what, text2) : void 0);
-    return text2;
+    void vscode4.window.showInformationMessage(tn("Copied {1} for {0} table.", "Copied {1} for {0} tables.", n, what === "ddl" ? "DDL" : "Mermaid"), t("Open in editor")).then((pick2) => pick2 ? this.deps.openText(this.connectionId, what, text3) : void 0);
+    return text3;
   }
   /** Pede a imagem à webview (que tem o desenho) e grava em `path`, ou pergunta onde gravar. */
   async export(format2, path3) {
@@ -143799,7 +143863,23 @@ var ErdPanels = class {
     this.deps = deps;
   }
   deps;
+  static viewType = "dbaser.erd";
   all = /* @__PURE__ */ new Set();
+  /**
+   * O VS Code reabriu a janela com um diagrama aberto (`WebviewPanelSerializer`): o painel volta com o estado que a página guardou e lê o
+   * schema de novo. Estado que não serve (de antes desta versão) ou um diagrama do mesmo escopo já aberto: a aba fecha, em vez de ficar vazia.
+   */
+  restore(panel, state) {
+    const s2 = parseErdState(state);
+    const key = s2 ? `${s2.connectionId}|${s2.ref ? s2.ref.path.join("\u241F") : ""}` : "";
+    if (!s2 || [...this.all].some((p) => p.key === key)) {
+      panel.dispose();
+      return void 0;
+    }
+    const restored = new ErdPanel(this.deps, this, s2.connectionId, s2.ref, s2.label, panel);
+    this.all.add(restored);
+    return restored;
+  }
   list() {
     return [...this.all];
   }
@@ -143926,9 +144006,9 @@ var EditorBindings = class {
       if (go) await vscode5.commands.executeCommand("dbaser.addConnection");
       return void 0;
     }
-    const current = this.get(doc);
+    const current2 = this.get(doc);
     const picked = await vscode5.window.showQuickPick(
-      compatible.map((c) => ({ label: c.name, description: c.id === current ? t("(current)") : void 0, id: c.id })),
+      compatible.map((c) => ({ label: c.name, description: c.id === current2 ? t("(current)") : void 0, id: c.id })),
       { title: t("Connection for this editor") }
     );
     if (!picked) return void 0;
@@ -144010,7 +144090,7 @@ var cellText = (v) => v === null ? "" : typeof v === "object" ? JSON.stringify(v
 function toCsv(data, options = {}) {
   const sep = options.delimiter && options.delimiter.length > 0 ? options.delimiter : ",";
   const needsQuotes = new RegExp(`[${sep === "	" ? "\\t" : sep.replace(/[\\\]^-]/g, "\\$&")}"\\r\\n]`);
-  const field = (text2) => needsQuotes.test(text2) ? `"${text2.replace(/"/g, '""')}"` : text2;
+  const field = (text3) => needsQuotes.test(text3) ? `"${text3.replace(/"/g, '""')}"` : text3;
   const lines = [uniqueNames(data.columns).map(field).join(sep)];
   for (const row of data.rows) lines.push(row.map((v) => field(cellText(v))).join(sep));
   return (options.bom ? "\uFEFF" : "") + lines.join("\r\n") + "\r\n";
@@ -144298,8 +144378,8 @@ var vscode6 = __toESM(require("vscode"));
 
 // src/core/rowLimit.ts
 var DEFAULT_ROWS = 200;
-var DEFAULT_ALL_ROWS_LIMIT = 1e6;
 var MAX_TYPED_ROWS = 1e8;
+var DEFAULT_ALL_ROWS_LIMIT = MAX_TYPED_ROWS;
 var positiveInt = (v) => typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.floor(v) : void 0;
 var allRowsCeiling = (setting) => positiveInt(setting) ?? DEFAULT_ALL_ROWS_LIMIT;
 function resolveRowLimit(setting, ceilingSetting, fallback = DEFAULT_ROWS) {
@@ -144307,8 +144387,8 @@ function resolveRowLimit(setting, ceilingSetting, fallback = DEFAULT_ROWS) {
   return { rows: positiveInt(setting) ?? fallback, all: false };
 }
 var ALL_WORDS = /* @__PURE__ */ new Set(["todas", "todos", "tudo", "all", "0"]);
-function parseRowLimit(text2) {
-  const typed = text2.trim().toLowerCase();
+function parseRowLimit(text3) {
+  const typed = text3.trim().toLowerCase();
   const bad = { ok: false, error: t('Enter a whole number (such as 500 or 1000) or "all".') };
   if (typed === "") return bad;
   if (ALL_WORDS.has(typed)) return { ok: true, value: 0 };
@@ -144343,8 +144423,8 @@ async function askLimit(key, value) {
   if (value === "all") return 0;
   if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_TYPED_ROWS) return value;
   if (value !== "ask") return void 0;
-  const current = limitOf(key);
-  const shown2 = current.all ? t("all") : String(current.rows);
+  const current2 = limitOf(key);
+  const shown2 = current2.all ? t("all") : String(current2.rows);
   const typed = await vscode6.window.showInputBox({
     title: key === "maxRows" ? t("Query row limit") : t("Rows per page"),
     prompt: t('How many rows to fetch? A number (500, 1000) or "all" (up to {0}).', num(allRowsLimit())),
@@ -144579,7 +144659,7 @@ var Exporter = class {
         prompt: t("Could not tell which table these rows come from. Type the name (schema.table)."),
         value: this.typedTable,
         ignoreFocusOut: true,
-        validateInput: (text2) => text2.trim() ? void 0 : t("Type the table name.")
+        validateInput: (text3) => text3.trim() ? void 0 : t("Type the table name.")
       });
       if (typed === void 0) return null;
       this.typedTable = typed.trim();
@@ -144654,7 +144734,7 @@ var vscode9 = __toESM(require("vscode"));
 // src/core/scratch.ts
 var SCRATCH_LIMITS = { maxAgeMs: 30 * 24 * 3600 * 1e3, maxEntries: 50, maxChars: 2e6 };
 var emptyScratch = () => ({ version: 1, scopes: {} });
-var worthKeeping = (text2, limits = SCRATCH_LIMITS) => text2.trim() !== "" && text2.length <= limits.maxChars;
+var worthKeeping = (text3, limits = SCRATCH_LIMITS) => text3.trim() !== "" && text3.length <= limits.maxChars;
 var isEntry = (e) => {
   const x = e;
   return !!x && typeof x.text === "string" && typeof x.languageId === "string" && typeof x.at === "number" && (x.connectionId === void 0 || typeof x.connectionId === "string");
@@ -144694,7 +144774,7 @@ var scopeKey = (workspaceFile, firstFolder) => workspaceFile ?? firstFolder ?? "
 // src/extension/unsavedQueries.ts
 var THROTTLE_MS = 300;
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-var lf = (text2) => text2.replace(/\r\n/g, "\n");
+var lf = (text3) => text3.replace(/\r\n/g, "\n");
 var UnsavedQueries = class {
   constructor(context, bindings, manager2) {
     this.bindings = bindings;
@@ -144773,11 +144853,11 @@ var UnsavedQueries = class {
     const open2 = new Map(vscode9.workspace.textDocuments.map((d) => [d.uri.toString(), d]));
     for (const uri of this.dirty) {
       const doc = open2.get(uri);
-      const text2 = doc && !doc.isClosed ? doc.getText() : "";
-      if (doc && !doc.isClosed && this.trackable(doc) && worthKeeping(text2)) {
+      const text3 = doc && !doc.isClosed ? doc.getText() : "";
+      if (doc && !doc.isClosed && this.trackable(doc) && worthKeeping(text3)) {
         const connectionId = this.bindings.explicit(doc);
-        this.entries[uri] = { text: text2, languageId: doc.languageId, ...connectionId ? { connectionId } : {}, at: Date.now() };
-      } else if (this.recovered || !doc || doc.isClosed || text2 !== "") {
+        this.entries[uri] = { text: text3, languageId: doc.languageId, ...connectionId ? { connectionId } : {}, at: Date.now() };
+      } else if (this.recovered || !doc || doc.isClosed || text3 !== "") {
         delete this.entries[uri];
       }
     }
@@ -144938,13 +145018,13 @@ var QueryHistory = class {
   }
   /** Acrescenta (a mais recente primeiro). Executar o mesmo texto de novo na mesma conexão atualiza a entrada e soma uma execução. */
   async add(entry) {
-    const text2 = entry.text.trim();
-    if (text2 === "") return;
-    const same3 = (e) => e.connectionId === entry.connectionId && e.text === text2;
+    const text3 = entry.text.trim();
+    if (text3 === "") return;
+    const same3 = (e) => e.connectionId === entry.connectionId && e.text === text3;
     const previous = this.list().find(same3);
     const rest = this.list().filter((e) => !same3(e));
     const runs = previous ? (previous.runs ?? 1) + 1 : 1;
-    const next = { ...entry, text: text2, ...runs > 1 ? { runs } : {}, id: `${Date.now().toString(36)}-${(this.seq++).toString(36)}` };
+    const next = { ...entry, text: text3, ...runs > 1 ? { runs } : {}, id: `${Date.now().toString(36)}-${(this.seq++).toString(36)}` };
     this.cache = [next, ...rest].slice(0, Math.max(1, this.limit()));
     await this.memory.set(this.cache);
   }
@@ -144967,8 +145047,8 @@ function relativeTime(iso, now = Date.now()) {
   if (d < 31) return t("{0} days ago", d);
   return dateText(iso);
 }
-function firstLine(text2, max = 90) {
-  const line = text2.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("--")) ?? text2.trim();
+function firstLine(text3, max = 90) {
+  const line = text3.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("--")) ?? text3.trim();
   return line.length > max ? `${line.slice(0, max - 1)}\u2026` : line;
 }
 
@@ -145029,11 +145109,11 @@ var vscode11 = __toESM(require("vscode"));
 var VERSION = 1;
 var LANGUAGES = /* @__PURE__ */ new Set(["sql", "javascript", "dbaser-redis"]);
 var emptyNotebook = () => ({ cells: [{ type: "code", language: "sql", source: "" }] });
-function parseNotebook(text2) {
-  if (text2.trim() === "") return emptyNotebook();
+function parseNotebook(text3) {
+  if (text3.trim() === "") return emptyNotebook();
   let raw;
   try {
-    raw = JSON.parse(text2);
+    raw = JSON.parse(text3);
   } catch (e) {
     throw new Error(t("The notebook file is not valid JSON ({0}).", e instanceof Error ? e.message : e));
   }
@@ -145070,10 +145150,10 @@ function escapeHtml2(s2) {
 var CELL_MAX = 500;
 function cellHtml(v, numeric2) {
   if (v === null) return '<td style="color:var(--vscode-disabledForeground);font-style:italic">NULL</td>';
-  const text2 = typeof v === "object" ? JSON.stringify(v) : String(v);
-  const shown2 = text2.length > CELL_MAX ? `${text2.slice(0, CELL_MAX)}\u2026` : text2;
+  const text3 = typeof v === "object" ? JSON.stringify(v) : String(v);
+  const shown2 = text3.length > CELL_MAX ? `${text3.slice(0, CELL_MAX)}\u2026` : text3;
   const style = numeric2 ? ' style="text-align:right;font-variant-numeric:tabular-nums"' : "";
-  return `<td${style}${shown2 !== text2 ? ` title="${escapeHtml2(text2.slice(0, 2e3))}"` : ""}>${escapeHtml2(shown2)}</td>`;
+  return `<td${style}${shown2 !== text3 ? ` title="${escapeHtml2(text3.slice(0, 2e3))}"` : ""}>${escapeHtml2(shown2)}</td>`;
 }
 var TABLE_STYLE = "border-collapse:collapse;font-family:var(--vscode-editor-font-family);font-size:var(--vscode-editor-font-size,12px)";
 var CSS = `<style>
@@ -145104,7 +145184,7 @@ function resultToText(result, maxRows = 200) {
 var EDITABLE_KINDS = /* @__PURE__ */ new Set(["postgres", "mysql", "mssql", "sqlite", "duckdb", "files"]);
 var quoteDouble2 = (name) => `"${name.replace(/"/g, '""')}"`;
 var quoteBracket2 = (name) => `[${name.replace(/]/g, "]]")}]`;
-var text = (v) => typeof v === "string" && v !== "" ? v : void 0;
+var text2 = (v) => typeof v === "string" && v !== "" ? v : void 0;
 function resolutionPlan(kind, table, quoted, dialect) {
   const lit = (s2) => dialect.literal(s2, "text");
   const name = table[table.length - 1];
@@ -145114,7 +145194,7 @@ function resolutionPlan(kind, table, quoted, dialect) {
       if (table.length > 2 || table.length === 2 && table[0].toLowerCase() !== "main") return void 0;
       return {
         queries: [`SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND lower(name) = lower(${lit(name)}) LIMIT 5`],
-        toPath: (rows) => rows.length === 1 && text(rows[0][0]) ? [text(rows[0][0])] : void 0
+        toPath: (rows) => rows.length === 1 && text2(rows[0][0]) ? [text2(rows[0][0])] : void 0
       };
     }
     case "postgres": {
@@ -145123,7 +145203,7 @@ function resolutionPlan(kind, table, quoted, dialect) {
         queries: [
           `SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(${lit(ident3)}) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`
         ],
-        toPath: (rows) => rows.length === 1 && text(rows[0][0]) && text(rows[0][1]) ? [text(rows[0][0]), text(rows[0][1])] : void 0
+        toPath: (rows) => rows.length === 1 && text2(rows[0][0]) && text2(rows[0][1]) ? [text2(rows[0][0]), text2(rows[0][1])] : void 0
       };
     }
     case "mysql": {
@@ -145135,7 +145215,7 @@ function resolutionPlan(kind, table, quoted, dialect) {
           `${from} table_schema = ${schema} AND table_name = ${lit(name)} LIMIT 5`,
           `${from} LOWER(table_schema) = LOWER(${schema}) AND LOWER(table_name) = LOWER(${lit(name)}) LIMIT 5`
         ],
-        toPath: (rows) => rows.length === 1 && text(rows[0][0]) && text(rows[0][1]) ? [text(rows[0][0]), text(rows[0][1])] : void 0
+        toPath: (rows) => rows.length === 1 && text2(rows[0][0]) && text2(rows[0][1]) ? [text2(rows[0][0]), text2(rows[0][1])] : void 0
       };
     }
     case "mssql": {
@@ -145146,7 +145226,7 @@ function resolutionPlan(kind, table, quoted, dialect) {
         queries: [
           `SELECT ${three ? `DB_NAME(DB_ID(${lit(table[0])}))` : "DB_NAME()"}, s.name, o.name FROM ${db}sys.objects o JOIN ${db}sys.schemas s ON s.schema_id = o.schema_id WHERE o.object_id = OBJECT_ID(${lit(ident3)}) AND o.type IN ('U', 'V')`
         ],
-        toPath: (rows) => rows.length === 1 && text(rows[0][0]) && text(rows[0][1]) && text(rows[0][2]) ? [text(rows[0][0]), text(rows[0][1]), text(rows[0][2])] : void 0
+        toPath: (rows) => rows.length === 1 && text2(rows[0][0]) && text2(rows[0][1]) && text2(rows[0][2]) ? [text2(rows[0][0]), text2(rows[0][1]), text2(rows[0][2])] : void 0
       };
     }
     case "duckdb":
@@ -145157,8 +145237,8 @@ function resolutionPlan(kind, table, quoted, dialect) {
           `SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = current_database() AND ${schemaCond} AND lower(table_name) = lower(${lit(name)}) LIMIT 5`
         ],
         toPath: (rows) => {
-          if (rows.length !== 1 || !text(rows[0][0]) || !text(rows[0][1])) return void 0;
-          return kind === "files" ? [text(rows[0][1])] : [text(rows[0][0]), text(rows[0][1])];
+          if (rows.length !== 1 || !text2(rows[0][0]) || !text2(rows[0][1])) return void 0;
+          return kind === "files" ? [text2(rows[0][1])] : [text2(rows[0][0]), text2(rows[0][1])];
         }
       };
     }
@@ -145173,6 +145253,27 @@ function findColumn(columns, written) {
   const loose = columns.filter((c) => c.name.toLowerCase() === lower4);
   return loose.length === 1 ? loose[0] : void 0;
 }
+var tableLabel = (path3) => path3.slice(-2).join(".");
+function describeRelations(info, resolved, names) {
+  const shownAs = (column) => {
+    const i = resolved.findIndex((c) => c?.name === column);
+    return i < 0 ? void 0 : names[i];
+  };
+  const all = (columns) => {
+    const out = columns.map(shownAs);
+    return out.length > 0 && out.every((n) => n !== void 0) ? out : void 0;
+  };
+  const fks = info.foreignKeys.flatMap((f) => {
+    const columns = all(f.columns);
+    return columns ? [{ columns, label: `${tableLabel(f.refPath)}(${f.refColumns.join(", ")})`, refTable: tableLabel(f.refPath), refColumns: f.refColumns, refPath: f.refPath }] : [];
+  });
+  const incoming = info.incoming.flatMap((f) => {
+    const refColumns = all(f.refColumns);
+    return refColumns ? [{ refColumns, label: `${tableLabel(f.path)}(${f.columns.join(", ")})`, path: f.path, columns: f.columns }] : [];
+  });
+  if (fks.length === 0 && incoming.length === 0) return void 0;
+  return { table: { path: info.path, label: tableLabel(info.path) }, fks, incoming };
+}
 function describeResultEdit(info, mapping, result) {
   const names = result.map((c) => c.name);
   if (new Set(names).size !== names.length) return {};
@@ -145183,14 +145284,16 @@ function describeResultEdit(info, mapping, result) {
     used.add(col4);
     return col4;
   });
+  const relations = describeRelations(info, resolved, names);
+  const rel = relations ? { relations } : {};
   const reason = readOnlyReason(info);
-  if (reason) return { editNote: reason };
+  if (reason) return { editNote: reason, ...rel };
   const pkNames = info.primaryKey.map((pk) => {
     const i = resolved.findIndex((c) => c?.name === pk);
     return i < 0 ? void 0 : names[i];
   });
   if (pkNames.some((n) => n === void 0)) {
-    return { editNote: t("To edit these rows, include the primary key column(s) ({0}) in the SELECT.", info.primaryKey.join(", ")) };
+    return { editNote: t("To edit these rows, include the primary key column(s) ({0}) in the SELECT.", info.primaryKey.join(", ")), ...rel };
   }
   const columns = result.map((c, i) => {
     const col4 = resolved[i];
@@ -145214,22 +145317,23 @@ function describeResultEdit(info, mapping, result) {
       columns,
       canInsert,
       canDelete: true
-    }
+    },
+    ...rel
   };
 }
-var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function isJsonValue(v, depth = 0) {
   if (depth > 20) return false;
   if (v === null || typeof v === "string" || typeof v === "boolean") return true;
   if (typeof v === "number") return Number.isFinite(v);
   if (Array.isArray(v)) return v.every((x) => isJsonValue(x, depth + 1));
-  return isObject2(v) && Object.values(v).every((x) => isJsonValue(x, depth + 1));
+  return isObject3(v) && Object.values(v).every((x) => isJsonValue(x, depth + 1));
 }
-var isRecord = (v) => isObject2(v) && Object.values(v).every((x) => isJsonValue(x));
+var isRecord = (v) => isObject3(v) && Object.values(v).every((x) => isJsonValue(x));
 function parseChangeSet(value) {
-  if (!isObject2(value) || !Array.isArray(value.updates) || !Array.isArray(value.inserts) || !Array.isArray(value.deletes)) throw new Error(t("Invalid changes."));
+  if (!isObject3(value) || !Array.isArray(value.updates) || !Array.isArray(value.inserts) || !Array.isArray(value.deletes)) throw new Error(t("Invalid changes."));
   const updates = value.updates.map((u) => {
-    if (!isObject2(u) || !isRecord(u.key) || !isRecord(u.set)) throw new Error(t("Invalid changes."));
+    if (!isObject3(u) || !isRecord(u.key) || !isRecord(u.set)) throw new Error(t("Invalid changes."));
     return { key: u.key, set: u.set };
   });
   const inserts = value.inserts.map((row) => {
@@ -145237,7 +145341,7 @@ function parseChangeSet(value) {
     return row;
   });
   const deletes = value.deletes.map((d) => {
-    if (!isObject2(d) || !isRecord(d.key)) throw new Error(t("Invalid changes."));
+    if (!isObject3(d) || !isRecord(d.key)) throw new Error(t("Invalid changes."));
     return { key: d.key };
   });
   return { updates, inserts, deletes };
@@ -145281,14 +145385,14 @@ var NOT_AN_ALIAS = new Set(
 );
 var JOIN_WORDS = new Set("JOIN INNER LEFT RIGHT FULL CROSS NATURAL OUTER STRAIGHT_JOIN APPLY LATERAL".split(" "));
 function lex(sql, options) {
-  let text2 = sql;
+  let text3 = sql;
   for (let guard = 0; guard < 100; guard++) {
-    const all = tokenize(text2, options);
+    const all = tokenize(text3, options);
     const hash = options.backslashEscapes ? all.find((t2) => t2.kind === "symbol" && t2.text === "#") : void 0;
     if (!hash) return all.filter((t2) => t2.kind !== "comment");
-    const eol = text2.indexOf("\n", hash.start);
-    const end = eol < 0 ? text2.length : eol;
-    text2 = text2.slice(0, hash.start) + " ".repeat(end - hash.start) + text2.slice(end);
+    const eol = text3.indexOf("\n", hash.start);
+    const end = eol < 0 ? text3.length : eol;
+    text3 = text3.slice(0, hash.start) + " ".repeat(end - hash.start) + text3.slice(end);
   }
   return [];
 }
@@ -145714,8 +145818,8 @@ var NotebookSupport = class {
     if (nb.notebookType !== NOTEBOOK_TYPE) return;
     const config2 = this.manager.get(connectionId);
     if (!config2) return;
-    const current = nb.metadata?.connection;
-    if (current?.id === config2.id && current.name === config2.name) return;
+    const current2 = nb.metadata?.connection;
+    if (current2?.id === config2.id && current2.name === config2.name) return;
     const edit = new vscode11.WorkspaceEdit();
     edit.set(nb.uri, [vscode11.NotebookEdit.updateNotebookMetadata({ ...nb.metadata, connection: { id: config2.id, name: config2.name } })]);
     await vscode11.workspace.applyEdit(edit);
@@ -145776,8 +145880,8 @@ var NotebookSupport = class {
               vscode11.NotebookCellOutputItem.text(resultToHtml(result, { maxRows }), "text/html"),
               vscode11.NotebookCellOutputItem.text(resultToText(result, maxRows), "text/plain")
             ];
-            const { edit, editNote } = result.columns.length > 0 ? await describeEdit(driver, config2?.kind ?? driver.kind, statement.text, result) : {};
-            const grid = this.outputs.create({ cell: cell2, connectionId, title, sql: statement.text, result, limit, edit, editNote });
+            const { edit, editNote, relations } = result.columns.length > 0 ? await describeEdit(driver, config2?.kind ?? driver.kind, statement.text, result) : {};
+            const grid = this.outputs.create({ cell: cell2, connectionId, title, sql: statement.text, result, limit, edit, editNote, relations });
             outputs.push(new vscode11.NotebookCellOutput([grid, ...fallbacks]));
           }
         } finally {
@@ -145799,14 +145903,128 @@ var NotebookSupport = class {
 // src/extension/notebookOutputs.ts
 var import_node_crypto3 = require("node:crypto");
 var vscode12 = __toESM(require("vscode"));
+
+// src/extension/relations.ts
+var PEEK_ROWS = 20;
+var INFO_TTL_MS = 2e4;
+var label2 = (path3) => path3.slice(-2).join(".");
+var GridRelations = class {
+  constructor(deps, root, post) {
+    this.deps = deps;
+    this.root = root;
+    this.post = post;
+  }
+  deps;
+  root;
+  post;
+  /** Painéis de registro referenciado abertos na grade (id que a página deu → tabela e como abrir na aba). */
+  peeks = /* @__PURE__ */ new Map();
+  infos = /* @__PURE__ */ new Map();
+  /** Quantos painéis a extensão ainda acompanha (os testes conferem que fechar solta). */
+  get openPeeks() {
+    return this.peeks.size;
+  }
+  /** Trata a mensagem da grade se ela for de relacionamento (devolve `true`); as outras ficam com quem chamou. */
+  async handle(m) {
+    switch (m.type) {
+      case "peek":
+        await this.peek(m);
+        return true;
+      case "peekOpen":
+        await this.peeks.get(Number(m.id))?.open();
+        return true;
+      case "peek:close":
+        if (Array.isArray(m.ids)) for (const id of m.ids) this.peeks.delete(Number(id));
+        return true;
+      case "goto": {
+        const root = this.root();
+        const fk = root?.fks[Number(m.index)];
+        if (root && fk && validValues(m.values, fk.refColumns.length)) await this.openFiltered(root.connectionId, fk.refPath, fk.refColumns, m.values);
+        return true;
+      }
+      case "incoming": {
+        const root = this.root();
+        const inc = root?.incoming[Number(m.index)];
+        if (root && inc && validValues(m.values, inc.columns.length)) await this.openFiltered(root.connectionId, inc.path, inc.columns, m.values);
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+  openFiltered(connectionId, path3, columns, values) {
+    return this.deps.openTable(connectionId, { kind: "table", path: path3 }, (info, dialect) => equalsFilter(columns, values, info.columns, dialect));
+  }
+  /** A tabela de um caminho (colunas, chaves, chaves estrangeiras), lida uma vez e reaproveitada por um tempo. */
+  async infoOf(driver, connectionId, path3) {
+    const key = `${connectionId}\0${path3.join("")}`;
+    const known = this.infos.get(key);
+    if (known && Date.now() - known.at < INFO_TTL_MS) return known.info;
+    if (!driver.tableInfo) throw new Error(t("This connection type does not read the table schema."));
+    const info = await driver.tableInfo({ kind: "table", path: path3 });
+    this.infos.set(key, { at: Date.now(), info });
+    return info;
+  }
+  /**
+   * "Espiar registro": lê a linha que uma chave estrangeira aponta e a entrega ao painel da grade. `from` é o painel de onde veio (a chave
+   * estrangeira é a dele, não a das linhas da grade); sem `from`, é uma chave das linhas da grade.
+   */
+  async peek(m) {
+    const id = Number(m.id);
+    if (!Number.isInteger(id) || id <= 0) return;
+    try {
+      const fromId = m.from === null || m.from === void 0 ? void 0 : Number(m.from);
+      const source = fromId === void 0 ? void 0 : this.peeks.get(fromId);
+      const root = fromId === void 0 ? this.root() : void 0;
+      const connectionId = source?.connectionId ?? root?.connectionId;
+      const fk = source ? source.info.foreignKeys[Number(m.index)] : root?.fks[Number(m.index)];
+      if (!connectionId || !fk || !validValues(m.values, fk.refColumns.length)) throw new Error(t("Invalid relationship."));
+      const values = m.values;
+      const { info, raw } = await this.deps.runner.exclusive(connectionId, async (driver) => {
+        if (!driver.dialect) throw new Error(t("This connection type does not read the table schema."));
+        const info2 = await this.infoOf(driver, connectionId, fk.refPath);
+        const filter = equalsFilter(fk.refColumns, values, info2.columns, driver.dialect);
+        const sql = buildSelect(info2, { filter, sort: [], page: 0, pageSize: PEEK_ROWS }, driver.dialect);
+        return { info: info2, raw: await driver.execute(sql, { maxRows: PEEK_ROWS + 1 }) };
+      });
+      const more = raw.rows.length > PEEK_ROWS;
+      this.peeks.set(id, { connectionId, info, open: async () => void await this.openFiltered(connectionId, fk.refPath, fk.refColumns, values) });
+      this.post({
+        type: "peek:result",
+        id,
+        title: label2(info.path),
+        columns: raw.columns.map((c) => {
+          const meta = info.columns.find((x) => x.name === c.name);
+          return { name: c.name, type: meta?.type ?? c.type, pk: meta?.primaryKey ?? false, fk: info.foreignKeys.flatMap((f, i) => f.columns.includes(c.name) ? [i] : []) };
+        }),
+        fks: info.foreignKeys.map((f) => ({ columns: f.columns, label: `${label2(f.refPath)}(${f.refColumns.join(", ")})`, refTable: label2(f.refPath), refColumns: f.refColumns })),
+        rows: more ? raw.rows.slice(0, PEEK_ROWS) : raw.rows,
+        more,
+        durationMs: raw.durationMs
+      });
+    } catch (e) {
+      this.post({ type: "peek:error", id, message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+};
+function validValues(values, n) {
+  return Array.isArray(values) && values.length === n && n > 0;
+}
+
+// src/extension/notebookOutputs.ts
 var RESULT_MIME = "application/x-dbaser-result";
 var RENDERER_ID = "dbaser-result-renderer";
 var OutputSession = class {
-  constructor(key, source, cellUri, outputs) {
+  constructor(key, source, cellUri, outputs, openTable) {
     this.key = key;
     this.source = source;
     this.cellUri = cellUri;
     this.outputs = outputs;
+    this.navigation = new GridRelations(
+      { runner: outputs.runner, openTable },
+      () => this.relations ? { connectionId: source.connectionId, fks: this.relations.fks, incoming: this.relations.incoming } : void 0,
+      (m) => this.notify(m)
+    );
   }
   key;
   source;
@@ -145815,6 +146033,9 @@ var OutputSession = class {
   last;
   gridView;
   edit;
+  relations;
+  /** Espiar o registro referenciado / ir até ele / quem referencia, a partir das chaves estrangeiras das linhas desta saída. */
+  navigation;
   /** O editor de notebook onde a saída está (aprendido da primeira mensagem dela): as respostas vão só para ele. */
   editor;
   notify(message) {
@@ -145825,11 +146046,12 @@ var OutputSession = class {
   }
 };
 var NotebookOutputs = class {
-  constructor(manager2, runner, exporter, queryLimit) {
+  constructor(manager2, runner, exporter, queryLimit, openTable = async () => void 0) {
     this.manager = manager2;
     this.runner = runner;
     this.exporter = exporter;
     this.queryLimit = queryLimit;
+    this.openTable = openTable;
     this.disposables.push(
       this.messaging.onDidReceiveMessage(({ editor, message }) => void this.dispatch(editor, message)),
       vscode12.workspace.onDidCloseNotebookDocument((nb) => this.forgetWhere((s2) => s2.cellUri.startsWith(nb.uri.toString())))
@@ -145839,6 +146061,7 @@ var NotebookOutputs = class {
   runner;
   exporter;
   queryLimit;
+  openTable;
   messaging = vscode12.notebooks.createRendererMessaging(RENDERER_ID);
   sessions = /* @__PURE__ */ new Map();
   /** Os placeholders de "executando" que estão na tela: key → endereço da célula (o botão Cancelar da grade manda `cancel` com a key). */
@@ -145899,12 +146122,14 @@ var NotebookOutputs = class {
       limit: args.limit,
       ...args.edit ? { edit: args.edit } : {},
       ...args.editNote ? { editNote: args.editNote } : {},
+      ...args.relations ? { relations: args.relations } : {},
       // comando que não devolve tabela: a grade mostra a mensagem de sucesso e, embaixo, o comando executado
       ...args.result.columns.length === 0 ? { sql: args.sql } : {}
     };
-    const session = new OutputSession(key, { connectionId: args.connectionId, sql: args.sql }, args.cell.document.uri.toString(), this);
+    const session = new OutputSession(key, { connectionId: args.connectionId, sql: args.sql }, args.cell.document.uri.toString(), this, this.openTable);
     session.last = message;
     session.edit = args.edit;
+    session.relations = args.relations;
     this.sessions.set(key, session);
     return vscode12.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message }, RESULT_MIME);
   }
@@ -145928,6 +146153,7 @@ var NotebookOutputs = class {
     if (!session) return;
     if (editor) session.editor = editor;
     try {
+      if (await session.navigation.handle(m)) return;
       switch (m.type) {
         case "ready":
           this.send(session, { type: "prefs", ...gridPrefs() });
@@ -145990,10 +146216,12 @@ var NotebookOutputs = class {
       limit,
       ...done.edit ? { edit: done.edit } : {},
       ...done.editNote ? { editNote: done.editNote } : {},
+      ...done.relations ? { relations: done.relations } : {},
       ...options.notice ? { keepScroll: true, notice: options.notice, noticeLevel: "info" } : {}
     };
     session.last = message;
     session.edit = done.edit;
+    session.relations = done.relations;
     this.send(session, message);
   }
 };
@@ -146050,10 +146278,10 @@ var PlanDocs = class _PlanDocs {
   provideTextDocumentContent(uri) {
     return this.docs.get(uri.path) ?? "";
   }
-  async open(title, text2) {
+  async open(title, text3) {
     const uri = vscode14.Uri.from({ scheme: _PlanDocs.scheme, path: `/${title.replace(/[\/:*?"<>|]/g, "-")}.txt` });
-    this.docs.set(uri.path, text2);
-    this.last = { title, text: text2 };
+    this.docs.set(uri.path, text3);
+    this.last = { title, text: text3 };
     this.emitter.fire(uri);
     const doc = await vscode14.workspace.openTextDocument(uri);
     await vscode14.window.showTextDocument(doc, { preview: false, viewColumn: vscode14.ViewColumn.Beside });
@@ -146110,6 +146338,15 @@ var QueryRunner = class {
     return work;
   }
   /**
+   * Como `exclusive`, mas ESPERA a conexão ficar livre (até `timeoutMs`; passou disso, recusa como ele) em vez de recusar na hora. Para
+   * leituras que ninguém pediu agora: as abas reabertas com a janela (diagrama ER e aba de dados da mesma conexão carregam juntos).
+   */
+  async exclusiveWhenFree(connectionId, fn, timeoutMs = 12e4) {
+    const until = Date.now() + timeoutMs;
+    while (this.busy.has(connectionId) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    return this.exclusive(connectionId, fn);
+  }
+  /**
    * Usa o driver da conexão por um instante, sem mostrar nada no painel de resultados (abas de dados, exportação).
    * Recusa se a conexão já está ocupada; cancelar (`cancel`) também interrompe estes usos.
    */
@@ -146129,14 +146366,14 @@ var QueryRunner = class {
     const record = options.record !== false;
     const started = Date.now();
     if (!options.keepScroll) await this.results.post({ type: "running", title, startedAt: started });
-    let text2 = script.text;
+    let text3 = script.text;
     try {
       const driver = await this.manager.driver(connectionId);
       this.running.set(connectionId, driver);
       const all = splitStatements(script.text, driver.splitOptions);
       const statements = script.offset === void 0 ? all : [statementAt(all, script.offset)].filter((s2) => s2 !== void 0);
       if (statements.length === 0) throw new Error(t("There is no SQL command to run."));
-      if (statements.length === 1) text2 = statements[0].text;
+      if (statements.length === 1) text3 = statements[0].text;
       const limit = options.limit ?? limitOf("maxRows");
       const maxRows = limit.rows;
       let last;
@@ -146153,7 +146390,7 @@ var QueryRunner = class {
         }
       }
       const shownSql = statements[statements.length - 1].text;
-      const { edit, editNote } = await describeEdit(driver, this.manager.get(connectionId)?.kind ?? driver.kind, shownSql, last);
+      const { edit, editNote, relations } = await describeEdit(driver, this.manager.get(connectionId)?.kind ?? driver.kind, shownSql, last);
       await this.results.post(
         {
           type: "result",
@@ -146162,18 +146399,19 @@ var QueryRunner = class {
           limit,
           ...edit ? { edit } : {},
           ...editNote ? { editNote } : {},
+          ...relations ? { relations } : {},
           ...last.columns.length === 0 ? { sql: shownSql } : {},
           ...options.keepScroll ? { keepScroll: true } : {},
           ...options.notice ? { notice: options.notice, noticeLevel: options.noticeLevel ?? "info" } : {}
         },
         { connectionId, sql: shownSql }
       );
-      if (record) this.onRun?.({ connectionId, text: text2, ok: true, durationMs: Date.now() - started, ...last.columns.length > 0 ? { rows: last.rowCount } : {} });
+      if (record) this.onRun?.({ connectionId, text: text3, ok: true, durationMs: Date.now() - started, ...last.columns.length > 0 ? { rows: last.rowCount } : {} });
       return last;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       await this.results.post({ type: "error", title, message });
-      if (record) this.onRun?.({ connectionId, text: text2, ok: false, durationMs: Date.now() - started, error: message });
+      if (record) this.onRun?.({ connectionId, text: text3, ok: false, durationMs: Date.now() - started, error: message });
       return void 0;
     } finally {
       this.running.delete(connectionId);
@@ -146208,6 +146446,7 @@ ${webviewI18n(nonce, asUri)}
 }
 
 // src/extension/resultsView.ts
+var RELATION_MESSAGES = /* @__PURE__ */ new Set(["peek", "peekOpen", "peek:close", "goto", "incoming"]);
 var ResultsView = class _ResultsView {
   constructor(extensionUri) {
     this.extensionUri = extensionUri;
@@ -146225,10 +146464,14 @@ var ResultsView = class _ResultsView {
   onLimit;
   /** O botão "Salvar" da grade editável: as alterações (`ChangeSet` com nomes de coluna do resultado). */
   onCommit;
+  /** Espiar o registro referenciado, ir até ele, registros que referenciam (`GridRelations` trata). */
+  onRelation;
   /** De onde veio o resultado mostrado (conexão e comando): o SQL INSERT precisa do banco e da tabela. */
   source;
   /** O que a grade pode editar no resultado mostrado (a gravação precisa dele para traduzir os nomes das colunas). */
   edit;
+  /** As chaves estrangeiras das linhas mostradas (na ordem em que a grade as recebeu). */
+  relations;
   /** Ordem das colunas e das linhas que a webview mostra agora (para exportar do jeito que se vê); vale para o resultado atual. */
   gridView;
   /** Último estado enviado pelos ganchos de teste da webview (só sob os testes de integração). */
@@ -146265,6 +146508,8 @@ var ResultsView = class _ResultsView {
         this.onLimit?.(m.value, m.dirty === true);
       } else if (m.type === "commit") {
         this.onCommit?.(m.changes);
+      } else if (RELATION_MESSAGES.has(m.type)) {
+        this.onRelation?.(m);
       } else if (m.type === "pref") {
         setGridPref(m);
       } else if (m.type === "export") {
@@ -146289,6 +146534,7 @@ var ResultsView = class _ResultsView {
     this.last = message;
     this.source = message.type === "result" ? source : void 0;
     this.edit = message.type === "result" ? message.edit : void 0;
+    this.relations = message.type === "result" ? message.relations : void 0;
     this.rendered = void 0;
     this.gridView = void 0;
     if (this.view) {
@@ -146346,10 +146592,9 @@ var VsCodeConnectionStore = class {
 
 // src/extension/tableView.ts
 var vscode17 = __toESM(require("vscode"));
-var label2 = (path3) => path3.slice(-2).join(".");
-var PEEK_ROWS = 20;
+var label3 = (path3) => path3.slice(-2).join(".");
 var TableTab = class {
-  constructor(deps, tabs, connectionId, ref, title, options) {
+  constructor(deps, tabs, connectionId, ref, title, options, existing) {
     this.deps = deps;
     this.tabs = tabs;
     this.connectionId = connectionId;
@@ -146357,16 +146602,23 @@ var TableTab = class {
     this.title = title;
     this.initialFilter = options.filter ?? "";
     this.filtered = options.filter !== void 0 && options.filter !== "";
+    if (options.sort) this.state.sort = options.sort;
+    this.waitForConnection = existing !== void 0;
     this.firstLoad = new Promise((resolve) => {
       this.resolveFirst = resolve;
     });
+    this.relations = new GridRelations(
+      { runner: deps.runner, openTable: (id, ref2, filter) => tabs.open(id, ref2, { filter }) },
+      () => this.info ? { connectionId, fks: this.info.foreignKeys, incoming: this.info.incoming } : void 0,
+      (m) => this.post(m)
+    );
     const media = vscode17.Uri.joinPath(deps.extensionUri, "media");
-    this.panel = vscode17.window.createWebviewPanel("dbaser.table", title, vscode17.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      // alterações pendentes sobrevivem a trocar de aba
-      localResourceRoots: [media]
-    });
+    const webviewOptions = { enableScripts: true, localResourceRoots: [media] };
+    this.panel = existing ?? vscode17.window.createWebviewPanel(TableTabs.viewType, title, vscode17.ViewColumn.Active, { ...webviewOptions, retainContextWhenHidden: true });
+    if (existing) {
+      existing.webview.options = webviewOptions;
+      existing.title = title;
+    }
     this.panel.iconPath = vscode17.Uri.joinPath(media, "icon.svg");
     this.panel.webview.html = gridHtml(this.panel.webview, media, (f) => this.panel.webview.asWebviewUri(vscode17.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
@@ -146389,10 +146641,8 @@ var TableTab = class {
   /** Ganchos de teste: último estado enviado pela webview e quantos já chegaram. */
   testState;
   seq = 0;
-  /** Painéis de registro referenciado abertos na grade (id da webview → tabela e como abrir na aba). */
-  peeks = /* @__PURE__ */ new Map();
-  /** `tableInfo` das tabelas já espiadas: a mesma tabela aparece em vários painéis. */
-  peekInfos = /* @__PURE__ */ new Map();
+  /** Espiar registro, ir ao registro referenciado e registros que referenciam (as chaves estrangeiras da tabela da aba). */
+  relations;
   rendered;
   /** Aberta com um filtro de navegação (FK): não é reaproveitada por quem abre a tabela "pura". */
   filtered;
@@ -146403,8 +146653,20 @@ var TableTab = class {
   loaded = false;
   disposed = false;
   initialFilter;
+  /** Reaberta com a janela: a primeira leitura espera a conexão (o diagrama ER e outras abas reabertas dela carregam ao mesmo tempo). */
+  waitForConnection;
   reveal() {
     this.panel.reveal(void 0, true);
+  }
+  /** Quantos painéis de "espiar registro" a extensão ainda acompanha (os testes conferem que fechar solta). */
+  get openPeeks() {
+    return this.relations.openPeeks;
+  }
+  /** A página guarda (setState) o que o VS Code devolve ao reabrir a janela: a tabela, o filtro e a ordenação de agora. */
+  persist() {
+    const filter = !this.loaded && typeof this.initialFilter === "string" ? this.initialFilter : this.state.filter;
+    const state = { v: PANEL_STATE_VERSION, connectionId: this.connectionId, ref: this.ref, title: this.title, filter, sort: this.state.sort };
+    this.post({ type: "persist", state });
   }
   /** Manda as preferências da grade (linhas zebradas...) à webview. */
   pushPrefs() {
@@ -146435,10 +146697,12 @@ var TableTab = class {
   }
   async onMessage(m) {
     try {
+      if (await this.relations.handle(m)) return;
       switch (m.type) {
         case "ready":
           this.ready = true;
           this.pushPrefs();
+          this.persist();
           if (this.lastMessage) this.post(this.lastMessage);
           else await this.load();
           break;
@@ -146457,23 +146721,6 @@ var TableTab = class {
           break;
         case "commit":
           await this.onCommit(m.changes);
-          break;
-        case "goto":
-          await this.onGoto(Number(m.index), m.values);
-          break;
-        case "incoming":
-          await this.onIncoming(Number(m.index), m.values);
-          break;
-        case "peek":
-          await this.onPeek(m);
-          break;
-        case "peekOpen": {
-          const entry = this.peeks.get(Number(m.id));
-          if (entry) await entry.open();
-          break;
-        }
-        case "peek:close":
-          if (Array.isArray(m.ids)) for (const id of m.ids) this.peeks.delete(Number(id));
           break;
         case "export":
           await this.deps.onExport(this, m.view, typeof m.format === "string" ? m.format : void 0);
@@ -146520,6 +146767,10 @@ var TableTab = class {
     this.state = { filter: typeof m.filter === "string" ? m.filter : "", sort, page };
     await this.load();
   }
+  /** Usa a conexão: na primeira leitura de uma aba reaberta com a janela, espera ela ficar livre; depois, recusa na hora se estiver ocupada. */
+  exclusive(fn) {
+    return this.waitForConnection ? this.deps.runner.exclusiveWhenFree(this.connectionId, fn) : this.deps.runner.exclusive(this.connectionId, fn);
+  }
   /** Lê a página atual do servidor e a entrega à webview. */
   async load(extra = {}) {
     const { runner, manager: manager2 } = this.deps;
@@ -146529,7 +146780,7 @@ var TableTab = class {
         return;
       }
       if (!this.info) {
-        this.info = await runner.exclusive(this.connectionId, async (d) => {
+        this.info = await this.exclusive(async (d) => {
           if (!d.tableInfo || !d.dialect) throw new Error(t("This connection type has no table data tab."));
           this.dialect = d.dialect;
           return d.tableInfo(this.ref);
@@ -146542,13 +146793,13 @@ var TableTab = class {
       const pageLimit = limitOf("previewRows");
       const pageSize = pageLimit.rows;
       const sql = buildSelect(info, { ...this.state, pageSize }, dialect);
-      const raw = await runner.exclusive(this.connectionId, (d) => d.execute(sql, { maxRows: pageSize + 1 }));
+      const raw = await this.exclusive((d) => d.execute(sql, { maxRows: pageSize + 1 }));
       const hasNext = raw.rows.length > pageSize;
       const result = hasNext ? { ...raw, rows: raw.rows.slice(0, pageSize), rowCount: pageSize, truncated: false } : { ...raw, truncated: false };
       const reason = readOnlyReason(info);
       const message = {
         type: "table",
-        title: `${manager2.get(this.connectionId)?.name ?? ""} \u203A ${label2(info.path)}`,
+        title: `${manager2.get(this.connectionId)?.name ?? ""} \u203A ${label3(info.path)}`,
         result,
         ...extra,
         table: {
@@ -146570,19 +146821,21 @@ var TableTab = class {
             auto: c.auto,
             editable: !reason && editableColumn(c)
           })),
-          fks: info.foreignKeys.map((f) => ({ columns: f.columns, label: `${label2(f.refPath)}(${f.refColumns.join(", ")})`, refTable: label2(f.refPath), refColumns: f.refColumns })),
-          incoming: info.incoming.map((f) => ({ refColumns: f.refColumns, label: `${label2(f.path)}(${f.columns.join(", ")})` }))
+          fks: info.foreignKeys.map((f) => ({ columns: f.columns, label: `${label3(f.refPath)}(${f.refColumns.join(", ")})`, refTable: label3(f.refPath), refColumns: f.refColumns })),
+          incoming: info.incoming.map((f) => ({ refColumns: f.refColumns, label: `${label3(f.path)}(${f.columns.join(", ")})` }))
         }
       };
       this.loaded = true;
       this.lastMessage = message;
       this.rendered = void 0;
       this.post(message);
+      this.persist();
     } catch (e) {
-      const text2 = e instanceof Error ? e.message : String(e);
-      if (this.loaded) this.post({ type: "table:status", level: "error", message: text2, rendered: true });
-      else this.post({ type: "error", title: this.title, message: text2 });
+      const text3 = e instanceof Error ? e.message : String(e);
+      if (this.loaded) this.post({ type: "table:status", level: "error", message: text3, rendered: true });
+      else this.post({ type: "error", title: this.title, message: text3 });
     } finally {
+      this.waitForConnection = false;
       this.resolveFirst();
     }
   }
@@ -146610,7 +146863,7 @@ var TableTab = class {
     this.records = true;
     const pageLimit = limitOf("previewRows");
     const pageSize = pageLimit.rows;
-    const page = await runner.exclusive(this.connectionId, (d) => {
+    const page = await this.exclusive((d) => {
       if (!d.records) throw new Error(t("This connection type has no data tab."));
       return d.records.read(this.ref, { filter: this.state.filter, sort: this.state.sort, page: this.state.page, pageSize });
     });
@@ -146643,6 +146896,7 @@ var TableTab = class {
     this.lastMessage = message;
     this.rendered = void 0;
     this.post(message);
+    this.persist();
   }
   async commitRecords(changes) {
     if (!changes || !Array.isArray(changes.updates) || !Array.isArray(changes.inserts) || !Array.isArray(changes.deletes)) throw new Error(t("Invalid changes."));
@@ -146656,75 +146910,6 @@ var TableTab = class {
       this.post({ type: "table:status", level: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
-  async onGoto(index, values) {
-    const fk = this.info?.foreignKeys[index];
-    if (!fk || !Array.isArray(values) || values.length !== fk.columns.length) return;
-    await this.tabs.open(this.connectionId, { kind: "table", path: fk.refPath }, {
-      filter: (info, dialect) => equalsFilter(fk.refColumns, values, info.columns, dialect)
-    });
-  }
-  /** A tabela de um caminho (colunas, chaves, chaves estrangeiras), lida uma vez por aba. */
-  async infoOf(path3) {
-    const key = path3.join("|");
-    const known = this.peekInfos.get(key);
-    if (known) return known;
-    const info = await this.deps.runner.exclusive(this.connectionId, async (d) => {
-      if (!d.tableInfo) throw new Error(t("This connection type does not read the table schema."));
-      return d.tableInfo({ kind: "table", path: path3 });
-    });
-    this.peekInfos.set(key, info);
-    return info;
-  }
-  /**
-   * "Espiar registro": lê a linha que uma chave estrangeira aponta e a entrega ao painel da grade. `from` é o painel de onde veio
-   * (a chave estrangeira é a dele, não a da tabela da aba); sem `from`, é uma chave da tabela da aba.
-   */
-  async onPeek(m) {
-    const id = Number(m.id);
-    if (!Number.isInteger(id) || id <= 0) return;
-    try {
-      const from = m.from === null || m.from === void 0 ? void 0 : Number(m.from);
-      const source = from === void 0 ? this.info : this.peeks.get(from)?.info;
-      const fk = source?.foreignKeys[Number(m.index)];
-      if (!source || !fk || !Array.isArray(m.values) || m.values.length !== fk.columns.length) throw new Error(t("Invalid relationship."));
-      const info = await this.infoOf(fk.refPath);
-      const dialect = this.dialect;
-      if (!dialect) throw new Error(t("The table has not been read yet."));
-      const filter = equalsFilter(fk.refColumns, m.values, info.columns, dialect);
-      const sql = buildSelect(info, { filter, sort: [], page: 0, pageSize: PEEK_ROWS }, dialect);
-      const raw = await this.deps.runner.exclusive(this.connectionId, (d) => d.execute(sql, { maxRows: PEEK_ROWS + 1 }));
-      const more = raw.rows.length > PEEK_ROWS;
-      const values = m.values;
-      this.peeks.set(id, {
-        info,
-        open: async () => {
-          await this.tabs.open(this.connectionId, { kind: "table", path: fk.refPath }, { filter: (i, dia) => equalsFilter(fk.refColumns, values, i.columns, dia) });
-        }
-      });
-      this.post({
-        type: "peek:result",
-        id,
-        title: label2(info.path),
-        columns: raw.columns.map((c) => {
-          const meta = info.columns.find((x) => x.name === c.name);
-          return { name: c.name, type: meta?.type ?? c.type, pk: meta?.primaryKey ?? false, fk: info.foreignKeys.flatMap((f, i) => f.columns.includes(c.name) ? [i] : []) };
-        }),
-        fks: info.foreignKeys.map((f) => ({ columns: f.columns, label: `${label2(f.refPath)}(${f.refColumns.join(", ")})`, refTable: label2(f.refPath), refColumns: f.refColumns })),
-        rows: more ? raw.rows.slice(0, PEEK_ROWS) : raw.rows,
-        more,
-        durationMs: raw.durationMs
-      });
-    } catch (e) {
-      this.post({ type: "peek:error", id, message: e instanceof Error ? e.message : String(e) });
-    }
-  }
-  async onIncoming(index, values) {
-    const inc = this.info?.incoming[index];
-    if (!inc || !Array.isArray(values) || values.length !== inc.refColumns.length) return;
-    await this.tabs.open(this.connectionId, { kind: "table", path: inc.path }, {
-      filter: (info, dialect) => equalsFilter(inc.columns, values, info.columns, dialect)
-    });
-  }
   dispose() {
     this.panel.dispose();
   }
@@ -146734,7 +146919,22 @@ var TableTabs = class {
     this.deps = deps;
   }
   deps;
+  static viewType = "dbaser.table";
   all = /* @__PURE__ */ new Set();
+  /**
+   * O VS Code reabriu a janela com uma aba de dados aberta (`WebviewPanelSerializer`): ela volta com a tabela, o filtro e a ordenação que
+   * tinha (na primeira página; alterações não salvas não sobrevivem a fechar a janela). Estado que não serve (de antes desta versão): fecha.
+   */
+  restore(panel, state) {
+    const s2 = parseTableState(state);
+    if (!s2) {
+      panel.dispose();
+      return void 0;
+    }
+    const tab = new TableTab(this.deps, this, s2.connectionId, s2.ref, s2.title, { filter: s2.filter, sort: s2.sort }, panel);
+    this.all.add(tab);
+    return tab;
+  }
   list() {
     return [...this.all];
   }
@@ -146751,7 +146951,7 @@ var TableTabs = class {
       }
     }
     const store = (await this.deps.manager.driver(connectionId).catch(() => void 0))?.records;
-    const title = store?.title?.(ref) ?? label2(ref.path);
+    const title = store?.title?.(ref) ?? label3(ref.path);
     const tab = new TableTab(this.deps, this, connectionId, ref, title, options);
     this.all.add(tab);
     return tab;
@@ -146942,15 +147142,15 @@ var ConnectionsTree = class {
         item.resourceUri = ConnectionDecorations.uri(config2.id);
         const erd = factory?.erd === "root" || factory?.erd === "both" ? ".erd" : "";
         item.contextValue = `connection${erd}.${status === "connected" ? "on" : status === "connecting" ? "busy" : "off"}`;
-        const label3 = factory?.label.replace(/\s*\(.*\)$/, "") ?? config2.kind;
+        const label4 = factory?.label.replace(/\s*\(.*\)$/, "") ?? config2.kind;
         const version = this.versions.get(config2.id);
         const where2 = targetOf(config2);
-        item.description = status === "connected" ? version ? `${label3} ${version}` : label3 : status === "connecting" ? t("connecting\u2026") : where2 ? `${label3} \xB7 ${where2}` : label3;
+        item.description = status === "connected" ? version ? `${label4} ${version}` : label4 : status === "connecting" ? t("connecting\u2026") : where2 ? `${label4} \xB7 ${where2}` : label4;
         item.iconPath = status === "connecting" ? new vscode18.ThemeIcon("loading~spin") : new vscode18.ThemeIcon(factory?.icon ?? "database", status === "connected" ? new vscode18.ThemeColor("charts.green") : void 0);
         const tooltip = new vscode18.MarkdownString(void 0, true);
         tooltip.appendMarkdown(`**${config2.name}**
 
-${label3}${where2 ? ` \xB7 ${where2}` : ""}
+${label4}${where2 ? ` \xB7 ${where2}` : ""}
 
 `);
         tooltip.appendMarkdown(status === "connected" ? version ? t("$(plug) Connected \xB7 version {0}", version) : t("$(plug) Connected") : status === "connecting" ? t("$(loading~spin) Connecting\u2026") : t("$(debug-disconnect) Disconnected"));
@@ -147048,9 +147248,9 @@ var decode2 = (s2) => {
   }
 };
 var enc = (s2) => encodeURIComponent(s2);
-function queryOf(text2) {
+function queryOf(text3) {
   const out = {};
-  for (const pair of (text2 ?? "").split(/[&;]/)) {
+  for (const pair of (text3 ?? "").split(/[&;]/)) {
     const i = pair.indexOf("=");
     if (i > 0) out[pair.slice(0, i).trim().toLowerCase()] = decode2(pair.slice(i + 1));
   }
@@ -147076,14 +147276,14 @@ function sslFrom(kind, q2, scheme) {
   if (falsy(q2.ssl) || falsy(q2.tls)) return "disable";
   return void 0;
 }
-function parseUrl(text2) {
-  const m = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/is.exec(text2);
+function parseUrl(text3) {
+  const m = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/is.exec(text3);
   if (!m) return void 0;
   const scheme = m[1].toLowerCase();
   const kind = SCHEMES[scheme.split("+")[0]];
   if (!kind) return void 0;
   const rest = m[2];
-  if (kind === "mongodb") return { kind, options: {}, secrets: { uri: text2 } };
+  if (kind === "mongodb") return { kind, options: {}, secrets: { uri: text3 } };
   if (kind === "sqlite" || kind === "duckdb") {
     const path3 = rest.split("?")[0];
     const file = decode2(/^\/[A-Za-z]:[\\/]/.test(path3) ? path3.slice(1) : path3.startsWith("//") ? path3.slice(1) : path3.startsWith("/") ? path3.slice(1) : path3);
@@ -147128,8 +147328,8 @@ function parseUrl(text2) {
   if (ssl) options.ssl = ssl;
   return { kind, options, secrets };
 }
-function parseAdo(text2) {
-  const pairs = text2.split(";").map((p) => p.trim()).filter(Boolean);
+function parseAdo(text3) {
+  const pairs = text3.split(";").map((p) => p.trim()).filter(Boolean);
   if (pairs.length < 2 || !pairs.every((p) => p.includes("="))) return void 0;
   const map = {};
   for (const p of pairs) {
@@ -147155,11 +147355,11 @@ function parseAdo(text2) {
   return { kind: "mssql", options, secrets: password ? { password } : {} };
 }
 function parseConnectionString(input) {
-  let text2 = input.trim().replace(/^(['"])(.*)\1$/s, "$2").trim();
-  if (!text2 || /[\r\n]/.test(text2)) return void 0;
-  text2 = text2.replace(/^jdbc:/i, "");
-  if (/^sqlserver:\/\/[^;/?]*;/i.test(text2)) {
-    const [head, ...props] = text2.split(";");
+  let text3 = input.trim().replace(/^(['"])(.*)\1$/s, "$2").trim();
+  if (!text3 || /[\r\n]/.test(text3)) return void 0;
+  text3 = text3.replace(/^jdbc:/i, "");
+  if (/^sqlserver:\/\/[^;/?]*;/i.test(text3)) {
+    const [head, ...props] = text3.split(";");
     const base = parseUrl(head);
     if (!base) return void 0;
     const p = queryOf(props.join(";"));
@@ -147168,7 +147368,7 @@ function parseConnectionString(input) {
     if (p.password) base.secrets.password = p.password;
     return base;
   }
-  return parseUrl(text2) ?? parseAdo(text2);
+  return parseUrl(text3) ?? parseAdo(text3);
 }
 var s = (o, k) => typeof o[k] === "string" ? o[k].trim() : "";
 function authority(o, secrets, includePassword, withDb) {
@@ -147259,11 +147459,11 @@ function fieldAppliesIn(fields, field, options) {
 // src/core/connectionDraft.ts
 var isSecret = (f) => f.secret === true || f.type === "password";
 var asString = (v) => Array.isArray(v) ? v[0] ?? "" : v ?? "";
-function initialValues(factory, current) {
+function initialValues(factory, current2) {
   const out = {};
   for (const f of factory.fields) {
     if (isSecret(f)) continue;
-    const have = current?.[f.key];
+    const have = current2?.[f.key];
     if (have !== void 0) out[f.key] = have;
     else if (f.type === "files") out[f.key] = [];
     else if (f.default !== void 0) out[f.key] = f.default;
@@ -147284,9 +147484,9 @@ function buildDraft(factory, values, existing, clear = []) {
     if (!fieldAppliesIn(factory.fields, f, effective)) continue;
     const typed = values[f.key];
     if (isSecret(f)) {
-      const text3 = asString(typed);
+      const text4 = asString(typed);
       const kept = existing?.secretKeys.includes(f.key) === true;
-      if (text3 !== "") secrets[f.key] = text3;
+      if (text4 !== "") secrets[f.key] = text4;
       else if (clear.includes(f.key) && kept) clearSecrets.push(f.key);
       else if (f.required && !kept) errors[f.key] = t("Required.");
       continue;
@@ -147297,21 +147497,21 @@ function buildDraft(factory, values, existing, clear = []) {
       else if (f.required) errors[f.key] = t("Choose at least one file.");
       continue;
     }
-    const text2 = typed === void 0 || f.type === "choice" && asString(typed).trim() === "" ? f.default ?? "" : asString(typed).trim();
+    const text3 = typed === void 0 || f.type === "choice" && asString(typed).trim() === "" ? f.default ?? "" : asString(typed).trim();
     if (f.type === "choice") {
-      if (text2 && !(f.choices ?? []).some((c) => c.value === text2)) errors[f.key] = t("Invalid value.");
-      else if (text2) options[f.key] = text2;
+      if (text3 && !(f.choices ?? []).some((c) => c.value === text3)) errors[f.key] = t("Invalid value.");
+      else if (text3) options[f.key] = text3;
       continue;
     }
-    if (text2 === "") {
+    if (text3 === "") {
       if (f.required) errors[f.key] = t("Required.");
       continue;
     }
-    if (f.type === "number" && !/^\d+$/.test(text2)) {
+    if (f.type === "number" && !/^\d+$/.test(text3)) {
       errors[f.key] = t("Enter a whole number.");
       continue;
     }
-    options[f.key] = text2;
+    options[f.key] = text3;
   }
   return { ok: Object.keys(errors).length === 0, options, secrets, clearSecrets, errors };
 }
@@ -147334,9 +147534,9 @@ function suggestName(factoryLabel, options) {
 
 // src/core/envDiscovery.ts
 var import_node_crypto5 = require("node:crypto");
-function parseDotenv(text2) {
+function parseDotenv(text3) {
   const env11 = /* @__PURE__ */ new Map();
-  for (const line of text2.split(/\r?\n/)) {
+  for (const line of text3.split(/\r?\n/)) {
     const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(line);
     if (!m) continue;
     const name = m[1];
@@ -147581,18 +147781,19 @@ async function testConnection(factory, options, secrets) {
   }
 }
 var FormPanel = class {
-  constructor(forms, deps, editing, focus) {
+  constructor(forms, deps, editing, focus, existing) {
     this.forms = forms;
     this.deps = deps;
     this.editing = editing;
     this.focus = focus;
     const media = vscode19.Uri.joinPath(deps.extensionUri, "media");
-    this.panel = vscode19.window.createWebviewPanel("dbaser.connection", editing ? t("Edit: {0}", editing.name) : t("New connection"), vscode19.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      // o que foi digitado fica ao trocar de aba ou de janela
-      localResourceRoots: [media]
-    });
+    const title = editing ? t("Edit: {0}", editing.name) : t("New connection");
+    const webviewOptions = { enableScripts: true, localResourceRoots: [media] };
+    this.panel = existing ?? vscode19.window.createWebviewPanel(ConnectionForms.viewType, title, vscode19.ViewColumn.Active, { ...webviewOptions, retainContextWhenHidden: true });
+    if (existing) {
+      existing.webview.options = webviewOptions;
+      existing.title = title;
+    }
     this.panel.iconPath = vscode19.Uri.joinPath(media, "icon.svg");
     this.panel.webview.html = connectionHtml(this.panel.webview, (f) => this.panel.webview.asWebviewUri(vscode19.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m) => void this.handle(m));
@@ -147658,6 +147859,8 @@ var FormPanel = class {
     switch (m.type) {
       case "ready": {
         this.ready = true;
+        const state = { v: PANEL_STATE_VERSION, ...this.editing ? { editing: this.editing.id } : {} };
+        if (!this.disposed) this.panel.webview.postMessage({ type: "persist", state }).then(void 0, () => void 0);
         const kinds = this.deps.manager.allFactories().map((f) => ({ kind: f.kind, label: f.label, icon: f.icon ?? "database", fields: f.fields }));
         if (this.editing) {
           const factory = this.factory(this.editing.kind);
@@ -147760,14 +147963,14 @@ var FormPanel = class {
       case "copy": {
         const { factory, draft, stored, carried } = await this.draftOf(m.kind, m.values, m.clear);
         const secrets = { ...stored, ...carried, ...draft.secrets };
-        const text2 = buildConnectionString(factory.kind, draft.options, secrets, { password: m.includePassword === true });
-        if (!text2) {
+        const text3 = buildConnectionString(factory.kind, draft.options, secrets, { password: m.includePassword === true });
+        if (!text3) {
           this.post({ type: "copyResult", ok: false, message: t("{0} has no connection string (URL).", factory.label) });
           break;
         }
-        await vscode19.env.clipboard.writeText(text2);
+        await vscode19.env.clipboard.writeText(text3);
         const hasPassword = !!(secrets.password ?? secrets.token) || /:\/\/[^/@]*:[^@/]*@/.test(secrets.uri ?? "");
-        this.post({ type: "copyResult", ok: true, message: t("Copied{0}: {1}", hasPassword ? ` (${m.includePassword === true ? t("with password") : t("without password")})` : "", text2) });
+        this.post({ type: "copyResult", ok: true, message: t("Copied{0}: {1}", hasPassword ? ` (${m.includePassword === true ? t("with password") : t("without password")})` : "", text3) });
         break;
       }
       case "save": {
@@ -147804,7 +148007,25 @@ var ConnectionForms = class {
     this.deps = deps;
   }
   deps;
+  static viewType = "dbaser.connection";
   panels = /* @__PURE__ */ new Set();
+  /**
+   * O VS Code reabriu a janela com o formulário aberto (`WebviewPanelSerializer`): volta o mesmo formulário, em branco ("nova conexão")
+   * ou com a conexão que estava sendo editada como está gravada. O que tinha sido digitado e não salvo não volta. Estado que não serve, conexão
+   * que não existe mais ou formulário igual já aberto: a aba fecha.
+   */
+  restore(panel, state) {
+    const s2 = parseFormState(state);
+    const editing = s2?.editing !== void 0 ? this.deps.manager.get(s2.editing) : void 0;
+    const duplicate = [...this.panels].some((p) => s2?.editing === void 0 ? !p.editing : p.editing?.id === s2.editing);
+    if (!s2 || s2.editing !== void 0 && !editing || duplicate) {
+      panel.dispose();
+      return void 0;
+    }
+    const form = new FormPanel(this, this.deps, editing, void 0, panel);
+    this.panels.add(form);
+    return form;
+  }
   list() {
     return [...this.panels];
   }
@@ -147996,8 +148217,8 @@ function cellLiteral(value, col4, flavor) {
     case "num": {
       if (typeof value === "boolean") return value ? "1" : "0";
       if (typeof value === "number") return Number.isFinite(value) ? String(value) : flavor.dialect.literal(String(value), "text");
-      const text2 = String(value);
-      return NUMBER5.test(text2) ? text2.replace(/^\+/, "") : flavor.dialect.literal(text2, "text");
+      const text3 = String(value);
+      return NUMBER5.test(text3) ? text3.replace(/^\+/, "") : flavor.dialect.literal(text3, "text");
     }
     case "str":
       return flavor.dialect.literal(typeof value === "string" ? value : JSON.stringify(value), "text");
@@ -148084,9 +148305,9 @@ var OBJECT_KIND = { type: "types", sequence: "sequences", function: "functions",
 var WALK = /* @__PURE__ */ new Set(["schemas", "procedures", "functions", "sequences", "types", "events"]);
 var TITLE = { types: t("Types"), sequences: t("Sequences"), functions: t("Functions"), procedures: t("Procedures"), events: t("Events") };
 var rowsOf = (res) => res.rows;
-var comment = (text2) => `-- ${text2.replace(/\s*\n\s*/g, " ")}`;
-function terminated(flavor, text2) {
-  const t2 = text2.trim();
+var comment = (text3) => `-- ${text3.replace(/\s*\n\s*/g, " ")}`;
+function terminated(flavor, text3) {
+  const t2 = text3.trim();
   if (/;\s*$/.test(t2) || /(^|\n)GO\s*$/i.test(t2)) return t2;
   return terminate(flavor, t2);
 }
@@ -148133,9 +148354,9 @@ async function runDump(driver, kind, options, sink, hooks = {}) {
     if (signal?.aborted) throw new DumpCancelled();
   };
   const summary = { tables: 0, views: 0, dataTables: 0, rows: 0, objects: 0, bytes: 0, warnings: [] };
-  const out = async (text2) => {
-    summary.bytes += Buffer.byteLength(text2);
-    await sink(text2);
+  const out = async (text3) => {
+    summary.bytes += Buffer.byteLength(text3);
+    await sink(text3);
   };
   const stmt = (s2) => out(`${terminate(flavor, s2)}
 `);
@@ -148150,7 +148371,7 @@ async function runDump(driver, kind, options, sink, hooks = {}) {
   if (tables.length + views.length === 0) throw new Error(t("No table or view for the dump."));
   summary.tables = tables.length;
   summary.views = views.length;
-  const label3 = (t2) => t2.path.slice(-2).join(".");
+  const label4 = (t2) => t2.path.slice(-2).join(".");
   const quoteTable = (t2) => flavor.dialect.table(t2.path.slice(-2));
   const special = kind === "postgres" ? await postgresSpecials(driver) : void 0;
   const version = await driver.serverVersion?.().catch(() => void 0);
@@ -148192,9 +148413,9 @@ async function runDump(driver, kind, options, sink, hooks = {}) {
       if (o.group === "sequences" && special?.ownedSequences.has(`${o.ref.path[0]}.${o.ref.path[1]}`)) continue;
       if (!driver.definition) break;
       try {
-        const text2 = await driver.definition(o.ref);
+        const text3 = await driver.definition(o.ref);
         if (kind === "postgres" && o.group === "sequences") standaloneSequences.push([o.ref.path[0], o.ref.path[1]]);
-        found.push({ group: o.group, ref: o.ref, text: terminated(flavor, text2) });
+        found.push({ group: o.group, ref: o.ref, text: terminated(flavor, text3) });
         summary.objects++;
       } catch (e) {
         summary.warnings.push(t("{0}: could not read the definition ({1})", o.ref.path.join("."), e instanceof Error ? e.message : String(e)));
@@ -148229,7 +148450,7 @@ async function runDump(driver, kind, options, sink, hooks = {}) {
     const ddlOptions = { triggers: options.triggers, permissions: options.permissions };
     for (const [i, tbl] of wanted.entries()) {
       check();
-      report({ phase: "structure", label: label3(tbl), tableIndex: i + 1, tableCount: wanted.length });
+      report({ phase: "structure", label: label4(tbl), tableIndex: i + 1, tableCount: wanted.length });
       try {
         if (!driver.ddl) throw new Error(t("this connection type does not read the database DDL"));
         ddl.set(tbl.key, await driver.ddl({ kind: tbl.kind, path: tbl.path }, ddlOptions));
@@ -148248,7 +148469,7 @@ async function runDump(driver, kind, options, sink, hooks = {}) {
     const withData = tables.filter((t2) => !special?.noData.has(`${t2.path[t2.path.length - 2]}.${t2.path[t2.path.length - 1]}`));
     for (const [i, tbl] of withData.entries()) {
       check();
-      report({ phase: "data", label: label3(tbl), tableIndex: i + 1, tableCount: withData.length });
+      report({ phase: "data", label: label4(tbl), tableIndex: i + 1, tableCount: withData.length });
       const info = await driver.tableInfo({ kind: "table", path: tbl.path });
       const plan = planTable(flavor, tbl.path, info.columns, info.primaryKey);
       summary.warnings.push(...plan.warnings);
@@ -148265,14 +148486,14 @@ async function runDump(driver, kind, options, sink, hooks = {}) {
         if (rows.length === 0) break;
         if (!started) {
           started = true;
-          await out(`${comment(t("Data for {0}", label3(tbl)))}
+          await out(`${comment(t("Data for {0}", label4(tbl)))}
 `);
           if (identity) await stmt(`SET IDENTITY_INSERT ${plan.table} ON`);
         }
-        for (const text2 of insertStatements(flavor, plan, rows, perInsert, MAX_INSERT_CHARS)) await stmt(text2);
+        for (const text3 of insertStatements(flavor, plan, rows, perInsert, MAX_INSERT_CHARS)) await stmt(text3);
         wrote += rows.length;
         summary.rows += rows.length;
-        report({ phase: "data", label: label3(tbl), tableIndex: i + 1, tableCount: withData.length });
+        report({ phase: "data", label: label4(tbl), tableIndex: i + 1, tableCount: withData.length });
         if (rows.length < pageSize) break;
         after = keyOf3(plan, rows[rows.length - 1]);
         offset += rows.length;
@@ -148569,7 +148790,14 @@ function activate(context) {
   results.onLimit = (value, dirty) => void queryLimit.change(value, dirty);
   const resultCommit = new ResultCommit(runner, results);
   results.onCommit = (changes) => void resultCommit.commit(changes);
-  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit);
+  const openFiltered = (id, ref, filter) => tableTabs.open(id, ref, { filter });
+  const resultRelations = new GridRelations(
+    { runner, openTable: openFiltered },
+    () => results.relations && results.source ? { connectionId: results.source.connectionId, fks: results.relations.fks, incoming: results.relations.incoming } : void 0,
+    (m) => results.notify(m)
+  );
+  results.onRelation = (m) => void resultRelations.handle(m);
+  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered);
   const notebooks3 = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id));
   bindings.notebookConnection = (doc) => notebooks3.connectionOfCell(doc);
   const tableTabs = new TableTabs({
@@ -148613,8 +148841,8 @@ function activate(context) {
         const go = await vscode21.window.showWarningMessage(t("EXPLAIN ANALYZE really runs the query (it can be slow and load the database). Continue?"), { modal: true }, t("Run"));
         if (!go) return void 0;
       }
-      const text2 = await driver.explain(statement.text, { analyze });
-      return { sql: statement.text, text: text2 };
+      const text3 = await driver.explain(statement.text, { analyze });
+      return { sql: statement.text, text: text3 };
     }).then(async (out) => {
       if (!out) return;
       const title = `${t("Plan - {0}", config2.name)}${analyze ? " (ANALYZE)" : ""}`;
@@ -148653,6 +148881,10 @@ ${out.text}
     // o servidor pode derrubar uma sessão sem avisar: de tempos em tempos vê o que o driver já sabe e apaga o ponto verde
     { dispose: () => clearInterval(liveness) },
     vscode21.window.registerWebviewViewProvider(ResultsView.viewId, results, { webviewOptions: { retainContextWhenHidden: true } }),
+    // abas que voltam ao recarregar a janela ou fechar e abrir o VS Code (sem isso o VS Code deixava o grupo do editor vazio)
+    vscode21.window.registerWebviewPanelSerializer(ErdPanels.viewType, { deserializeWebviewPanel: async (panel, state) => void erd.restore(panel, state) }),
+    vscode21.window.registerWebviewPanelSerializer(TableTabs.viewType, { deserializeWebviewPanel: async (panel, state) => void tableTabs.restore(panel, state) }),
+    vscode21.window.registerWebviewPanelSerializer(ConnectionForms.viewType, { deserializeWebviewPanel: async (panel, state) => void forms.restore(panel, state) }),
     vscode21.languages.registerCodeLensProvider([{ language: "sql" }, { language: "javascript" }, { language: "dbaser-redis" }], bindings),
     vscode21.languages.registerCompletionItemProvider({ language: "sql" }, completion, ".", " ", "("),
     vscode21.languages.registerCompletionItemProvider({ language: "javascript" }, completion, ".", "$", "{", ",", " "),
@@ -148683,12 +148915,12 @@ ${out.text}
         if (!pick2) return;
         withPassword = pick2.value;
       }
-      const text2 = buildConnectionString(config2.kind, config2.options, secrets, { password: withPassword });
-      if (!text2) {
+      const text3 = buildConnectionString(config2.kind, config2.options, secrets, { password: withPassword });
+      if (!text3) {
         void vscode21.window.showInformationMessage(t("{0} has no connection string (URL).", mgr.factoryFor(config2.kind)?.label ?? config2.kind));
         return;
       }
-      await vscode21.env.clipboard.writeText(text2);
+      await vscode21.env.clipboard.writeText(text3);
       vscode21.window.setStatusBarMessage(t('$(check) DBaser: connection string of "{0}" copied{1}', config2.name, hasPasswordInString(config2.kind, secrets) ? ` (${withPassword ? t("with password") : t("without password")})` : ""), 5e3);
     }),
     cmd("dbaser.removeConnection", async (el) => {
@@ -148799,8 +149031,8 @@ ${out.text}
       try {
         const driver = await mgr.driver(el.connectionId);
         if (!driver.definition) throw new Error(t("This connection type does not show definitions."));
-        const text2 = await driver.definition(el.node.ref);
-        const doc = await vscode21.workspace.openTextDocument({ language: "sql", content: text2 });
+        const text3 = await driver.definition(el.node.ref);
+        const doc = await vscode21.workspace.openTextDocument({ language: "sql", content: text3 });
         await bindings.set(doc, el.connectionId);
         await vscode21.window.showTextDocument(doc, { preview: false });
       } catch (e) {

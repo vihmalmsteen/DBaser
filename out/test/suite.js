@@ -135996,7 +135996,7 @@ var package_default = {
     build: "node scripts/i18n.mjs merge && node esbuild.mjs",
     watch: "node esbuild.mjs --watch",
     typecheck: "tsc --noEmit",
-    test: "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    test: "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
     "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts",
@@ -136014,6 +136014,9 @@ var package_default = {
   activationEvents: [
     "onLanguage:sql",
     "onNotebook:dbaser-notebook",
+    "onWebviewPanel:dbaser.erd",
+    "onWebviewPanel:dbaser.table",
+    "onWebviewPanel:dbaser.connection",
     "onStartupFinished"
   ],
   contributes: {
@@ -136487,7 +136490,7 @@ var package_default = {
         },
         "dbaser.allRowsLimit": {
           type: "number",
-          default: 1e6,
+          default: 1e8,
           minimum: 1,
           description: "%config.allRowsLimit.description%"
         },
@@ -143368,9 +143371,9 @@ async function tableTabTests(api, spec) {
       import_strict2.default.equal(second.icons.length, 0);
       step2(`${spec.title}: espiar dentro do painel segue a cadeia de chaves (p_linha \u2192 p_item \u2192 p_cat)`);
       await lt.test({ op: "peekClose", id: first2.id });
-      for (let i = 0; i < 100 && lt.peeks.size > 0; i++) await new Promise((r) => setTimeout(r, 30));
+      for (let i = 0; i < 100 && lt.openPeeks > 0; i++) await new Promise((r) => setTimeout(r, 30));
       import_strict2.default.equal((await lt.test({ op: "noop" })).peeks.length, 0);
-      import_strict2.default.equal(lt.peeks.size, 0, "a extens\xE3o soltou os pain\xE9is fechados");
+      import_strict2.default.equal(lt.openPeeks, 0, "a extens\xE3o soltou os pain\xE9is fechados");
       await lt.test({ op: "edit", r: 0, col: "item_id", text: "999" });
       await lt.test({ op: "peek", r: 0, col: "item_id" }, 2);
       ps2 = await peekReady(lt, 1);
@@ -143389,6 +143392,62 @@ async function tableTabTests(api, spec) {
       import_strict2.default.equal(its.shown[0][2], "Romance");
       await lt.test({ op: "peekClose", id: ps2.peeks[0].id });
       step2(`${spec.title}: valor pendente inexistente avisa no painel; "Abrir na aba" abre a tabela filtrada; p\xE1gina nova fecha o painel`);
+    }
+    {
+      const dialect = (await api.manager.driver(connectionId)).dialect;
+      await sql(`SELECT * FROM ${dialect.table(spec.path("p_linha"))} ORDER BY id`);
+      const msg = api.lastPanelMessage();
+      import_strict2.default.equal(msg?.type, "result");
+      const rel = msg?.type === "result" ? msg.relations : void 0;
+      import_strict2.default.deepEqual(rel?.fks.map((f) => [f.columns, f.refColumns, f.refPath.at(-1)]), [[["item_id"], ["id"], "p_item"]], JSON.stringify(rel));
+      let rs = await api.resultsTest({ op: "noop" });
+      for (let i = 0; i < 100 && rs.fkIcons?.length !== 2; i++) rs = await api.resultsTest({ op: "noop" });
+      import_strict2.default.deepEqual(rs.fkIcons.map((i) => [i[0], i[1]]), [[0, "item_id"], [1, "item_id"]], "o \xEDcone no painel de resultados");
+      const resultPeek = async (n) => {
+        for (let i = 0; i < 100; i++) {
+          const st = await api.resultsTest({ op: "noop" });
+          if (st.peeks.length === n && st.peeks.every((p) => p.status !== "loading")) return st;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        throw new Error("o painel do registro referenciado n\xE3o chegou ao painel de resultados");
+      };
+      await api.resultsTest({ op: "peek", r: 0, col: "item_id" }, 2);
+      let ps2 = await resultPeek(1);
+      import_strict2.default.match(ps2.peeks[0].title, /^(\w+\.)?p_item$/);
+      import_strict2.default.deepEqual(ps2.peeks[0].rows, [["1", "1", "Caneta"]]);
+      await api.resultsTest({ op: "peekIn", id: ps2.peeks[0].id, row: 0, cell: 1 }, 2);
+      ps2 = await resultPeek(2);
+      import_strict2.default.deepEqual(ps2.peeks[1].rows, [["1", "Papelaria"]]);
+      step2(`${spec.title}: painel de resultados: SELECT de uma tabela espia o registro referenciado (e o de dentro do painel)`);
+      let before3 = api.tableTabs.list().length;
+      await api.resultsTest({ op: "peekOpenTab", id: ps2.peeks[0].id });
+      let opened = (await waitForTab(api, before3 + 1)).tab;
+      let os2 = await opened.settled();
+      import_strict2.default.deepEqual([os2.rows, os2.shown[0][2]], [1, "Caneta"]);
+      await api.resultsTest({ op: "peekClose", id: ps2.peeks[0].id });
+      before3 = api.tableTabs.list().length;
+      await api.resultsTest({ op: "goto", r: 1, index: 0 });
+      opened = (await waitForTab(api, before3 + 1)).tab;
+      os2 = await opened.settled();
+      import_strict2.default.deepEqual([os2.rows, os2.shown[0][2]], [1, "Romance"]);
+      step2(`${spec.title}: painel de resultados: "Abrir na aba" e "ir ao registro" abrem a tabela referenciada filtrada`);
+    }
+    {
+      const recreate = () => vscode3.window.createWebviewPanel("dbaser.table", "\u2026", vscode3.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      const restored = api.tableTabs.restore(recreate(), { v: 1, connectionId, ref: { kind: "table", path: spec.path("p_linha") }, title: "p_linha", filter: "id >= 1", sort: [{ column: "id", desc: true }] });
+      import_strict2.default.ok(api.tableTabs.list().includes(restored));
+      const rs = await restored.settled();
+      import_strict2.default.deepEqual([rs.mode, rs.filter, rs.sort, rs.rows, rs.shown.map((r) => r[0])], ["table", "id >= 1", [{ column: "id", desc: true }], 2, ["2", "1"]]);
+      import_strict2.default.equal(restored.panel.title, "p_linha");
+      const st = await restored.test({ op: "filter", text: "id = 1" }, 2);
+      import_strict2.default.deepEqual([st.filter, st.rows], ["id = 1", 1]);
+      restored.dispose();
+      let closed = false;
+      const raw = recreate();
+      raw.onDidDispose(() => closed = true);
+      import_strict2.default.equal(api.tableTabs.restore(raw, { v: 1, connectionId, title: "x" }), void 0);
+      import_strict2.default.ok(closed, "estado sem a tabela: a aba fecha em vez de ficar vazia");
+      step2(`${spec.title}: reabrir a janela devolve a aba de dados com filtro e ordena\xE7\xE3o; estado estragado fecha a aba`);
     }
     const out = (0, import_node_path6.join)((0, import_node_os3.tmpdir)(), `dbaser-tab-export-${Date.now()}.csv`);
     const picks = [(items) => items.find((i) => i.all === true), (items) => items.find((i) => i.format === "csv")];
@@ -143964,7 +144023,7 @@ INSERT INTO "cliente" ("id", "nome") VALUES (2, 'Bruno');`);
       import_strict3.default.equal(cfg().get("maxRows"), 300, "o bot\xE3o grava a configura\xE7\xE3o");
       await api.resultsTest({ op: "limit", value: "all" });
       s = await until("repetir com todas", (r) => r.rowCount === 500);
-      import_strict3.default.deepEqual([s.truncated, s.limit], [false, { rows: 1e6, all: true }]);
+      import_strict3.default.deepEqual([s.truncated, s.limit], [false, { rows: 1e8, all: true }]);
       import_strict3.default.equal(cfg().get("maxRows"), 0);
       st = await api.resultsTest({ op: "noop" });
       import_strict3.default.equal(st.limit.label, "Limit: all \u25BE");
@@ -145232,6 +145291,60 @@ INSERT INTO "cliente" ("id", "nome") VALUES (2, 'Bruno');`);
     copyOut(pngFile, "erd-sqlite.png");
     step3("diagrama ER (SQLite): desenha, seleciona, busca, arrasta e lembra, modos, duplo clique abre a tabela, exporta SVG e PNG");
     again2.dispose();
+    {
+      const recreate = () => vscode4.window.createWebviewPanel("dbaser.erd", "\u2026", vscode4.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      const saved = { v: 1, connectionId: lite.id, label: "erd-lite" };
+      const restored = api.erd.restore(recreate(), saved);
+      import_strict3.default.ok(restored && api.erd.list().includes(restored), "o diagrama restaurado entra na lista (o comando reaproveita a aba)");
+      const rs = await restored.settled();
+      import_strict3.default.deepEqual([rs.tables.length, rs.relations], [9, 5], "volta desenhado, lendo o schema de novo");
+      import_strict3.default.match(restored.panel.title, /^ER · /);
+      await vscode4.commands.executeCommand("dbaser.openDiagram", liteEl);
+      import_strict3.default.equal(api.erd.list().filter((p) => p.connectionId === lite.id).length, 1, "abrir o diagrama de novo traz o restaurado");
+      for (const bad2 of [saved, void 0, { v: 1, label: "x" }, { v: 99, connectionId: lite.id, label: "x" }]) {
+        const raw = recreate();
+        let closed = false;
+        raw.onDidDispose(() => closed = true);
+        import_strict3.default.equal(api.erd.restore(raw, bad2), void 0, JSON.stringify(bad2));
+        import_strict3.default.ok(closed, `fechou: ${JSON.stringify(bad2)}`);
+      }
+      restored.dispose();
+      const erdBoth = api.erd.restore(recreate(), saved);
+      const tabRaw = vscode4.window.createWebviewPanel("dbaser.table", "\u2026", vscode4.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+      const tabBoth = api.tableTabs.restore(tabRaw, { v: 1, connectionId: lite.id, ref: { kind: "table", path: ["pedido"] }, title: "pedido", filter: "", sort: [] });
+      const [eb, tb] = await Promise.all([erdBoth.settled(), tabBoth.settled()]);
+      import_strict3.default.deepEqual([eb.tables.length, eb.note ?? "", tb.mode, tb.columns], [9, "", "table", ["id", "cliente_id", "total", "criado"]]);
+      erdBoth.dispose();
+      tabBoth.dispose();
+      const orphan = api.erd.restore(recreate(), { v: 1, connectionId: "nao-existe", label: "antiga" });
+      const os2 = await orphan.settled();
+      import_strict3.default.match(os2.note, /no longer exists/);
+      orphan.dispose();
+      step3("diagrama ER: reabrir a janela devolve o diagrama desenhado; estado antigo/duplicado fecha a aba; conex\xE3o removida avisa");
+    }
+    {
+      for (const p of api.forms.list()) p.panel.dispose();
+      await waitFor2("formul\xE1rios fechados", () => api.forms.list().length === 0);
+      const recreate = () => vscode4.window.createWebviewPanel("dbaser.connection", "\u2026", vscode4.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      const editing = api.forms.restore(recreate(), { v: 1, editing: lite.id });
+      const init = await waitFor2("formul\xE1rio de edi\xE7\xE3o restaurado", () => editing.sent.find((m) => m.type === "init"));
+      import_strict3.default.deepEqual([init.mode, init.name, editing.panel.title], ["edit", "erd-sqlite", "Edit: erd-sqlite"]);
+      import_strict3.default.equal(JSON.stringify(init).includes('"password":"'), false, "a senha continua sem ir \xE0 p\xE1gina");
+      const fresh = api.forms.restore(recreate(), { v: 1 });
+      const init2 = await waitFor2("formul\xE1rio novo restaurado", () => fresh.sent.find((m) => m.type === "init"));
+      import_strict3.default.deepEqual([init2.mode, fresh.panel.title], ["new", "New connection"]);
+      for (const bad2 of [{ v: 1, editing: "nao-existe" }, { v: 1 }, { v: 1, editing: lite.id }, void 0, { v: 99 }]) {
+        const raw = recreate();
+        let closed = false;
+        raw.onDidDispose(() => closed = true);
+        import_strict3.default.equal(api.forms.restore(raw, bad2), void 0, JSON.stringify(bad2));
+        import_strict3.default.ok(closed, `fechou: ${JSON.stringify(bad2)}`);
+      }
+      editing.panel.dispose();
+      fresh.panel.dispose();
+      await waitFor2("formul\xE1rios restaurados fechados", () => api.forms.list().length === 0);
+      step3("formul\xE1rio de conex\xE3o: reabrir a janela devolve o formul\xE1rio (novo ou editando, sem a senha); conex\xE3o removida/duplicado/estado antigo fecha");
+    }
     {
       const big = await api.manager.add({ name: "erd-grande", kind: "sqlite", options: { path: (0, import_node_path7.join)(dir, "erd-grande.sqlite") } });
       created.push(big.id);

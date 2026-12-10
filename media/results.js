@@ -176,6 +176,9 @@
     let order = [], posArr = []; // order: posição → índice da coluna; posArr: índice da coluna → posição
     let sel = null, rng = null, selRows = new Set(), anchor = null; // sel = célula ativa (âncora); rng = outro canto do intervalo
     let tbl = null; // modo tabela: metadados enviados pela extensão
+    // As chaves estrangeiras das linhas na tela ({fks, incoming}): as da tabela na aba de dados, ou as que a extensão achou para um resultado
+    // de consulta de uma tabela só (`msg.relations`). null = sem ícone de relacionamento nem espiar/ir ao registro.
+    let rel = null;
     // O que se edita: `tbl` na aba de dados, ou a edição do resultado de consulta (`msg.edit`: chave primária, inserir/excluir);
     // null = somente leitura. As alterações pendentes (`pend`), o editor de célula e salvar são os mesmos nos dois modos.
     let ed = null;
@@ -188,7 +191,7 @@
     let lastRows = null; // o último pedido de copiar/exportar linhas enviado à extensão (conferido pelos testes)
     let zebra = false;
     // quantas linhas se pede: o que a extensão diz que vale (configuração) e, no resultado na tela, com o que ele foi lido
-    let prefLimits = { maxRows: { rows: 200, all: false }, previewRows: { rows: 200, all: false }, allRowsLimit: 1000000 };
+    let prefLimits = { maxRows: { rows: 200, all: false }, previewRows: { rows: 200, all: false }, allRowsLimit: 100000000 };
     let resLimit = null, lastLimitMsg = null;
     let subs = [], subTimer = 0; // menus em cascata abertos (a caixa principal é #menu) e o prazo para fechá-los
 
@@ -429,7 +432,7 @@
           if (v === null) cls += ' null';
           if (v === undefined) cls += ' dflt';
           if (ed && isDirty(r, c)) cls += ' dirty';
-          if (tbl && cols[c].fk) cls += v !== null && v !== undefined ? ' fkc fk' : ' fkc'; // fkc: coluna de chave estrangeira (reserva o lugar do ícone), fk: com valor
+          if (rel && cols[c].fk) cls += v !== null && v !== undefined ? ' fkc fk' : ' fkc'; // fkc: coluna de chave estrangeira (reserva o lugar do ícone), fk: com valor
           const m = marksFor(R, r, c);
           if (m.length) cls += ' ' + m.join(' ');
           cell.className = cls;
@@ -441,9 +444,9 @@
           const text = cellText(v);
           cell.textContent = text;
           if (text.length > 30) cell.title = text.length > 600 ? text.slice(0, 600) + '…' : text;
-          if (tbl && cols[c].fk && v !== null && v !== undefined) {
+          if (rel && cols[c].fk && v !== null && v !== undefined) {
             const fi = fkAt(r, c);
-            if (fi >= 0) cell.appendChild(Peeks.button(G.fkTip(tbl.fks[fi], valuesOf(r, tbl.fks[fi].columns), fkNumeric(fi)), doc));
+            if (fi >= 0) cell.appendChild(Peeks.button(G.fkTip(rel.fks[fi], valuesOf(r, rel.fks[fi].columns), fkNumeric(fi)), doc));
           }
           row.appendChild(cell);
         }
@@ -504,18 +507,22 @@
       const edit = msg.edit && Array.isArray(msg.edit.columns) ? msg.edit : null;
       ed = edit ? { editable: true, primaryKey: edit.primaryKey || [], canInsert: edit.canInsert !== false, canDelete: edit.canDelete !== false, table: edit.table } : null;
       editNote = edit ? '' : msg.editNote || '';
+      const r0 = msg.relations;
+      rel = r0 && Array.isArray(r0.fks) && Array.isArray(r0.incoming) ? { fks: r0.fks, incoming: r0.incoming } : null;
+      /** A coluna `name` do resultado é (parte de) quais chaves estrangeiras: `fk` reserva o lugar do ícone, `fks` são os índices em rel.fks. */
+      const fkMeta = (name) => (rel ? { fk: rel.fks.some((f) => f.columns.includes(name)), fks: rel.fks.flatMap((f, i) => (f.columns.includes(name) ? [i] : [])) } : {});
       cols = res.columns.map((c, i) => {
-        if (!edit) return { name: c.name, type: c.type, numeric: G.isNumericType(c.type) };
+        if (!edit) return { name: c.name, type: c.type, numeric: G.isNumericType(c.type), ...fkMeta(c.name) };
         const m = (edit.columns[i] && edit.columns[i].name === c.name ? edit.columns[i] : edit.columns.find((x) => x.name === c.name)) || {};
         const type = m.type || c.type;
-        return { name: c.name, type, numeric: G.isNumericType(type), family: m.family || 'text', nullable: m.nullable !== false, pk: !!m.pk, auto: !!m.auto, editable: !!m.editable };
+        return { name: c.name, type, numeric: G.isNumericType(type), family: m.family || 'text', nullable: m.nullable !== false, pk: !!m.pk, auto: !!m.auto, editable: !!m.editable, ...fkMeta(c.name) };
       });
       origRows = res.rows;
       lastRes = res;
       resLimit = msg.limit || null;
       sel = null; rng = null; anchor = null;
       if (cols.length === 0) {
-        rows = origRows; perm = null; ed = null;
+        rows = origRows; perm = null; ed = null; rel = null;
         setOrder([]); // a ordem das colunas do resultado anterior não vale mais (sem colunas)
         setMode('note', msg.title);
         ui.note.textContent = res.message || t('Command executed.');
@@ -558,6 +565,7 @@
       const res = msg.result;
       tbl = msg.table;
       ed = tbl;
+      rel = tbl;
       editNote = '';
       busy = false;
       closeEditor(); closeSideEdit(); closeMenu();
@@ -938,19 +946,19 @@
     // ---- navegação por chave estrangeira ----
     const valuesOf = (r, names) => names.map((n) => getVal(r, cols.findIndex((c) => c.name === n)));
     function gotoFk(r, index) {
-      const fk = tbl.fks[index];
+      const fk = rel.fks[index];
       const values = valuesOf(r, fk.columns);
       if (values.some((v) => v === null || v === undefined)) return;
       post({ type: 'goto', index, values });
     }
-    /** A chave estrangeira (índice em tbl.fks) que vale para a célula: a primeira da coluna cujas colunas todas têm valor nesta linha. */
+    /** A chave estrangeira (índice em rel.fks) que vale para a célula: a primeira da coluna cujas colunas todas têm valor nesta linha. */
     function fkAt(r, c) {
-      if (!tbl) return -1;
-      for (const i of cols[c].fks || []) if (valuesOf(r, tbl.fks[i].columns).every((v) => v !== null && v !== undefined)) return i;
+      if (!rel) return -1;
+      for (const i of cols[c].fks || []) if (valuesOf(r, rel.fks[i].columns).every((v) => v !== null && v !== undefined)) return i;
       return -1;
     }
     /** Quais colunas da chave são numéricas (inteiros de 64 bits chegam como texto: não levam aspas na dica). */
-    const fkNumeric = (i) => tbl.fks[i].columns.map((n) => { const k = cols.find((x) => x.name === n); return !!k && !!k.numeric; });
+    const fkNumeric = (i) => rel.fks[i].columns.map((n) => { const k = cols.find((x) => x.name === n); return !!k && !!k.numeric; });
     /** Onde a linha `r` está na janela (a grade é virtualizada: calcula pela posição, não pelo elemento). */
     function rowRect(r) {
       const s = ui.scroll.getBoundingClientRect();
@@ -959,16 +967,16 @@
     }
     /** Espiar o registro que a chave estrangeira da célula aponta, num painel logo abaixo da linha (`forced` escolhe uma chave da coluna). */
     function peekFor(r, c, forced) {
-      if (!tbl || c < 0 || r < 0 || r >= total()) return;
+      if (!rel || c < 0 || r < 0 || r >= total()) return;
       const i = forced !== undefined ? forced : fkAt(r, c);
       if (i < 0) return;
-      const fk = tbl.fks[i];
+      const fk = rel.fks[i];
       const values = valuesOf(r, fk.columns);
       if (values.some((v) => v === null || v === undefined)) return;
       peeks.open({ from: null, index: i, fk, values, numeric: fkNumeric(i), anchor: () => rowRect(r) });
     }
     function gotoIncoming(r, index) {
-      const inc = tbl.incoming[index];
+      const inc = rel.incoming[index];
       const values = valuesOf(r, inc.refColumns);
       if (values.some((v) => v === null || v === undefined)) return;
       post({ type: 'incoming', index, values });
@@ -1394,9 +1402,9 @@
       });
       items.push({ label: t('Copy as'), sub: rowsMenu('copy') });
       if (features.export) items.push({ label: t('Export'), sub: rowsMenu('export') });
-      if (tbl) {
-        const fks = tbl.fks.map((f, i) => [f, i]).filter(([f]) => f.columns.includes(name));
-        const incs = tbl.incoming.map((f, i) => [f, i]).filter(([f]) => f.refColumns.includes(name));
+      if (rel) {
+        const fks = rel.fks.map((f, i) => [f, i]).filter(([f]) => f.columns.includes(name));
+        const incs = rel.incoming.map((f, i) => [f, i]).filter(([f]) => f.refColumns.includes(name));
         if (fks.length || incs.length) items.push('-');
         for (const [f, i] of fks) add(t('Peek at the referenced record: {0}', f.label), () => peekFor(r, c, i), valuesOf(r, f.columns).some((x) => x === null || x === undefined));
         for (const [f, i] of fks) add(t('Go to the referenced record: {0}', f.label), () => gotoFk(r, i), isNew(r) || valuesOf(r, f.columns).some((x) => x === null || x === undefined));
@@ -1709,7 +1717,7 @@
       } else if (msg.type === 'peek:result' || msg.type === 'peek:error') {
         peeks.receive(msg);
       } else if (msg.type === 'error') {
-        cols = []; rows = []; origRows = []; tbl = null; ed = null; editNote = ''; busy = false; pend = fresh(); sel = null; rng = null; perm = null; resLimit = null; setOrder([]);
+        cols = []; rows = []; origRows = []; tbl = null; ed = null; rel = null; editNote = ''; busy = false; pend = fresh(); sel = null; rng = null; perm = null; resLimit = null; setOrder([]);
         closeEditor(); closeSideEdit(); closeMenu(); peeks.closeAll();
         setMode('error', msg.title);
         ui.note.textContent = msg.message;
@@ -1813,8 +1821,8 @@
       const cell = e.target.closest('.cell[data-r]');
       if (!cell) return;
       const r = Number(cell.dataset.r), c = Number(cell.dataset.c);
-      if ((e.ctrlKey || e.metaKey) && tbl && cols[c].fk) {
-        const i = tbl.fks.findIndex((f) => f.columns.includes(cols[c].name));
+      if ((e.ctrlKey || e.metaKey) && rel && cols[c].fk) {
+        const i = rel.fks.findIndex((f) => f.columns.includes(cols[c].name));
         if (i >= 0 && !isNew(r)) { gotoFk(r, i); e.preventDefault(); return; }
       }
       if (!leaveEdits()) return;

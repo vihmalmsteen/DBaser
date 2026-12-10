@@ -25,6 +25,7 @@ import { QueryRunner } from './runner';
 import { ResultsView, type PanelMessage } from './resultsView';
 import { VsCodeConnectionStore } from './store';
 import { TableTabs } from './tableView';
+import { GridRelations, type FilterFn } from './relations';
 import { ConnectionsTree, type TreeElement } from './tree';
 import { buildConnectionString, hasPasswordInString } from '../core/connectionUrl';
 import { ConnectionForms } from './connectionForm';
@@ -101,8 +102,16 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
   results.onLimit = (value, dirty) => void queryLimit.change(value, dirty);
   const resultCommit = new ResultCommit(runner, results);
   results.onCommit = (changes) => void resultCommit.commit(changes);
+  // chaves estrangeiras do resultado (SELECT de uma tabela só): espiar o registro referenciado, ir até ele, quem referencia
+  const openFiltered = (id: string, ref: NodeRef, filter: FilterFn) => tableTabs.open(id, ref, { filter });
+  const resultRelations = new GridRelations(
+    { runner, openTable: openFiltered },
+    () => (results.relations && results.source ? { connectionId: results.source.connectionId, fks: results.relations.fks, incoming: results.relations.incoming } : undefined),
+    (m) => results.notify(m),
+  );
+  results.onRelation = (m) => void resultRelations.handle(m);
   // as saídas dos notebooks usam a mesma grade (renderizador de notebook) e o mesmo exportador/limite do painel
-  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit);
+  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered);
   const notebooks = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id));
   bindings.notebookConnection = (doc) => notebooks.connectionOfCell(doc);
   const tableTabs = new TableTabs({
@@ -199,6 +208,10 @@ ${out.text}
     // o servidor pode derrubar uma sessão sem avisar: de tempos em tempos vê o que o driver já sabe e apaga o ponto verde
     { dispose: () => clearInterval(liveness) },
     vscode.window.registerWebviewViewProvider(ResultsView.viewId, results, { webviewOptions: { retainContextWhenHidden: true } }),
+    // abas que voltam ao recarregar a janela ou fechar e abrir o VS Code (sem isso o VS Code deixava o grupo do editor vazio)
+    vscode.window.registerWebviewPanelSerializer(ErdPanels.viewType, { deserializeWebviewPanel: async (panel, state) => void erd.restore(panel, state) }),
+    vscode.window.registerWebviewPanelSerializer(TableTabs.viewType, { deserializeWebviewPanel: async (panel, state) => void tableTabs.restore(panel, state) }),
+    vscode.window.registerWebviewPanelSerializer(ConnectionForms.viewType, { deserializeWebviewPanel: async (panel, state) => void forms.restore(panel, state) }),
     vscode.languages.registerCodeLensProvider([{ language: 'sql' }, { language: 'javascript' }, { language: 'dbaser-redis' }], bindings),
     vscode.languages.registerCompletionItemProvider({ language: 'sql' }, completion, '.', ' ', '('),
     vscode.languages.registerCompletionItemProvider({ language: 'javascript' }, completion, '.', '$', '{', ',', ' '),

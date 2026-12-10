@@ -2,6 +2,20 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
+## [Unreleased]
+
+### Added
+
+- **Foreign-key peek in query results** (bottom panel and notebook outputs): a `SELECT` of one table shows the relationship icon on foreign-key cells, peeks at the referenced record in the same floating panel as the data tab, and offers *Go to the referenced record* / *Referencing records* (also Ctrl+click). Works when every column of the key is in the result, even without the primary key.
+
+### Changed
+
+- **"All rows"** now goes up to 100,000,000 rows by default (`dbaser.allRowsLimit`), the same maximum accepted by "Other value…" (it was 1,000,000).
+
+### Fixed
+
+- An **ER diagram** left open when VS Code was closed came back as an empty editor group. ER diagrams, data tabs (table, filter and sort) and the connection form now come back after closing and reopening VS Code or reloading the window.
+
 ## [0.1.0] - Preview
 
 First public preview.

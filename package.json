@@ -56,7 +56,7 @@
     "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
     "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts",
@@ -74,6 +74,9 @@
   "activationEvents": [
     "onLanguage:sql",
     "onNotebook:dbaser-notebook",
+    "onWebviewPanel:dbaser.erd",
+    "onWebviewPanel:dbaser.table",
+    "onWebviewPanel:dbaser.connection",
     "onStartupFinished"
   ],
   "contributes": {
@@ -547,7 +550,7 @@
         },
         "dbaser.allRowsLimit": {
           "type": "number",
-          "default": 1000000,
+          "default": 100000000,
           "minimum": 1,
           "description": "%config.allRowsLimit.description%"
         },

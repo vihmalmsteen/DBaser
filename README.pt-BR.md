@@ -188,7 +188,7 @@ O DBaser é jovem. Estas são as coisas que vale saber antes de confiar nele; a 
 
 **Edição**
 - As abas de dados precisam de **chave primária**: tabelas sem ela, views e arquivos são só leitura.
-- **Resultados de consulta** só são editáveis para um `SELECT` simples de **uma tabela** com a **chave primária inteira**: sem junções, agrupamento, `DISTINCT`, funções de janela ou CTEs, e não para resultados do MongoDB nem do Redis. Eles não têm o espiar de chave estrangeira.
+- **Resultados de consulta** só são editáveis para um `SELECT` simples de **uma tabela** com a **chave primária inteira**: sem junções, agrupamento, `DISTINCT`, funções de janela ou CTEs, e não para resultados do MongoDB nem do Redis. As chaves estrangeiras deles podem ser espiadas e seguidas quando todas as colunas da chave estão no resultado (a chave primária não é necessária para isso); colunas renomeadas ou calculadas e junções não levam a relação.
 - Sem desfazer célula a célula (use **Descartar**). Fechar uma aba descarta as alterações pendentes sem perguntar.
 - As edições do MongoDB não são transacionais, e a grade não cria campos novos; as abas do Redis leem os primeiros 10.000 elementos de uma chave e não editam streams, chaves JSON nem TTLs.
 
@@ -211,7 +211,7 @@ O DBaser é jovem. Estas são as coisas que vale saber antes de confiar nele; a 
 Ideias que ainda não foram feitas, sem ordem especial:
 
 - Desfazer célula a célula e um aviso ao fechar uma aba com alterações pendentes.
-- Espiar chave estrangeira em resultados de consulta e saídas de notebook; editar junções.
+- Editar junções (e espiar chave estrangeira no resultado delas).
 - Exportar/importar entre bancos.
 - Diagrama ER: salvar a disposição num arquivo, ocultar schemas ou tabelas, comparar dois diagramas, DDL de rotinas, tipos e eventos.
 - Pacotes para macOS e Linux (cada um precisa do próprio binário do DuckDB).

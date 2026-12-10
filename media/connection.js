@@ -241,6 +241,9 @@
   window.addEventListener('message', (event) => {
     const m = event.data;
     switch (m.type) {
+      case 'persist': // o que o VS Code devolve à extensão para reabrir o formulário junto com a janela
+        vscode.setState(m.state);
+        break;
       case 'init':
         S.mode = m.mode;
         S.kinds = m.kinds;

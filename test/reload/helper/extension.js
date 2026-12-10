@@ -19,12 +19,20 @@ const SQL1 = "select * from users\nwhere nome = 'José' and id > 10;\n-- rascunh
 const SQL2 = 'select 2; -- segunda consulta, em segundo plano';
 const NOTE = 'anotação qualquer, texto puro, sem conexão';
 
+/** O id da extensão vem do package.json do DBaser (o publisher mudou de `local` e pode mudar de novo). */
+function dbaserId() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'package.json'), 'utf8'));
+  return `${pkg.publisher}.${pkg.name}`;
+}
+
 async function main() {
+  const ext = vscode.extensions.getExtension(dbaserId());
+  if (!ext) throw new Error(`extensão ${dbaserId()} não encontrada`);
+  const api = await ext.activate();
+  if (process.env.DBASER_RELOAD_SCENARIO === 'panels') return panels(api);
   const m1 = path.join(dir, 'fase1.json');
   const m2 = path.join(dir, 'fase2.json');
   const phase = !fs.existsSync(m1) ? 1 : !fs.existsSync(m2) ? 2 : 3;
-  const ext = vscode.extensions.getExtension('local.dbaser');
-  const api = await ext.activate();
   trace(`fase ${phase}: início`);
 
   if (phase === 1) {
@@ -78,6 +86,84 @@ async function main() {
   trace(`fase ${phase}: resultado ${result.ok ? 'OK' : 'FALHOU'}`);
   if (phase === 2) fs.writeFileSync(m2, '{}');
   finish(phase === 2 ? 'resultado-recarga.json' : 'resultado-reabrir.json', result);
+}
+
+/**
+ * Cenário "abas" (DBASER_RELOAD_SCENARIO=panels): abas de webview do DBaser voltam ao reabrir. Antes não havia WebviewPanelSerializer e o
+ * VS Code deixava o grupo do editor VAZIO no lugar do diagrama ER (GIF do usuário em 2026-12-10). Três fases:
+ *   1. (nenhum marcador) diagrama ER, aba de dados filtrada e formulário de conexão, cada um num grupo; FECHA o VS Code (quit, como a pessoa);
+ *   2. (abas1.json)      VS Code aberto de novo: as três voltam com o conteúdo, nenhum grupo vazio; manda recarregar a janela;
+ *   3. (abas2.json)      janela recarregada: confere de novo.
+ */
+async function panels(api) {
+  const m1 = path.join(dir, 'abas1.json');
+  const m2 = path.join(dir, 'abas2.json');
+  const phase = !fs.existsSync(m1) ? 1 : !fs.existsSync(m2) ? 2 : 3;
+  trace(`abas, fase ${phase}: início`);
+
+  if (phase === 1) {
+    const conn = await api.manager.add({ name: 'abas', kind: 'sqlite', options: { path: path.join(dir, 'abas.sqlite') } });
+    for (const sql of [
+      'CREATE TABLE cliente(id INTEGER PRIMARY KEY, nome TEXT)',
+      'CREATE TABLE pedido(id INTEGER PRIMARY KEY, cliente_id INTEGER REFERENCES cliente(id), total NUMERIC)',
+      "INSERT INTO cliente VALUES (1, 'Ana'), (2, 'Beto')",
+      'INSERT INTO pedido VALUES (1, 1, 10), (2, 2, 20), (3, 1, 30)',
+    ]) await api.runSql(conn.id, sql);
+    const erd = api.erd.open(conn.id, undefined);
+    const es = await erd.settled();
+    await vscode.commands.executeCommand('workbench.action.newGroupRight');
+    const tab = await api.tableTabs.open(conn.id, { kind: 'table', path: ['pedido'] }, { filter: 'cliente_id = 1' });
+    const ts = await tab.settled();
+    await vscode.commands.executeCommand('workbench.action.newGroupRight');
+    api.forms.openEdit(api.manager.get(conn.id));
+    await sleep(3000); // as páginas guardam o estado (setState) e o VS Code o recebe
+    fs.writeFileSync(m1, JSON.stringify({ connectionId: conn.id, antes: { tabelas: es.tables.length, linhas: ts.rows, grupos: vscode.window.tabGroups.all.length } }));
+    trace('abas, fase 1: fechando o VS Code');
+    vscode.commands.executeCommand('workbench.action.quit').then(undefined, () => undefined);
+    return;
+  }
+
+  const before = JSON.parse(fs.readFileSync(m1, 'utf8'));
+  const until = async (what, fn, ms = 45_000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const v = fn();
+      if (v) return v;
+      if (Date.now() > end) throw new Error(`não voltou: ${what}`);
+      await sleep(200);
+    }
+  };
+  const result = { fase: phase === 2 ? 'fechar e abrir o VS Code' : 'recarregar a janela', antes: before };
+  try {
+    const erd = await until('diagrama ER', () => api.erd.list().find((p) => p.connectionId === before.connectionId));
+    const es = await erd.settled();
+    result.diagrama = { tabelas: es.tables ? es.tables.length : null, relacoes: es.relations, titulo: erd.panel.title, nota: es.note || '' };
+    const tab = await until('aba de dados', () => api.tableTabs.list().find((t) => t.connectionId === before.connectionId));
+    const ts = await tab.settled();
+    result.aba = { tabela: tab.ref.path.join('.'), filtro: ts.filter, linhas: ts.rows, titulo: tab.panel.title };
+    const form = await until('formulário de conexão', () => api.forms.list().find((f) => f.editing && f.editing.id === before.connectionId));
+    result.formulario = { titulo: form.panel.title };
+    result.grupos = vscode.window.tabGroups.all.map((g) => g.tabs.map((t) => t.label));
+    result.ok =
+      result.diagrama.tabelas === 2 &&
+      result.diagrama.relacoes === 1 &&
+      result.aba.filtro === 'cliente_id = 1' &&
+      result.aba.linhas === 2 &&
+      result.grupos.length === 3 &&
+      result.grupos.every((g) => g.length === 1);
+  } catch (e) {
+    result.ok = false;
+    result.erro = String(e && e.stack ? e.stack : e);
+    result.grupos = vscode.window.tabGroups.all.map((g) => g.tabs.map((t) => t.label));
+  }
+  trace(`abas, fase ${phase}: resultado ${result.ok ? 'OK' : 'FALHOU'}`);
+  if (phase === 3) {
+    finish('abas-recarga.json', result);
+    return;
+  }
+  fs.writeFileSync(m2, '{}');
+  finish('abas-reabrir.json', result);
+  if (result.ok) vscode.commands.executeCommand('workbench.action.reloadWindow').then(undefined, () => undefined);
 }
 
 exports.activate = function activate() {

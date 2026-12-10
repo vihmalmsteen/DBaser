@@ -91,6 +91,16 @@ export class QueryRunner {
   }
 
   /**
+   * Como `exclusive`, mas ESPERA a conexão ficar livre (até `timeoutMs`; passou disso, recusa como ele) em vez de recusar na hora. Para
+   * leituras que ninguém pediu agora: as abas reabertas com a janela (diagrama ER e aba de dados da mesma conexão carregam juntos).
+   */
+  async exclusiveWhenFree<T>(connectionId: string, fn: (driver: Driver) => Promise<T>, timeoutMs = 120_000): Promise<T> {
+    const until = Date.now() + timeoutMs;
+    while (this.busy.has(connectionId) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    return this.exclusive(connectionId, fn); // sem await entre a checagem e a reserva: ninguém entra no meio
+  }
+
+  /**
    * Usa o driver da conexão por um instante, sem mostrar nada no painel de resultados (abas de dados, exportação).
    * Recusa se a conexão já está ocupada; cancelar (`cancel`) também interrompe estes usos.
    */
@@ -140,7 +150,7 @@ export class QueryRunner {
       }
       const shownSql = statements[statements.length - 1]!.text;
       // consulta de uma tabela só com a chave primária no resultado: a grade passa a editar (ou diz por que não dá)
-      const { edit, editNote } = await describeEdit(driver, this.manager.get(connectionId)?.kind ?? driver.kind, shownSql, last!);
+      const { edit, editNote, relations } = await describeEdit(driver, this.manager.get(connectionId)?.kind ?? driver.kind, shownSql, last!);
       await this.results.post(
         {
           type: 'result',
@@ -149,6 +159,7 @@ export class QueryRunner {
           limit,
           ...(edit ? { edit } : {}),
           ...(editNote ? { editNote } : {}),
+          ...(relations ? { relations } : {}),
           ...(last!.columns.length === 0 ? { sql: shownSql } : {}),
           ...(options.keepScroll ? { keepScroll: true } : {}),
           ...(options.notice ? { notice: options.notice, noticeLevel: options.noticeLevel ?? 'info' } : {}),

@@ -535,7 +535,7 @@ export async function run(): Promise<void> {
       // todas: vem tudo (500), sem corte, e a configuração fica 0
       await api.resultsTest({ op: 'limit', value: 'all' });
       s = await until('repetir com todas', (r) => r.rowCount === 500);
-      assert.deepEqual([s.truncated, s.limit], [false, { rows: 1_000_000, all: true }]);
+      assert.deepEqual([s.truncated, s.limit], [false, { rows: 100_000_000, all: true }]);
       assert.equal(cfg().get('maxRows'), 0);
       st = await api.resultsTest({ op: 'noop' });
       assert.equal(st.limit.label, 'Limit: all ▾');
@@ -1965,6 +1965,69 @@ export async function run(): Promise<void> {
     copyOut(pngFile, 'erd-sqlite.png');
     step('diagrama ER (SQLite): desenha, seleciona, busca, arrasta e lembra, modos, duplo clique abre a tabela, exporta SVG e PNG');
     again.dispose();
+
+    // Reabrir a janela (ou fechar e abrir o VS Code) com o diagrama aberto: o VS Code recria a aba e entrega ao serializer o estado que a
+    // página guardou. Aqui o painel é criado como o VS Code faria e vai direto ao ErdPanels.restore (o caminho real é o test:reload).
+    {
+      const recreate = () => vscode.window.createWebviewPanel('dbaser.erd', '…', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      const saved = { v: 1, connectionId: lite.id, label: 'erd-lite' };
+      const restored = api.erd.restore(recreate(), saved);
+      assert.ok(restored && api.erd.list().includes(restored), 'o diagrama restaurado entra na lista (o comando reaproveita a aba)');
+      const rs = await restored.settled();
+      assert.deepEqual([rs.tables.length, rs.relations], [9, 5], 'volta desenhado, lendo o schema de novo');
+      assert.match(restored.panel.title, /^ER · /);
+      await vscode.commands.executeCommand('dbaser.openDiagram', liteEl);
+      assert.equal(api.erd.list().filter((p) => p.connectionId === lite.id).length, 1, 'abrir o diagrama de novo traz o restaurado');
+      // a mesma aba duas vezes, estado de antes desta versão (nenhum) ou estragado: a aba fecha em vez de ficar vazia
+      for (const bad of [saved, undefined, { v: 1, label: 'x' }, { v: 99, connectionId: lite.id, label: 'x' }]) {
+        const raw = recreate();
+        let closed = false;
+        raw.onDidDispose(() => (closed = true));
+        assert.equal(api.erd.restore(raw, bad), undefined, JSON.stringify(bad));
+        assert.ok(closed, `fechou: ${JSON.stringify(bad)}`);
+      }
+      restored.dispose();
+      // diagrama e aba de dados da MESMA conexão reabrem juntos e disputam a conexão: os dois carregam (antes a aba mostrava "ocupada")
+      const erdBoth = api.erd.restore(recreate(), saved)!;
+      const tabRaw = vscode.window.createWebviewPanel('dbaser.table', '…', vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+      const tabBoth = api.tableTabs.restore(tabRaw, { v: 1, connectionId: lite.id, ref: { kind: 'table', path: ['pedido'] }, title: 'pedido', filter: '', sort: [] })!;
+      const [eb, tb] = await Promise.all([erdBoth.settled(), tabBoth.settled()]);
+      assert.deepEqual([eb.tables.length, eb.note ?? '', tb.mode, tb.columns], [9, '', 'table', ['id', 'cliente_id', 'total', 'criado']]);
+      erdBoth.dispose();
+      tabBoth.dispose();
+      // conexão que foi removida depois: a aba volta com o aviso (e o botão Atualizar), não vazia
+      const orphan = api.erd.restore(recreate(), { v: 1, connectionId: 'nao-existe', label: 'antiga' })!;
+      const os = await orphan.settled();
+      assert.match(os.note, /no longer exists/);
+      orphan.dispose();
+      step('diagrama ER: reabrir a janela devolve o diagrama desenhado; estado antigo/duplicado fecha a aba; conexão removida avisa');
+    }
+
+    // Reabrir a janela com o formulário aberto (WebviewPanelSerializer → ConnectionForms.restore): volta o mesmo formulário, com o que está
+    // gravado (não o que tinha sido digitado); conexão que não existe mais, um formulário igual já aberto ou estado antigo: a aba fecha.
+    {
+      for (const p of api.forms.list()) p.panel.dispose();
+      await waitFor('formulários fechados', () => api.forms.list().length === 0);
+      const recreate = () => vscode.window.createWebviewPanel('dbaser.connection', '…', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      const editing = api.forms.restore(recreate(), { v: 1, editing: lite.id })!;
+      const init = await waitFor('formulário de edição restaurado', () => editing.sent.find((m) => m.type === 'init'));
+      assert.deepEqual([init.mode, init.name, editing.panel.title], ['edit', 'erd-sqlite', 'Edit: erd-sqlite']);
+      assert.equal(JSON.stringify(init).includes('"password":"'), false, 'a senha continua sem ir à página');
+      const fresh = api.forms.restore(recreate(), { v: 1 })!;
+      const init2 = await waitFor('formulário novo restaurado', () => fresh.sent.find((m) => m.type === 'init'));
+      assert.deepEqual([init2.mode, fresh.panel.title], ['new', 'New connection']);
+      for (const bad of [{ v: 1, editing: 'nao-existe' }, { v: 1 }, { v: 1, editing: lite.id }, undefined, { v: 99 }]) {
+        const raw = recreate();
+        let closed = false;
+        raw.onDidDispose(() => (closed = true));
+        assert.equal(api.forms.restore(raw, bad), undefined, JSON.stringify(bad));
+        assert.ok(closed, `fechou: ${JSON.stringify(bad)}`);
+      }
+      editing.panel.dispose();
+      fresh.panel.dispose();
+      await waitFor('formulários restaurados fechados', () => api.forms.list().length === 0);
+      step('formulário de conexão: reabrir a janela devolve o formulário (novo ou editando, sem a senha); conexão removida/duplicado/estado antigo fecha');
+    }
 
     // Schema maior (≈25 tabelas, cadeias e relações que pulam camadas): nada se sobrepõe e o desenho exporta
     {

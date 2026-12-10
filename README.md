@@ -187,7 +187,7 @@ These are the things worth knowing before you rely on it; the complete list, by 
 
 **Editing**
 - Data tabs need a **primary key**: tables without one, views and files are read-only.
-- **Query results** are editable only for a plain `SELECT` of **one table** with its **whole primary key**: no joins, grouping, `DISTINCT`, window functions or CTEs, and not for MongoDB or Redis results. They have no foreign-key peek.
+- **Query results** are editable only for a plain `SELECT` of **one table** with its **whole primary key**: no joins, grouping, `DISTINCT`, window functions or CTEs, and not for MongoDB or Redis results. Their foreign keys can be peeked and followed when every column of the key is in the result (the primary key is not needed for that); renamed or computed columns and joins do not carry the relation.
 - No cell-by-cell undo (use **Discard**). Closing a tab discards pending changes without asking.
 - MongoDB edits are not transactional, and the grid does not create new fields; Redis tabs read the first 10,000 elements of a key and do not edit streams, JSON keys or TTLs.
 
@@ -210,7 +210,7 @@ These are the things worth knowing before you rely on it; the complete list, by 
 Ideas that have not been done yet, in no particular order:
 
 - Cell-by-cell undo and a warning when closing a tab with pending changes.
-- Foreign-key peek in query results and notebook outputs; editing joins.
+- Editing joins (and foreign-key peek on their results).
 - Export/import between databases.
 - ER diagram: save the layout to a file, hide schemas or tables, compare two diagrams, DDL for routines, types and events.
 - macOS and Linux packages (each needs its own DuckDB binary).

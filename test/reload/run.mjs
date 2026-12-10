@@ -4,6 +4,8 @@
 // O VS Code não faz backup de arquivos não salvos (hot exit) nessas janelas, então sem a cópia do próprio DBaser o texto se perde.
 // Abre um VS Code isolado com o DBaser + a extensão auxiliar de test/reload/helper (ela digita, manda recarregar e confere);
 // este script só espera os resultados e encerra o VS Code (que, com arquivos não salvos, ficaria perguntando se quer salvar).
+// Segundo cenário ("abas"): diagrama ER, aba de dados e formulário de conexão voltam depois de FECHAR o VS Code normalmente e abrir de
+// novo, e depois de recarregar a janela (antes o VS Code deixava o grupo do editor vazio no lugar do diagrama).
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,13 +28,13 @@ if (!existsSync(code)) {
   process.exit(0);
 }
 
-const launch = () =>
+const launch = (where = { workspace, scratch }, vars = env) =>
   spawn(
     code,
     [
-      workspace,
-      '--user-data-dir', join(scratch, 'user'),
-      '--extensions-dir', join(scratch, 'ext'),
+      where.workspace,
+      '--user-data-dir', join(where.scratch, 'user'),
+      '--extensions-dir', join(where.scratch, 'ext'),
       '--disable-extensions',
       `--extensionDevelopmentPath=${root}`,
       `--extensionDevelopmentPath=${helper}`,
@@ -40,7 +42,7 @@ const launch = () =>
       '--skip-welcome',
       '--skip-release-notes',
     ],
-    { env, stdio: 'ignore' },
+    { env: vars, stdio: 'ignore' },
   );
 const kill = async (child) => {
   if (child.pid) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
@@ -48,10 +50,13 @@ const kill = async (child) => {
 };
 /** Espera um dos arquivos de resultado aparecer (o de erro também vale) e devolve o que ele diz. */
 async function result(...names) {
+  return resultIn(shared, ...names);
+}
+async function resultIn(folder, ...names) {
   const deadline = Date.now() + 120_000;
   for (;;) {
     for (const name of names) {
-      const file = join(shared, name);
+      const file = join(folder, name);
       if (existsSync(file)) {
         await new Promise((r) => setTimeout(r, 300)); // o arquivo pode estar sendo escrito
         return JSON.parse(readFileSync(file, 'utf8'));
@@ -82,10 +87,56 @@ try {
     if (!again.ok) console.log(show(again));
   }
   ok = reload.ok === true && again.ok === true;
+
+  // ---- cenário "abas" (perfil próprio): fecha o VS Code pelo menu (como a pessoa), abre de novo, depois recarrega a janela ----
+  const panels = await panelsScenario();
+  ok = ok && panels;
   console.log(ok ? 'Recarregar OK' : 'Recarregar FALHOU');
 } finally {
   const trace = join(shared, 'rastro.log');
   if (!ok && existsSync(trace)) console.log('--- rastro ---\n' + readFileSync(trace, 'utf8'));
   rmSync(scratch, { recursive: true, force: true });
+}
+
+async function panelsScenario() {
+  const where = { scratch: mkdtempSync(join(tmpdir(), 'dbaser-reload-abas-')) };
+  where.workspace = join(where.scratch, 'ws');
+  const state = join(where.scratch, 'estado');
+  mkdirSync(where.workspace);
+  mkdirSync(state);
+  const vars = { ...env, DBASER_RELOAD_DIR: state, DBASER_RELOAD_SCENARIO: 'panels', DBASER_TEST_HOOKS: '1' };
+  const show2 = (r) => JSON.stringify({ diagrama: r.diagrama, aba: r.aba, formulario: r.formulario, grupos: r.grupos, erro: r.erro }, null, 2);
+  let passed = false;
+  try {
+    // 1ª abertura: abre as três abas e FECHA o VS Code (workbench.action.quit): espera o processo sair sozinho
+    let child = launch(where, vars);
+    const exited = new Promise((resolve) => child.once('exit', () => resolve(true)));
+    const quit = await Promise.race([exited, resultIn(state, 'resultado-erro.json').then((r) => r)]);
+    if (quit !== true) {
+      await kill(child);
+      console.log('✖ abas: a 1ª abertura falhou antes de fechar o VS Code');
+      console.log(show2(quit));
+      return false;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    // 2ª abertura: as abas voltam com conteúdo; a extensão auxiliar recarrega a janela e confere de novo
+    child = launch(where, vars);
+    const reopened = await resultIn(state, 'abas-reabrir.json', 'resultado-erro.json');
+    console.log(`${reopened.ok ? '✔' : '✖'} fechar e abrir o VS Code: diagrama ER, aba de dados (com o filtro) e formulário voltam, sem grupo vazio`);
+    if (!reopened.ok) console.log(show2(reopened));
+    let reloaded = { ok: false, erro: 'não rodou (a reabertura falhou)' };
+    if (reopened.ok) {
+      reloaded = await resultIn(state, 'abas-recarga.json', 'resultado-erro.json');
+      console.log(`${reloaded.ok ? '✔' : '✖'} recarregar a janela: as mesmas abas voltam de novo`);
+      if (!reloaded.ok) console.log(show2(reloaded));
+    }
+    await kill(child);
+    passed = reopened.ok === true && reloaded.ok === true;
+  } finally {
+    const trace = join(state, 'rastro.log');
+    if (!passed && existsSync(trace)) console.log('--- rastro (abas) ---\n' + readFileSync(trace, 'utf8'));
+    rmSync(where.scratch, { recursive: true, force: true });
+  }
+  return passed;
 }
 process.exitCode = ok ? 0 : 1;

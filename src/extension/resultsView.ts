@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { t } from '../core/i18n';
-import type { ResultEdit } from '../core/resultEdit';
+import type { ResultEdit, ResultRelations } from '../core/resultEdit';
 import type { QueryResult } from '../core/types';
 import { gridHtml } from './gridHtml';
 import { gridPrefs, parseRowsRequest, setGridPref, type FileFormat, type RowsRequest } from './gridMessages';
@@ -23,6 +23,8 @@ export type PanelMessage =
       limit?: { rows: number; all: boolean };
       edit?: ResultEdit;
       editNote?: string;
+      /** As chaves estrangeiras das linhas (resultado de uma tabela só): ícone de relacionamento, espiar o registro, ir até ele. */
+      relations?: ResultRelations;
       /** O comando executado: vai junto de um resultado sem tabela (INSERT, UPDATE, DELETE, DDL...) para a grade mostrá-lo embaixo da mensagem. */
       sql?: string;
       keepScroll?: boolean;
@@ -30,6 +32,9 @@ export type PanelMessage =
       noticeLevel?: 'info' | 'warn';
     }
   | { type: 'error'; title: string; message: string };
+
+/** Mensagens da grade sobre chaves estrangeiras. */
+const RELATION_MESSAGES: ReadonlySet<string> = new Set(['peek', 'peekOpen', 'peek:close', 'goto', 'incoming']);
 
 /**
  * Grid de resultados no painel inferior (embaixo do editor). Guarda sempre a última mensagem:
@@ -49,10 +54,14 @@ export class ResultsView implements vscode.WebviewViewProvider {
   onLimit?: (value: unknown, dirty: boolean) => void;
   /** O botão "Salvar" da grade editável: as alterações (`ChangeSet` com nomes de coluna do resultado). */
   onCommit?: (changes: unknown) => void;
+  /** Espiar o registro referenciado, ir até ele, registros que referenciam (`GridRelations` trata). */
+  onRelation?: (message: Record<string, unknown>) => void;
   /** De onde veio o resultado mostrado (conexão e comando): o SQL INSERT precisa do banco e da tabela. */
   source?: { connectionId: string; sql: string };
   /** O que a grade pode editar no resultado mostrado (a gravação precisa dele para traduzir os nomes das colunas). */
   edit?: ResultEdit;
+  /** As chaves estrangeiras das linhas mostradas (na ordem em que a grade as recebeu). */
+  relations?: ResultRelations;
   /** Ordem das colunas e das linhas que a webview mostra agora (para exportar do jeito que se vê); vale para o resultado atual. */
   gridView?: unknown;
   /** Último estado enviado pelos ganchos de teste da webview (só sob os testes de integração). */
@@ -93,6 +102,8 @@ export class ResultsView implements vscode.WebviewViewProvider {
         this.onLimit?.(m.value, m.dirty === true);
       } else if (m.type === 'commit') {
         this.onCommit?.(m.changes);
+      } else if (RELATION_MESSAGES.has(m.type)) {
+        this.onRelation?.(m as Record<string, unknown>);
       } else if (m.type === 'pref') {
         setGridPref(m as { key?: unknown; value?: unknown });
       } else if (m.type === 'export') {
@@ -119,6 +130,7 @@ export class ResultsView implements vscode.WebviewViewProvider {
     this.last = message;
     this.source = message.type === 'result' ? source : undefined;
     this.edit = message.type === 'result' ? message.edit : undefined;
+    this.relations = message.type === 'result' ? message.relations : undefined;
     this.rendered = undefined;
     this.gridView = undefined;
     if (this.view) {

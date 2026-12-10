@@ -45,7 +45,7 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 |---|---|---|
 | `dbaser.maxRows` | `200` | Limite de linhas trazidas por consulta (o resto é descartado e o resultado marcado como cortado, "200+"). 0 = todas as linhas, até dbaser.allRowsLimit. O botão "Limite" da grade muda este valor e repete a consulta. |
 | `dbaser.previewRows` | `200` | Linhas por página na aba de dados e na prévia de tabelas. 0 = todas as linhas numa página só, até dbaser.allRowsLimit. O botão "Por página" da aba muda este valor. |
-| `dbaser.allRowsLimit` | `1000000` | Teto de linhas quando se escolhe "Todas as linhas" (consulta ou aba de dados): todas ficam na memória do VS Code e da grade, então uma tabela enorme não pode vir inteira sem querer. |
+| `dbaser.allRowsLimit` | `100000000` | Teto de linhas quando se escolhe "Todas as linhas" (consulta ou aba de dados): todas ficam na memória do VS Code e da grade, então uma tabela enorme não pode vir inteira sem querer. |
 | `dbaser.notebookRows` | `200` | Linhas nas cópias em texto e em HTML da saída de uma célula de notebook (a grade interativa mostra todas as linhas lidas, até o limite dbaser.maxRows). |
 | `dbaser.ddl.triggers` | `true` | DDL do diagrama ER: inclui os triggers das tabelas (no PostgreSQL, também as funções que eles chamam). |
 | `dbaser.ddl.permissions` | `true` | DDL do diagrama ER: inclui dono, GRANT/DENY e políticas de segurança por linha, numa seção no fim que dá para remover (o script para se o usuário/papel não existir no destino). |

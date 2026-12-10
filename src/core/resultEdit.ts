@@ -27,3 +27,17 @@ export interface ResultEdit {
   canInsert: boolean;
   canDelete: boolean;
 }
+
+/**
+ * Chaves estrangeiras das linhas de um resultado de uma tabela só (vale também quando ele não se edita: sem a chave primária, view...):
+ * a grade mostra o ícone de relacionamento nas colunas delas e espia o registro referenciado, como na aba de dados. Só entra a chave cujas
+ * colunas estão TODAS no resultado; os nomes de `fks[].columns` e `incoming[].refColumns` são os do RESULTADO (é por eles que a página acha
+ * os valores), o resto é da tabela. A ordem das listas é a que a página usa para dizer qual relação quer (o índice).
+ */
+export interface ResultRelations {
+  table: { path: string[]; label: string };
+  /** Saindo destas linhas: `columns` (do resultado) → `refColumns` de `refPath`. `label`/`refTable` são o texto para a pessoa. */
+  fks: { columns: string[]; label: string; refTable: string; refColumns: string[]; refPath: string[] }[];
+  /** Chegando nestas linhas: `columns` de `path` apontam para `refColumns` (do resultado). */
+  incoming: { refColumns: string[]; label: string; path: string[]; columns: string[] }[];
+}

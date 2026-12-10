@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import type { ResultEdit, ResultEditColumn } from './resultEdit';
+import type { ResultEdit, ResultEditColumn, ResultRelations } from './resultEdit';
 import { editableColumn, readOnlyReason, typeFamily, type ChangeSet, type RowChange } from './table';
 import type { Column, JsonValue, SqlDialect, TableColumn, TableInfo } from './types';
 
@@ -111,6 +111,35 @@ export interface EditDescription {
   edit?: ResultEdit;
   /** O resultado é de uma tabela só mas não dá para editar: por quê (para a barra da grade). */
   editNote?: string;
+  /** As chaves estrangeiras das linhas (espiar o registro referenciado), editáveis ou não. */
+  relations?: ResultRelations;
+}
+
+const tableLabel = (path: string[]): string => path.slice(-2).join('.');
+
+/**
+ * As chaves estrangeiras (de ida e de volta) que dá para seguir a partir das linhas do resultado: as que têm todas as colunas no resultado.
+ * `resolved[i]` é a coluna da tabela que a coluna i do resultado mostra (ou nada, se é calculada/renomeada/repetida).
+ */
+export function describeRelations(info: TableInfo, resolved: (TableColumn | undefined)[], names: string[]): ResultRelations | undefined {
+  const shownAs = (column: string): string | undefined => {
+    const i = resolved.findIndex((c) => c?.name === column);
+    return i < 0 ? undefined : names[i];
+  };
+  const all = (columns: string[]): string[] | undefined => {
+    const out = columns.map(shownAs);
+    return out.length > 0 && out.every((n) => n !== undefined) ? (out as string[]) : undefined;
+  };
+  const fks = info.foreignKeys.flatMap((f) => {
+    const columns = all(f.columns);
+    return columns ? [{ columns, label: `${tableLabel(f.refPath)}(${f.refColumns.join(', ')})`, refTable: tableLabel(f.refPath), refColumns: f.refColumns, refPath: f.refPath }] : [];
+  });
+  const incoming = info.incoming.flatMap((f) => {
+    const refColumns = all(f.refColumns);
+    return refColumns ? [{ refColumns, label: `${tableLabel(f.path)}(${f.columns.join(', ')})`, path: f.path, columns: f.columns }] : [];
+  });
+  if (fks.length === 0 && incoming.length === 0) return undefined;
+  return { table: { path: info.path, label: tableLabel(info.path) }, fks, incoming };
 }
 
 /**
@@ -132,14 +161,16 @@ export function describeResultEdit(info: TableInfo, mapping: (string | undefined
     return col;
   });
 
+  const relations = describeRelations(info, resolved, names);
+  const rel = relations ? { relations } : {};
   const reason = readOnlyReason(info);
-  if (reason) return { editNote: reason };
+  if (reason) return { editNote: reason, ...rel };
   const pkNames = info.primaryKey.map((pk) => {
     const i = resolved.findIndex((c) => c?.name === pk);
     return i < 0 ? undefined : names[i]!;
   });
   if (pkNames.some((n) => n === undefined)) {
-    return { editNote: t('To edit these rows, include the primary key column(s) ({0}) in the SELECT.', info.primaryKey.join(', ')) };
+    return { editNote: t('To edit these rows, include the primary key column(s) ({0}) in the SELECT.', info.primaryKey.join(', ')), ...rel };
   }
 
   const columns: ResultEditColumn[] = result.map((c, i) => {
@@ -166,6 +197,7 @@ export function describeResultEdit(info: TableInfo, mapping: (string | undefined
       canInsert,
       canDelete: true,
     },
+    ...rel,
   };
 }
 

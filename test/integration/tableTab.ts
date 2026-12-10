@@ -275,9 +275,9 @@ export async function tableTabTests(api: DbaserApi, spec: TabSpec): Promise<void
 
       // fechar o de origem leva o de dentro, e a extensão esquece os dois
       await lt.test({ op: 'peekClose', id: first.id });
-      for (let i = 0; i < 100 && (lt as any).peeks.size > 0; i++) await new Promise((r) => setTimeout(r, 30));
+      for (let i = 0; i < 100 && lt.openPeeks > 0; i++) await new Promise((r) => setTimeout(r, 30));
       assert.equal((await lt.test({ op: 'noop' })).peeks.length, 0);
-      assert.equal((lt as any).peeks.size, 0, 'a extensão soltou os painéis fechados');
+      assert.equal(lt.openPeeks, 0, 'a extensão soltou os painéis fechados');
 
       // valor digitado e ainda não salvo que não existe no banco: o painel avisa em vez de calar
       await lt.test({ op: 'edit', r: 0, col: 'item_id', text: '999' });
@@ -300,6 +300,69 @@ export async function tableTabTests(api: DbaserApi, spec: TabSpec): Promise<void
       assert.equal(its.shown[0][2], 'Romance');
       await lt.test({ op: 'peekClose', id: ps.peeks[0].id });
       step(`${spec.title}: valor pendente inexistente avisa no painel; "Abrir na aba" abre a tabela filtrada; página nova fecha o painel`);
+    }
+
+    // --- o mesmo no painel de resultados: SELECT de uma tabela só traz as chaves estrangeiras junto (espiar, ir ao registro, quem referencia) ---
+    {
+      const dialect = (await api.manager.driver(connectionId)).dialect!;
+      await sql(`SELECT * FROM ${dialect.table(spec.path('p_linha'))} ORDER BY id`);
+      const msg = api.lastPanelMessage();
+      assert.equal(msg?.type, 'result');
+      const rel = msg?.type === 'result' ? msg.relations : undefined;
+      assert.deepEqual(rel?.fks.map((f) => [f.columns, f.refColumns, f.refPath.at(-1)]), [[['item_id'], ['id'], 'p_item']], JSON.stringify(rel));
+      let rs = await api.resultsTest({ op: 'noop' });
+      for (let i = 0; i < 100 && rs.fkIcons?.length !== 2; i++) rs = await api.resultsTest({ op: 'noop' });
+      assert.deepEqual(rs.fkIcons.map((i: any[]) => [i[0], i[1]]), [[0, 'item_id'], [1, 'item_id']], 'o ícone no painel de resultados');
+      const resultPeek = async (n: number): Promise<S> => {
+        for (let i = 0; i < 100; i++) {
+          const st = await api.resultsTest({ op: 'noop' });
+          if (st.peeks.length === n && st.peeks.every((p: S) => p.status !== 'loading')) return st;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        throw new Error('o painel do registro referenciado não chegou ao painel de resultados');
+      };
+      await api.resultsTest({ op: 'peek', r: 0, col: 'item_id' }, 2);
+      let ps = await resultPeek(1);
+      assert.match(ps.peeks[0].title, /^(\w+\.)?p_item$/);
+      assert.deepEqual(ps.peeks[0].rows, [['1', '1', 'Caneta']]);
+      // dentro do painel: p_item → p_cat (a tabela do painel é lida pela extensão, não vem do resultado)
+      await api.resultsTest({ op: 'peekIn', id: ps.peeks[0].id, row: 0, cell: 1 }, 2);
+      ps = await resultPeek(2);
+      assert.deepEqual(ps.peeks[1].rows, [['1', 'Papelaria']]);
+      step(`${spec.title}: painel de resultados: SELECT de uma tabela espia o registro referenciado (e o de dentro do painel)`);
+      // "Abrir na aba" e "ir ao registro": abrem a aba de dados filtrada
+      let before = api.tableTabs.list().length;
+      await api.resultsTest({ op: 'peekOpenTab', id: ps.peeks[0].id });
+      let opened = (await waitForTab(api, before + 1)).tab;
+      let os = await opened.settled();
+      assert.deepEqual([os.rows, os.shown[0][2]], [1, 'Caneta']);
+      await api.resultsTest({ op: 'peekClose', id: ps.peeks[0].id });
+      before = api.tableTabs.list().length;
+      await api.resultsTest({ op: 'goto', r: 1, index: 0 });
+      opened = (await waitForTab(api, before + 1)).tab;
+      os = await opened.settled();
+      assert.deepEqual([os.rows, os.shown[0][2]], [1, 'Romance']);
+      step(`${spec.title}: painel de resultados: "Abrir na aba" e "ir ao registro" abrem a tabela referenciada filtrada`);
+    }
+
+    // --- reabrir a janela com a aba aberta (WebviewPanelSerializer → TableTabs.restore): a tabela volta com o filtro e a ordenação ---
+    {
+      const recreate = () => vscode.window.createWebviewPanel('dbaser.table', '…', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      const restored = api.tableTabs.restore(recreate(), { v: 1, connectionId, ref: { kind: 'table', path: spec.path('p_linha') }, title: 'p_linha', filter: 'id >= 1', sort: [{ column: 'id', desc: true }] })!;
+      assert.ok(api.tableTabs.list().includes(restored));
+      const rs = await restored.settled();
+      assert.deepEqual([rs.mode, rs.filter, rs.sort, rs.rows, rs.shown.map((r: string[]) => r[0])], ['table', 'id >= 1', [{ column: 'id', desc: true }], 2, ['2', '1']]);
+      assert.equal(restored.panel.title, 'p_linha');
+      // a página guarda o estado novo a cada leitura (filtro trocado): é ele que volta na próxima vez
+      const st = await restored.test({ op: 'filter', text: 'id = 1' }, 2);
+      assert.deepEqual([st.filter, st.rows], ['id = 1', 1]);
+      restored.dispose();
+      let closed = false;
+      const raw = recreate();
+      raw.onDidDispose(() => (closed = true));
+      assert.equal(api.tableTabs.restore(raw, { v: 1, connectionId, title: 'x' }), undefined);
+      assert.ok(closed, 'estado sem a tabela: a aba fecha em vez de ficar vazia');
+      step(`${spec.title}: reabrir a janela devolve a aba de dados com filtro e ordenação; estado estragado fecha a aba`);
     }
 
     // --- exportar (botão "Exportar…" da aba): todas as linhas, em CSV ---

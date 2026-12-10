@@ -1032,7 +1032,7 @@ describe('limite de linhas', { skip }, () => {
     withGrid(async (g) => {
       await ready(g, cut());
       await openMenu(g);
-      assert.deepEqual((await g.state()).menu, ['100', '200 (on)', '500', '1,000', '5,000', '10,000', '50,000', 'Other value…', 'All rows (up to 1,000,000)']);
+      assert.deepEqual((await g.state()).menu, ['100', '200 (on)', '500', '1,000', '5,000', '10,000', '50,000', 'Other value…', 'All rows (up to 100,000,000)']); // teto padrão = o máximo do "outro valor…"
       // o ✓ aparece de verdade (CSS), só no item atual
       const marks = await g.page.evaluate(`[...document.querySelectorAll('#menu .item')].map((i) => getComputedStyle(i, '::before').content)`);
       assert.deepEqual((marks as string[]).map((c) => c !== 'none' && c !== 'normal'), [false, true, false, false, false, false, false, false, false]);

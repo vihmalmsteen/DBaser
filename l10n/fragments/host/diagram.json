@@ -101,5 +101,6 @@
   "Execution canceled.": "Execução cancelada.",
   "Statement {0} of {1}: {2}": "Comando {0} de {1}: {2}",
   "Error": "Erro",
-  "every level": "todos"
+  "every level": "todos",
+  "The connection of this diagram no longer exists.": "A conexão deste diagrama não existe mais."
 }

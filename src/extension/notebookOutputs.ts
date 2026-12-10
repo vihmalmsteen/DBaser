@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import { tn, webviewI18nData } from '../core/i18n';
-import type { ResultEdit } from '../core/resultEdit';
+import type { ResultEdit, ResultRelations } from '../core/resultEdit';
 import type { RowLimit } from '../core/rowLimit';
-import type { QueryResult } from '../core/types';
+import type { NodeRef, QueryResult } from '../core/types';
 import type { ConnectionManager } from '../core/connections';
 import type { Exporter, ResultSurface } from './exporter';
 import { gridPrefs, parseRowsRequest, setGridPref, type FileFormat } from './gridMessages';
 import { applyResultChanges, describeEdit } from './resultEdit';
 import type { PanelMessage } from './resultsView';
+import { GridRelations, type FilterFn } from './relations';
 import { limitOf, type LimitTarget, type QueryLimit } from './rowLimit';
 import type { QueryRunner } from './runner';
 
@@ -27,6 +28,9 @@ class OutputSession implements ResultSurface, LimitTarget {
   last?: ResultMessage;
   gridView?: unknown;
   edit?: ResultEdit;
+  relations?: ResultRelations;
+  /** Espiar o registro referenciado / ir até ele / quem referencia, a partir das chaves estrangeiras das linhas desta saída. */
+  readonly navigation: GridRelations;
   /** O editor de notebook onde a saída está (aprendido da primeira mensagem dela): as respostas vão só para ele. */
   editor?: vscode.NotebookEditor;
 
@@ -35,7 +39,14 @@ class OutputSession implements ResultSurface, LimitTarget {
     readonly source: { connectionId: string; sql: string },
     readonly cellUri: string,
     private readonly outputs: NotebookOutputs,
-  ) {}
+    openTable: (connectionId: string, ref: NodeRef, filter: FilterFn) => Promise<unknown>,
+  ) {
+    this.navigation = new GridRelations(
+      { runner: outputs.runner, openTable },
+      () => (this.relations ? { connectionId: source.connectionId, fks: this.relations.fks, incoming: this.relations.incoming } : undefined),
+      (m) => this.notify(m),
+    );
+  }
 
   notify(message: Record<string, unknown>): void {
     this.outputs.send(this, message);
@@ -60,9 +71,11 @@ export class NotebookOutputs implements vscode.Disposable {
 
   constructor(
     private readonly manager: ConnectionManager,
-    private readonly runner: QueryRunner,
+    readonly runner: QueryRunner,
     private readonly exporter: Exporter,
     private readonly queryLimit: QueryLimit,
+    /** Abre a aba de dados de uma tabela já filtrada ("ir ao registro referenciado", "Abrir na aba" do painel de registro). */
+    private readonly openTable: (connectionId: string, ref: NodeRef, filter: FilterFn) => Promise<unknown> = async () => undefined,
   ) {
     this.disposables.push(
       this.messaging.onDidReceiveMessage(({ editor, message }) => void this.dispatch(editor, message as Record<string, unknown>)),
@@ -123,7 +136,7 @@ export class NotebookOutputs implements vscode.Disposable {
    * O item de saída (JSON para o renderizador) de um resultado. `edit`/`editNote` vêm de `describeEdit` (consulta de uma tabela só com a
    * chave primária). O idioma e os textos traduzidos vão junto: o renderizador não tem página nem acesso ao catálogo.
    */
-  create(args: { cell: vscode.NotebookCell; connectionId: string; title: string; sql: string; result: QueryResult; limit: RowLimit; edit?: ResultEdit; editNote?: string }): vscode.NotebookCellOutputItem {
+  create(args: { cell: vscode.NotebookCell; connectionId: string; title: string; sql: string; result: QueryResult; limit: RowLimit; edit?: ResultEdit; editNote?: string; relations?: ResultRelations }): vscode.NotebookCellOutputItem {
     const key = randomUUID();
     const message: ResultMessage = {
       type: 'result',
@@ -132,12 +145,14 @@ export class NotebookOutputs implements vscode.Disposable {
       limit: args.limit,
       ...(args.edit ? { edit: args.edit } : {}),
       ...(args.editNote ? { editNote: args.editNote } : {}),
+      ...(args.relations ? { relations: args.relations } : {}),
       // comando que não devolve tabela: a grade mostra a mensagem de sucesso e, embaixo, o comando executado
       ...(args.result.columns.length === 0 ? { sql: args.sql } : {}),
     };
-    const session = new OutputSession(key, { connectionId: args.connectionId, sql: args.sql }, args.cell.document.uri.toString(), this);
+    const session = new OutputSession(key, { connectionId: args.connectionId, sql: args.sql }, args.cell.document.uri.toString(), this, this.openTable);
     session.last = message;
     session.edit = args.edit;
+    session.relations = args.relations;
     this.sessions.set(key, session);
     return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message }, RESULT_MIME);
   }
@@ -166,6 +181,7 @@ export class NotebookOutputs implements vscode.Disposable {
     if (!session) return;
     if (editor) session.editor = editor;
     try {
+      if (await session.navigation.handle(m)) return; // peek, peekOpen, peek:close, goto, incoming
       switch (m.type) {
         case 'ready':
           this.send(session, { type: 'prefs', ...gridPrefs() });
@@ -231,10 +247,12 @@ export class NotebookOutputs implements vscode.Disposable {
       limit,
       ...(done.edit ? { edit: done.edit } : {}),
       ...(done.editNote ? { editNote: done.editNote } : {}),
+      ...(done.relations ? { relations: done.relations } : {}),
       ...(options.notice ? { keepScroll: true, notice: options.notice, noticeLevel: 'info' as const } : {}),
     };
     session.last = message;
     session.edit = done.edit;
+    session.relations = done.relations;
     this.send(session, message);
   }
 }

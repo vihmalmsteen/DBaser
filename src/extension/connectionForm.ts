@@ -5,6 +5,7 @@ import { buildConnectionString, parseConnectionString } from '../core/connection
 import type { ConnectionManager } from '../core/connections';
 import { t } from '../core/i18n';
 import { discoverInEnv, mergeCandidates, parseDotenv, type EnvCandidate } from '../core/envDiscovery';
+import { PANEL_STATE_VERSION, parseFormState, type FormPanelState } from '../core/panelState';
 import type { ConnectionConfig, DriverFactory, FieldSpec, Secrets } from '../core/types';
 import { connectionHtml } from './connectionHtml';
 
@@ -96,14 +97,24 @@ export class FormPanel {
   private candidates = new Map<string, EnvCandidate>();
   private focus?: 'discover';
 
-  constructor(private readonly forms: ConnectionForms, private readonly deps: Deps, readonly editing?: ConnectionConfig, focus?: 'discover') {
+  constructor(
+    private readonly forms: ConnectionForms,
+    private readonly deps: Deps,
+    readonly editing?: ConnectionConfig,
+    focus?: 'discover',
+    /** O painel que o VS Code recriou ao reabrir a janela (`ConnectionForms.restore`); sem ele, abre um novo. */
+    existing?: vscode.WebviewPanel,
+  ) {
     this.focus = focus;
     const media = vscode.Uri.joinPath(deps.extensionUri, 'media');
-    this.panel = vscode.window.createWebviewPanel('dbaser.connection', editing ? t('Edit: {0}', editing.name) : t('New connection'), vscode.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true, // o que foi digitado fica ao trocar de aba ou de janela
-      localResourceRoots: [media],
-    });
+    const title = editing ? t('Edit: {0}', editing.name) : t('New connection');
+    const webviewOptions = { enableScripts: true, localResourceRoots: [media] };
+    // retainContextWhenHidden: o que foi digitado fica ao trocar de aba ou de janela
+    this.panel = existing ?? vscode.window.createWebviewPanel(ConnectionForms.viewType, title, vscode.ViewColumn.Active, { ...webviewOptions, retainContextWhenHidden: true });
+    if (existing) {
+      existing.webview.options = webviewOptions;
+      existing.title = title;
+    }
     this.panel.iconPath = vscode.Uri.joinPath(media, 'icon.svg');
     this.panel.webview.html = connectionHtml(this.panel.webview, (f) => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m: FormMessage) => void this.handle(m));
@@ -163,6 +174,9 @@ export class FormPanel {
     switch (m.type) {
       case 'ready': {
         this.ready = true;
+        // a página guarda (setState) o que o VS Code devolve ao reabrir a janela; só o formulário, nunca o que foi digitado
+        const state: FormPanelState = { v: PANEL_STATE_VERSION, ...(this.editing ? { editing: this.editing.id } : {}) };
+        if (!this.disposed) this.panel.webview.postMessage({ type: 'persist', state }).then(undefined, () => undefined);
         const kinds = this.deps.manager.allFactories().map((f) => ({ kind: f.kind, label: f.label, icon: f.icon ?? 'database', fields: f.fields }));
         if (this.editing) {
           const factory = this.factory(this.editing.kind);
@@ -307,9 +321,28 @@ export class FormPanel {
 
 /** As abas do formulário abertas (uma de "nova conexão" e uma por conexão sendo editada). */
 export class ConnectionForms implements vscode.Disposable {
+  static readonly viewType = 'dbaser.connection';
   private readonly panels = new Set<FormPanel>();
 
   constructor(private readonly deps: Deps) {}
+
+  /**
+   * O VS Code reabriu a janela com o formulário aberto (`WebviewPanelSerializer`): volta o mesmo formulário, em branco ("nova conexão")
+   * ou com a conexão que estava sendo editada como está gravada. O que tinha sido digitado e não salvo não volta. Estado que não serve, conexão
+   * que não existe mais ou formulário igual já aberto: a aba fecha.
+   */
+  restore(panel: vscode.WebviewPanel, state: unknown): FormPanel | undefined {
+    const s = parseFormState(state);
+    const editing = s?.editing !== undefined ? this.deps.manager.get(s.editing) : undefined;
+    const duplicate = [...this.panels].some((p) => (s?.editing === undefined ? !p.editing : p.editing?.id === s.editing));
+    if (!s || (s.editing !== undefined && !editing) || duplicate) {
+      panel.dispose();
+      return undefined;
+    }
+    const form = new FormPanel(this, this.deps, editing, undefined, panel);
+    this.panels.add(form);
+    return form;
+  }
 
   list(): FormPanel[] {
     return [...this.panels];

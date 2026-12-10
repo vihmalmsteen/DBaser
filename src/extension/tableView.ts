@@ -1,19 +1,20 @@
 import * as vscode from 'vscode';
 import type { ConnectionManager } from '../core/connections';
 import { t, tn } from '../core/i18n';
+import { PANEL_STATE_VERSION, parseTableState, type TablePanelState } from '../core/panelState';
 import {
   applyChanges,
   buildSelect,
   editableColumn,
-  equalsFilter,
   readOnlyReason,
   typeFamily,
   type ChangeSet,
   type SortKey,
 } from '../core/table';
-import type { NodeRef, QueryResult, SqlDialect, TableInfo } from '../core/types';
+import type { Driver, NodeRef, QueryResult, SqlDialect, TableInfo } from '../core/types';
 import { gridHtml } from './gridHtml';
 import { gridPrefs, parseRowsRequest, setGridPref, type FileFormat, type RowsRequest } from './gridMessages';
+import { GridRelations } from './relations';
 import type { QueryRunner } from './runner';
 import { askLimit, limitOf, saveSetting } from './rowLimit';
 
@@ -52,6 +53,8 @@ export type FilterSpec = string | ((info: TableInfo, dialect: SqlDialect) => str
 
 export interface OpenOptions {
   filter?: FilterSpec;
+  /** Ordenação inicial (aba reaberta com a janela). */
+  sort?: SortKey[];
 }
 
 interface Deps {
@@ -66,15 +69,6 @@ interface Deps {
 
 const label = (path: string[]) => path.slice(-2).join('.');
 
-/** Linhas que o painel "espiar registro" traz: uma chave estrangeira aponta para uma linha só (a chave é única), o resto é folga para referências sem unicidade. */
-const PEEK_ROWS = 20;
-
-/** O que a extensão guarda de cada painel aberto na grade: a tabela que ele mostra (para as chaves estrangeiras de dentro dele) e como reabri-lo numa aba. */
-interface PeekEntry {
-  info: TableInfo;
-  open: () => Promise<void>;
-}
-
 export class TableTab {
   readonly panel: vscode.WebviewPanel;
   info?: TableInfo;
@@ -85,10 +79,8 @@ export class TableTab {
   /** Ganchos de teste: último estado enviado pela webview e quantos já chegaram. */
   testState?: Record<string, any>;
   seq = 0;
-  /** Painéis de registro referenciado abertos na grade (id da webview → tabela e como abrir na aba). */
-  private readonly peeks = new Map<number, PeekEntry>();
-  /** `tableInfo` das tabelas já espiadas: a mesma tabela aparece em vários painéis. */
-  private readonly peekInfos = new Map<string, TableInfo>();
+  /** Espiar registro, ir ao registro referenciado e registros que referenciam (as chaves estrangeiras da tabela da aba). */
+  private readonly relations: GridRelations;
   rendered?: { mode: string; visibleRows: number; columns: number };
   /** Aberta com um filtro de navegação (FK): não é reaproveitada por quem abre a tabela "pura". */
   readonly filtered: boolean;
@@ -99,6 +91,8 @@ export class TableTab {
   private loaded = false;
   private disposed = false;
   private initialFilter: FilterSpec;
+  /** Reaberta com a janela: a primeira leitura espera a conexão (o diagrama ER e outras abas reabertas dela carregam ao mesmo tempo). */
+  private waitForConnection: boolean;
 
   constructor(
     private readonly deps: Deps,
@@ -107,18 +101,29 @@ export class TableTab {
     readonly ref: NodeRef,
     readonly title: string,
     options: OpenOptions,
+    /** O painel que o VS Code recriou ao reabrir a janela (`TableTabs.restore`); sem ele, abre um novo. */
+    existing?: vscode.WebviewPanel,
   ) {
     this.initialFilter = options.filter ?? '';
     this.filtered = options.filter !== undefined && options.filter !== '';
+    if (options.sort) this.state.sort = options.sort;
+    this.waitForConnection = existing !== undefined;
     this.firstLoad = new Promise<void>((resolve) => {
       this.resolveFirst = resolve;
     });
+    this.relations = new GridRelations(
+      { runner: deps.runner, openTable: (id, ref, filter) => tabs.open(id, ref, { filter }) },
+      () => (this.info ? { connectionId, fks: this.info.foreignKeys, incoming: this.info.incoming } : undefined),
+      (m) => this.post(m),
+    );
     const media = vscode.Uri.joinPath(deps.extensionUri, 'media');
-    this.panel = vscode.window.createWebviewPanel('dbaser.table', title, vscode.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true, // alterações pendentes sobrevivem a trocar de aba
-      localResourceRoots: [media],
-    });
+    const webviewOptions = { enableScripts: true, localResourceRoots: [media] };
+    // retainContextWhenHidden: alterações pendentes sobrevivem a trocar de aba
+    this.panel = existing ?? vscode.window.createWebviewPanel(TableTabs.viewType, title, vscode.ViewColumn.Active, { ...webviewOptions, retainContextWhenHidden: true });
+    if (existing) {
+      existing.webview.options = webviewOptions;
+      existing.title = title;
+    }
     this.panel.iconPath = vscode.Uri.joinPath(media, 'icon.svg');
     this.panel.webview.html = gridHtml(this.panel.webview, media, (f) => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
@@ -130,6 +135,19 @@ export class TableTab {
 
   reveal(): void {
     this.panel.reveal(undefined, true);
+  }
+
+  /** Quantos painéis de "espiar registro" a extensão ainda acompanha (os testes conferem que fechar solta). */
+  get openPeeks(): number {
+    return this.relations.openPeeks;
+  }
+
+  /** A página guarda (setState) o que o VS Code devolve ao reabrir a janela: a tabela, o filtro e a ordenação de agora. */
+  private persist(): void {
+    // antes da primeira leitura o filtro pedido ainda não foi aplicado (se ela falhar, a aba reaberta continua com ele)
+    const filter = !this.loaded && typeof this.initialFilter === 'string' ? this.initialFilter : this.state.filter;
+    const state: TablePanelState = { v: PANEL_STATE_VERSION, connectionId: this.connectionId, ref: this.ref, title: this.title, filter, sort: this.state.sort };
+    this.post({ type: 'persist', state });
   }
 
   /** Manda as preferências da grade (linhas zebradas...) à webview. */
@@ -165,10 +183,12 @@ export class TableTab {
 
   private async onMessage(m: Record<string, unknown>): Promise<void> {
     try {
+      if (await this.relations.handle(m)) return; // peek, peekOpen, peek:close, goto, incoming
       switch (m.type) {
         case 'ready':
           this.ready = true;
           this.pushPrefs();
+          this.persist();
           if (this.lastMessage) this.post(this.lastMessage);
           else await this.load();
           break;
@@ -187,23 +207,6 @@ export class TableTab {
           break;
         case 'commit':
           await this.onCommit(m.changes as ChangeSet);
-          break;
-        case 'goto':
-          await this.onGoto(Number(m.index), m.values);
-          break;
-        case 'incoming':
-          await this.onIncoming(Number(m.index), m.values);
-          break;
-        case 'peek':
-          await this.onPeek(m);
-          break;
-        case 'peekOpen': {
-          const entry = this.peeks.get(Number(m.id));
-          if (entry) await entry.open();
-          break;
-        }
-        case 'peek:close':
-          if (Array.isArray(m.ids)) for (const id of m.ids) this.peeks.delete(Number(id));
           break;
         case 'export':
           await this.deps.onExport(this, m.view, typeof m.format === 'string' ? (m.format as FileFormat) : undefined);
@@ -255,6 +258,11 @@ export class TableTab {
     await this.load();
   }
 
+  /** Usa a conexão: na primeira leitura de uma aba reaberta com a janela, espera ela ficar livre; depois, recusa na hora se estiver ocupada. */
+  private exclusive<T>(fn: (driver: Driver) => Promise<T>): Promise<T> {
+    return this.waitForConnection ? this.deps.runner.exclusiveWhenFree(this.connectionId, fn) : this.deps.runner.exclusive(this.connectionId, fn);
+  }
+
   /** Lê a página atual do servidor e a entrega à webview. */
   async load(extra: { keepScroll?: boolean; notice?: string; noticeLevel?: 'info' | 'warn' } = {}): Promise<void> {
     const { runner, manager } = this.deps;
@@ -264,7 +272,7 @@ export class TableTab {
         return;
       }
       if (!this.info) {
-        this.info = await runner.exclusive(this.connectionId, async (d) => {
+        this.info = await this.exclusive(async (d) => {
           if (!d.tableInfo || !d.dialect) throw new Error(t('This connection type has no table data tab.'));
           this.dialect = d.dialect;
           return d.tableInfo(this.ref);
@@ -277,7 +285,7 @@ export class TableTab {
       const pageLimit = limitOf('previewRows');
       const pageSize = pageLimit.rows;
       const sql = buildSelect(info, { ...this.state, pageSize }, dialect);
-      const raw = await runner.exclusive(this.connectionId, (d) => d.execute(sql, { maxRows: pageSize + 1 }));
+      const raw = await this.exclusive((d) => d.execute(sql, { maxRows: pageSize + 1 }));
       const hasNext = raw.rows.length > pageSize;
       const result: QueryResult = hasNext ? { ...raw, rows: raw.rows.slice(0, pageSize), rowCount: pageSize, truncated: false } : { ...raw, truncated: false };
 
@@ -309,11 +317,13 @@ export class TableTab {
       this.lastMessage = message;
       this.rendered = undefined;
       this.post(message);
+      this.persist();
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
       if (this.loaded) this.post({ type: 'table:status', level: 'error', message: text, rendered: true });
       else this.post({ type: 'error', title: this.title, message: text });
     } finally {
+      this.waitForConnection = false;
       this.resolveFirst();
     }
   }
@@ -345,7 +355,7 @@ export class TableTab {
     this.records = true;
     const pageLimit = limitOf('previewRows');
     const pageSize = pageLimit.rows;
-    const page = await runner.exclusive(this.connectionId, (d) => {
+    const page = await this.exclusive((d) => {
       if (!d.records) throw new Error(t('This connection type has no data tab.'));
       return d.records.read(this.ref, { filter: this.state.filter, sort: this.state.sort, page: this.state.page, pageSize });
     });
@@ -378,6 +388,7 @@ export class TableTab {
     this.lastMessage = message;
     this.rendered = undefined;
     this.post(message);
+    this.persist();
   }
 
   private async commitRecords(changes: ChangeSet): Promise<void> {
@@ -394,79 +405,6 @@ export class TableTab {
     }
   }
 
-  private async onGoto(index: number, values: unknown): Promise<void> {
-    const fk = this.info?.foreignKeys[index];
-    if (!fk || !Array.isArray(values) || values.length !== fk.columns.length) return;
-    await this.tabs.open(this.connectionId, { kind: 'table', path: fk.refPath }, {
-      filter: (info, dialect) => equalsFilter(fk.refColumns, values, info.columns, dialect),
-    });
-  }
-
-  /** A tabela de um caminho (colunas, chaves, chaves estrangeiras), lida uma vez por aba. */
-  private async infoOf(path: string[]): Promise<TableInfo> {
-    const key = path.join('|');
-    const known = this.peekInfos.get(key);
-    if (known) return known;
-    const info = await this.deps.runner.exclusive(this.connectionId, async (d) => {
-      if (!d.tableInfo) throw new Error(t('This connection type does not read the table schema.'));
-      return d.tableInfo({ kind: 'table', path });
-    });
-    this.peekInfos.set(key, info);
-    return info;
-  }
-
-  /**
-   * "Espiar registro": lê a linha que uma chave estrangeira aponta e a entrega ao painel da grade. `from` é o painel de onde veio
-   * (a chave estrangeira é a dele, não a da tabela da aba); sem `from`, é uma chave da tabela da aba.
-   */
-  private async onPeek(m: Record<string, unknown>): Promise<void> {
-    const id = Number(m.id);
-    if (!Number.isInteger(id) || id <= 0) return;
-    try {
-      const from = m.from === null || m.from === undefined ? undefined : Number(m.from);
-      const source = from === undefined ? this.info : this.peeks.get(from)?.info;
-      const fk = source?.foreignKeys[Number(m.index)];
-      if (!source || !fk || !Array.isArray(m.values) || m.values.length !== fk.columns.length) throw new Error(t('Invalid relationship.'));
-      const info = await this.infoOf(fk.refPath);
-      const dialect = this.dialect;
-      if (!dialect) throw new Error(t('The table has not been read yet.'));
-      const filter = equalsFilter(fk.refColumns, m.values, info.columns, dialect);
-      const sql = buildSelect(info, { filter, sort: [], page: 0, pageSize: PEEK_ROWS }, dialect);
-      const raw = await this.deps.runner.exclusive(this.connectionId, (d) => d.execute(sql, { maxRows: PEEK_ROWS + 1 }));
-      const more = raw.rows.length > PEEK_ROWS;
-      const values = m.values;
-      this.peeks.set(id, {
-        info,
-        open: async () => {
-          await this.tabs.open(this.connectionId, { kind: 'table', path: fk.refPath }, { filter: (i, dia) => equalsFilter(fk.refColumns, values, i.columns, dia) });
-        },
-      });
-      this.post({
-        type: 'peek:result',
-        id,
-        title: label(info.path),
-        columns: raw.columns.map((c) => {
-          const meta = info.columns.find((x) => x.name === c.name);
-          return { name: c.name, type: meta?.type ?? c.type, pk: meta?.primaryKey ?? false, fk: info.foreignKeys.flatMap((f, i) => (f.columns.includes(c.name) ? [i] : [])) };
-        }),
-        fks: info.foreignKeys.map((f) => ({ columns: f.columns, label: `${label(f.refPath)}(${f.refColumns.join(', ')})`, refTable: label(f.refPath), refColumns: f.refColumns })),
-        rows: more ? raw.rows.slice(0, PEEK_ROWS) : raw.rows,
-        more,
-        durationMs: raw.durationMs,
-      });
-    } catch (e) {
-      this.post({ type: 'peek:error', id, message: e instanceof Error ? e.message : String(e) });
-    }
-  }
-
-  private async onIncoming(index: number, values: unknown): Promise<void> {
-    const inc = this.info?.incoming[index];
-    if (!inc || !Array.isArray(values) || values.length !== inc.refColumns.length) return;
-    await this.tabs.open(this.connectionId, { kind: 'table', path: inc.path }, {
-      filter: (info, dialect) => equalsFilter(inc.columns, values, info.columns, dialect),
-    });
-  }
-
   dispose(): void {
     this.panel.dispose();
   }
@@ -474,9 +412,25 @@ export class TableTab {
 
 /** Abas de dados abertas. Abrir a mesma tabela sem filtro de novo só traz a aba existente para a frente. */
 export class TableTabs implements vscode.Disposable {
+  static readonly viewType = 'dbaser.table';
   private readonly all = new Set<TableTab>();
 
   constructor(private readonly deps: Deps) {}
+
+  /**
+   * O VS Code reabriu a janela com uma aba de dados aberta (`WebviewPanelSerializer`): ela volta com a tabela, o filtro e a ordenação que
+   * tinha (na primeira página; alterações não salvas não sobrevivem a fechar a janela). Estado que não serve (de antes desta versão): fecha.
+   */
+  restore(panel: vscode.WebviewPanel, state: unknown): TableTab | undefined {
+    const s = parseTableState(state);
+    if (!s) {
+      panel.dispose();
+      return undefined;
+    }
+    const tab = new TableTab(this.deps, this, s.connectionId, s.ref, s.title, { filter: s.filter, sort: s.sort }, panel);
+    this.all.add(tab);
+    return tab;
+  }
 
   list(): TableTab[] {
     return [...this.all];

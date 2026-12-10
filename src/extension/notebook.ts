@@ -223,8 +223,8 @@ export class NotebookSupport implements vscode.Disposable {
               vscode.NotebookCellOutputItem.text(resultToText(result, maxRows), 'text/plain'),
             ];
             // comando que não devolve tabela: a mensagem de sucesso e o comando executado; consulta de uma tabela só com a chave primária: edita
-            const { edit, editNote } = result.columns.length > 0 ? await describeEdit(driver, config?.kind ?? driver.kind, statement.text, result) : {};
-            const grid = this.outputs.create({ cell, connectionId, title, sql: statement.text, result, limit, edit, editNote });
+            const { edit, editNote, relations } = result.columns.length > 0 ? await describeEdit(driver, config?.kind ?? driver.kind, statement.text, result) : {};
+            const grid = this.outputs.create({ cell, connectionId, title, sql: statement.text, result, limit, edit, editNote, relations });
             outputs.push(new vscode.NotebookCellOutput([grid, ...fallbacks]));
           }
         } finally {

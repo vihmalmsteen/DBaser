@@ -45,7 +45,7 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 |---|---|---|
 | `dbaser.maxRows` | `200` | Maximum number of rows a query returns (the rest is discarded and the result is marked as truncated, "200+"). 0 = all rows, up to dbaser.allRowsLimit. The grid's "Limit" button changes this value and reruns the query. |
 | `dbaser.previewRows` | `200` | Rows per page in the data tab and in table previews. 0 = all rows on a single page, up to dbaser.allRowsLimit. The tab's "Per page" button changes this value. |
-| `dbaser.allRowsLimit` | `1000000` | Row cap when "All rows" is chosen (query or data tab): they all stay in the memory of VS Code and of the grid, so a huge table cannot come in whole by accident. |
+| `dbaser.allRowsLimit` | `100000000` | Row cap when "All rows" is chosen (query or data tab): they all stay in the memory of VS Code and of the grid, so a huge table cannot come in whole by accident. |
 | `dbaser.notebookRows` | `200` | Rows in the plain-text and HTML copies of a notebook cell output (the interactive grid shows every row fetched, up to the dbaser.maxRows limit). |
 | `dbaser.ddl.triggers` | `true` | ER diagram DDL: includes the tables' triggers (in PostgreSQL, also the functions they call). |
 | `dbaser.ddl.permissions` | `true` | ER diagram DDL: includes owner, GRANT/DENY and row-level security policies, in a section at the end that can be removed (the script stops if the user/role does not exist at the destination). |

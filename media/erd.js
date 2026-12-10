@@ -824,6 +824,9 @@
   window.addEventListener('message', (ev) => {
     const m = ev.data;
     switch (m.type) {
+      case 'persist': // o que o VS Code devolve à extensão para reabrir este diagrama junto com a janela
+        vscode.setState(m.state);
+        break;
       case 'loading':
         ui.note.className = '';
         ui.note.textContent = m.message || t('Reading the schema…');

@@ -12,7 +12,6 @@
   "This connection type does not write data.": "Este tipo de conexão não grava dados.",
   "This connection type does not read the table schema.": "Este tipo de conexão não lê o esquema das tabelas.",
   "Invalid relationship.": "Relação inválida.",
-  "The table has not been read yet.": "A tabela ainda não foi lida.",
 
   "comma-separated text (separator and BOM in the settings)": "texto separado por vírgula (separador e BOM nas configurações)",
   ".xlsx, with numbers and dates kept as such": ".xlsx, com números e datas como tal",

@@ -3,14 +3,17 @@ import { num, t } from './i18n';
 // ---------------------------------------------------------------------------------------------------------------------
 // Quantas linhas trazer: o limite de uma consulta (`dbaser.maxRows`) e o tamanho da página da aba de dados
 // (`dbaser.previewRows`). Os dois valem 200 por padrão; 0 quer dizer "todas", e "todas" tem um teto (`dbaser.allRowsLimit`)
-// para um SELECT sem WHERE numa tabela de milhões de linhas não derrubar o VS Code. Parte pura: sem `vscode`.
+// para um SELECT sem WHERE numa tabela gigante não derrubar o VS Code. Parte pura: sem `vscode`.
 // ---------------------------------------------------------------------------------------------------------------------
 
 export const DEFAULT_ROWS = 200;
-/** Teto das "todas as linhas" quando a configuração não diz outro. */
-export const DEFAULT_ALL_ROWS_LIMIT = 1_000_000;
 /** Maior número que se aceita digitar (acima disso a pessoa quer "todas"). */
 export const MAX_TYPED_ROWS = 100_000_000;
+/**
+ * Teto das "todas as linhas" quando a configuração não diz outro: o mesmo máximo do "outro valor…" (pedido do usuário em 2026-12-10 —
+ * antes era 1 000 000, e "todas" acabava trazendo MENOS que um número digitado).
+ */
+export const DEFAULT_ALL_ROWS_LIMIT = MAX_TYPED_ROWS;
 
 export interface RowLimit {
   /** Quantas linhas pedir ao banco (para "todas", o teto). */

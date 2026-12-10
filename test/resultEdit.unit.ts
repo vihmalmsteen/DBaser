@@ -186,6 +186,66 @@ describe('describeEdit: tabela simples (SQLite)', () => {
   });
 });
 
+/** Pedido: uma FK simples (cliente), uma composta (filial) e uma tabela que aponta para ele (item). */
+const PEDIDO: TableInfo = {
+  path: ['pedido'],
+  columns: [col('id', 'INTEGER', { primaryKey: true, nullable: false }), col('cliente_id', 'INTEGER'), col('loja', 'INTEGER'), col('filial', 'INTEGER'), col('obs', 'TEXT')],
+  primaryKey: ['id'],
+  foreignKeys: [
+    { name: 'fk_cli', columns: ['cliente_id'], refPath: ['main', 'cliente'], refColumns: ['id'] },
+    { name: 'fk_filial', columns: ['loja', 'filial'], refPath: ['main', 'filial'], refColumns: ['loja', 'num'] },
+  ],
+  incoming: [{ name: 'fk_item', path: ['main', 'item'], columns: ['pedido_id'], refColumns: ['id'] }],
+};
+/** Sem chave primária (não se edita), mas com chave estrangeira: o relacionamento continua valendo. */
+const EVENTO: TableInfo = {
+  path: ['evento'],
+  columns: [col('pedido_id', 'INTEGER'), col('msg', 'TEXT')],
+  primaryKey: [],
+  foreignKeys: [{ name: 'fk_ped', columns: ['pedido_id'], refPath: ['main', 'pedido'], refColumns: ['id'] }],
+  incoming: [],
+};
+
+describe('describeEdit: chaves estrangeiras do resultado (espiar o registro no painel de resultados)', () => {
+  const CLI = { columns: ['cliente_id'], label: 'main.cliente(id)', refTable: 'main.cliente', refColumns: ['id'], refPath: ['main', 'cliente'] };
+  const FILIAL = { columns: ['loja', 'filial'], label: 'main.filial(loja, num)', refTable: 'main.filial', refColumns: ['loja', 'num'], refPath: ['main', 'filial'] };
+  const ITEM = { refColumns: ['id'], label: 'main.item(pedido_id)', path: ['main', 'item'], columns: ['pedido_id'] };
+
+  it('SELECT *: as de ida e as de volta, junto da edição, na ordem da tabela', async () => {
+    const r = await describe1(sqlite(PEDIDO), 'select * from pedido', 'id', 'cliente_id', 'loja', 'filial', 'obs');
+    assert.ok(r.edit);
+    assert.deepEqual(r.relations, { table: { path: ['pedido'], label: 'pedido' }, fks: [CLI, FILIAL], incoming: [ITEM] });
+  });
+
+  it('só entra a chave com todas as colunas no resultado (a composta pela metade fica de fora; sem a PK, nada chega nelas)', async () => {
+    const r = await describe1(sqlite(PEDIDO), 'select cliente_id, loja, obs from pedido', 'cliente_id', 'loja', 'obs');
+    assert.equal(r.edit, undefined, 'sem a chave primária não edita…');
+    assert.match(r.editNote!, /primary key/);
+    assert.deepEqual(r.relations?.fks, [CLI], '…mas a chave estrangeira continua espiável');
+    assert.deepEqual(r.relations?.incoming, []);
+  });
+
+  it('os nomes das colunas são os do RESULTADO (maiúsculas como vieram); coluna renomeada ou calculada não carrega a chave', async () => {
+    const r = await describe1(sqlite(PEDIDO), 'select ID, LOJA, FILIAL from pedido', 'ID', 'LOJA', 'FILIAL');
+    assert.deepEqual(r.relations?.fks, [{ ...FILIAL, columns: ['LOJA', 'FILIAL'] }]);
+    assert.deepEqual(r.relations?.incoming, [{ ...ITEM, refColumns: ['ID'] }]);
+    const renamed = await describe1(sqlite(PEDIDO), 'select obs, cliente_id as cli, cliente_id + 0 as cliente_id from pedido', 'obs', 'cli', 'cliente_id');
+    assert.equal(renamed.relations, undefined);
+  });
+
+  it('tabela que não se edita (sem chave primária) com chave estrangeira: nota + relacionamento', async () => {
+    const r = await describe1(sqlite(EVENTO), 'select * from evento', 'pedido_id', 'msg');
+    assert.equal(r.edit, undefined);
+    assert.match(r.editNote!, /no primary key/);
+    assert.deepEqual(r.relations?.fks, [{ columns: ['pedido_id'], label: 'main.pedido(id)', refTable: 'main.pedido', refColumns: ['id'], refPath: ['main', 'pedido'] }]);
+  });
+
+  it('sem chave estrangeira, ou com nomes repetidos no resultado: sem relations', async () => {
+    assert.equal((await describe1(sqlite(CLIENTE), 'select * from cliente', 'id', 'nome', 'saldo', 'foto', 'total')).relations, undefined);
+    assert.deepEqual(await describe1(sqlite(PEDIDO), 'select cliente_id, cliente_id from pedido', 'cliente_id', 'cliente_id'), {});
+  });
+});
+
 describe('describeEdit: o que não é um SELECT simples não ganha edição nem nota', () => {
   const cases: [string, string[]][] = [
     ['select count(*) from cliente', ['count']],

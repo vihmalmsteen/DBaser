@@ -6,7 +6,8 @@ import type { ConnectionManager } from '../core/connections';
 import type { ErdModel } from '../core/erd';
 import { escapeHtml, locale, t, tn, webviewI18n } from '../core/i18n';
 import { composeDdl, toMermaid } from '../core/erdExport';
-import type { NodeRef, TableDdl } from '../core/types';
+import { PANEL_STATE_VERSION, parseErdState, type ErdPanelState } from '../core/panelState';
+import type { Driver, NodeRef, TableDdl } from '../core/types';
 import type { QueryRunner } from './runner';
 
 interface SavedLayout {
@@ -86,6 +87,8 @@ export class ErdPanel {
   private queued?: unknown;
   private pendingExport?: { format: string; resolve(data: string): void; reject(e: Error): void };
   private loading?: Promise<void>;
+  /** Reaberto com a janela: a primeira leitura espera a conexão (as outras abas reabertas dela carregam ao mesmo tempo). */
+  private waitForConnection: boolean;
 
   constructor(
     private readonly deps: Deps,
@@ -93,13 +96,17 @@ export class ErdPanel {
     readonly connectionId: string,
     readonly ref: NodeRef | undefined,
     readonly label: string,
+    /** O painel que o VS Code recriou ao reabrir a janela (`ErdPanels.restore`); sem ele, abre um novo. */
+    existing?: vscode.WebviewPanel,
   ) {
     const media = vscode.Uri.joinPath(deps.extensionUri, 'media');
-    this.panel = vscode.window.createWebviewPanel('dbaser.erd', t('ER · {0}', label), vscode.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: [media],
-    });
+    this.waitForConnection = existing !== undefined;
+    const options = { enableScripts: true, localResourceRoots: [media] };
+    this.panel = existing ?? vscode.window.createWebviewPanel(ErdPanels.viewType, t('ER · {0}', label), vscode.ViewColumn.Active, { ...options, retainContextWhenHidden: true });
+    if (existing) {
+      existing.webview.options = options;
+      existing.title = t('ER · {0}', label);
+    }
     this.panel.iconPath = vscode.Uri.joinPath(media, 'icon.svg');
     this.panel.webview.html = html(this.panel.webview, media, (f) => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
@@ -124,6 +131,12 @@ export class ErdPanel {
     else this.queued = message; // antes de a webview ficar pronta só interessa a última
   }
 
+  /** A página guarda (setState) o que o VS Code devolve ao reabrir a janela: sem isso a aba voltava vazia. */
+  private persist(): void {
+    const state: ErdPanelState = { v: PANEL_STATE_VERSION, connectionId: this.connectionId, ...(this.ref ? { ref: this.ref } : {}), label: this.label };
+    if (!this.disposed) this.panel.webview.postMessage({ type: 'persist', state }).then(undefined, () => undefined);
+  }
+
   private layouts(): Record<string, SavedLayout> {
     return this.deps.state.get<Record<string, SavedLayout>>(LAYOUTS) ?? {};
   }
@@ -133,6 +146,7 @@ export class ErdPanel {
       switch (m.type) {
         case 'ready':
           this.ready = true;
+          this.persist();
           if (this.queued) {
             const q = this.queued;
             this.queued = undefined;
@@ -183,11 +197,16 @@ export class ErdPanel {
     this.loading = (async () => {
       this.send({ type: 'loading' });
       try {
+        // diagrama reaberto com a janela, de uma conexão que já foi removida
+        if (!this.deps.manager.get(this.connectionId)) throw new Error(t('The connection of this diagram no longer exists.'));
         const max = vscode.workspace.getConfiguration('dbaser').get<number>('erdMaxTables', 300);
-        const model = await this.deps.runner.exclusive(this.connectionId, async (driver) => {
+        const read = async (driver: Driver): Promise<ErdModel> => {
           if (!driver.erd) throw new Error(t('This connection type has no ER diagram.'));
           return driver.erd(this.ref, { maxTables: max });
-        });
+        };
+        const wait = this.waitForConnection;
+        this.waitForConnection = false; // o Atualizar da pessoa recusa na hora, como sempre
+        const model = await (wait ? this.deps.runner.exclusiveWhenFree(this.connectionId, read) : this.deps.runner.exclusive(this.connectionId, read));
         this.model = model;
         this.panel.title = t('ER · {0} · {1}', model.title, this.deps.manager.get(this.connectionId)?.name ?? '');
         this.send({ type: 'model', model, saved: this.layouts()[this.key] ?? { positions: {} } });
@@ -330,9 +349,26 @@ export class ErdPanel {
 
 /** Diagramas abertos. Pedir o mesmo escopo de novo só traz o painel existente para a frente. */
 export class ErdPanels implements vscode.Disposable {
+  static readonly viewType = 'dbaser.erd';
   private readonly all = new Set<ErdPanel>();
 
   constructor(private readonly deps: Deps) {}
+
+  /**
+   * O VS Code reabriu a janela com um diagrama aberto (`WebviewPanelSerializer`): o painel volta com o estado que a página guardou e lê o
+   * schema de novo. Estado que não serve (de antes desta versão) ou um diagrama do mesmo escopo já aberto: a aba fecha, em vez de ficar vazia.
+   */
+  restore(panel: vscode.WebviewPanel, state: unknown): ErdPanel | undefined {
+    const s = parseErdState(state);
+    const key = s ? `${s.connectionId}|${s.ref ? s.ref.path.join('␟') : ''}` : '';
+    if (!s || [...this.all].some((p) => p.key === key)) {
+      panel.dispose();
+      return undefined;
+    }
+    const restored = new ErdPanel(this.deps, this, s.connectionId, s.ref, s.label, panel);
+    this.all.add(restored);
+    return restored;
+  }
 
   list(): ErdPanel[] {
     return [...this.all];
