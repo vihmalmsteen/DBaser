@@ -327,6 +327,8 @@
   "Structure only": "Só a estrutura",
   "Styled HTML": "HTML estilizado",
   "Syntax error: {0}": "Erro de sintaxe: {0}",
+  "System objects are read-only here: change them through the query editor.": "Objetos do sistema são somente leitura aqui: altere-os pelo editor de consultas.",
+  "System tables": "Tabelas do sistema",
   "Table not found: {0}": "Tabela não encontrada: {0}",
   "Table not found: {0}.{1}": "Tabela não encontrada: {0}.{1}",
   "Table without a primary key.": "Tabela sem chave primária.",

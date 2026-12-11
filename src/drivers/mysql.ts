@@ -408,7 +408,11 @@ class MySqlDriver implements Driver {
       foreignKeys: group(out, 'out').map((g) => ({ name: g.name, columns: g.columns, refPath: g.path, refColumns: g.refColumns })),
       // No sentido "entrada", `columns` são as da tabela que referencia e `refColumns` as daqui (já vêm assim do key_column_usage).
       incoming: group(inc, 'in').map((g) => ({ name: g.name, path: g.path, columns: g.columns, refColumns: g.refColumns })),
-      ...(String(kind[0]?.[0]) === 'VIEW' ? { readOnlyReason: t('Views are not editable.') } : {}),
+      ...(SYSTEM_SCHEMAS.includes(schema.toLowerCase())
+        ? { readOnlyReason: t('System objects are read-only here: change them through the query editor.') }
+        : String(kind[0]?.[0]) === 'VIEW'
+          ? { readOnlyReason: t('Views are not editable.') }
+          : {}),
     };
   }
 

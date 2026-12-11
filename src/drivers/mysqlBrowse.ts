@@ -14,17 +14,26 @@ export type Rows = (sql: string, values?: unknown[]) => Promise<unknown[][]>;
 const num = (v: unknown): number => Number(v ?? 0);
 const quote = mysqlDialect.quote;
 
-/** Os bancos do usuário, com o tamanho (dados + índices) e "Padrão" no que a conexão abre por padrão. */
+/**
+ * Os bancos com o tamanho (dados + índices) e "Padrão" no que a conexão abre por padrão. Os do sistema (information_schema, mysql,
+ * performance_schema, sys) vêm depois dos do usuário, marcados "sistema" (como os esquemas de sistema do PostgreSQL).
+ */
 async function schemaNodes(q: Rows, system: string[], defaultDb: string): Promise<TreeNode[]> {
   const rows = await q(
     `SELECT s.schema_name, COALESCE(SUM(t.data_length + t.index_length), 0)
      FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name
-     WHERE s.schema_name NOT IN (${system.map(() => '?').join(', ')}) GROUP BY s.schema_name`,
-    system,
+     GROUP BY s.schema_name`,
   );
   const size = new Map(rows.map((r) => [String(r[0]), num(r[1])]));
-  return sortNames([...size.keys()], defaultDb || undefined).map((name) => {
-    const description = joinDescription(size.get(name) ? formatBytes(size.get(name)) : undefined, name.toLowerCase() === defaultDb.toLowerCase() ? t('Default') : undefined);
+  const isSystem = (name: string) => system.includes(name.toLowerCase());
+  const names = [...size.keys()];
+  const user = sortNames(names.filter((n) => !isSystem(n)), defaultDb || undefined);
+  const sys = names.filter(isSystem).sort();
+  return [...user, ...sys].map((name) => {
+    const description = joinDescription(
+      size.get(name) ? formatBytes(size.get(name)) : undefined,
+      name.toLowerCase() === defaultDb.toLowerCase() ? t('Default') : isSystem(name) ? t('system') : undefined,
+    );
     return {
       ref: { kind: 'schema', path: [name] },
       label: name,
@@ -34,12 +43,15 @@ async function schemaNodes(q: Rows, system: string[], defaultDb: string): Promis
   });
 }
 
+/** Views do banco: as do usuário e as do sistema (as do information_schema são "SYSTEM VIEW" e não aparecem em information_schema.views). */
+const VIEW_TYPES = `table_type IN ('VIEW', 'SYSTEM VIEW')`;
+
 async function schemaGroups(q: Rows, schema: string): Promise<TreeNode[]> {
   const [tables, views, procedures, functions, triggers, events] =
     (
       await q(
         `SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'),
-                (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = ?),
+                (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND ${VIEW_TYPES}),
                 (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = ? AND routine_type = 'PROCEDURE'),
                 (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = ? AND routine_type = 'FUNCTION'),
                 (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = ?),
@@ -81,7 +93,7 @@ async function groupItems(q: Rows, ref: NodeRef): Promise<TreeNode[]> {
         } satisfies TreeNode;
       });
     case 'views':
-      return (await q('SELECT table_name FROM information_schema.views WHERE table_schema = ? ORDER BY table_name', [schema])).map(([name]) => ({
+      return (await q(`SELECT table_name FROM information_schema.tables WHERE table_schema = ? AND ${VIEW_TYPES} ORDER BY table_name`, [schema])).map(([name]) => ({
         ref: { kind: 'view', path: [schema, String(name)] },
         label: String(name),
         hasChildren: true,

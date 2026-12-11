@@ -135962,10 +135962,10 @@ function num(n, options) {
 function dateText(date, options) {
   return new Date(date).toLocaleDateString(localeTag(), options);
 }
-function setTranslator(fn, language2, catalog = {}) {
+function setTranslator(fn, language2, catalog2 = {}) {
   translator = fn;
   currentLocale = language2;
-  webviewCatalog = catalog;
+  webviewCatalog = catalog2;
 }
 var escapeHtml = (text3) => text3.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 var safeJson = (value) => JSON.stringify(value).replace(/</g, String.fromCharCode(92) + "u003c").split(String.fromCharCode(8232)).join(String.fromCharCode(92) + "u2028").split(String.fromCharCode(8233)).join(String.fromCharCode(92) + "u2029");
@@ -136802,17 +136802,17 @@ var KIND_OF = { table: "table", view: "view", schema: "schema", database: "datab
 function relationItem(n, flavor, ctx, rank) {
   return { label: n.label, insert: identifier(n.label, flavor, ctx.quote), kind: KIND_OF[n.ref.kind] ?? "table", detail: n.ref.kind === "view" ? "view" : n.description, rank };
 }
-async function resolveTables(refs, catalog) {
+async function resolveTables(refs, catalog2) {
   const out = [];
   for (const ref of refs) {
-    const node = await catalog.resolve(ref.parts);
+    const node = await catalog2.resolve(ref.parts);
     if (node && isRelation(node)) out.push({ ref, node });
   }
   return out;
 }
 var label = (r) => r.alias ?? r.parts[r.parts.length - 1] ?? "";
 async function suggestSql(ctx, env11) {
-  const { catalog, flavor } = env11;
+  const { catalog: catalog2, flavor } = env11;
   const out = [];
   switch (ctx.kind) {
     case "none":
@@ -136822,7 +136822,7 @@ async function suggestSql(ctx, env11) {
     case "keyword":
       return keywordSuggestions(KEYWORDS, ctx.prefix, 0);
     case "table": {
-      const { relations, containers } = await catalog.relations();
+      const { relations, containers } = await catalog2.relations();
       for (const n of relations) out.push(relationItem(n, flavor, ctx, 0));
       for (const n of containers) out.push(relationItem(n, flavor, ctx, 1));
       return out;
@@ -136833,7 +136833,7 @@ async function suggestSql(ctx, env11) {
       const byName2 = !byAlias && ctx.qualifier.length === 1 ? ctx.tables.find((t2) => !t2.alias && t2.parts.length === 1 && t2.parts[0].toLowerCase() === last) : void 0;
       const table = byAlias ?? byName2;
       const parts2 = table ? table.parts : ctx.qualifier;
-      const { node, children } = await catalog.members(parts2);
+      const { node, children } = await catalog2.members(parts2);
       if (!node) return [];
       for (const c of children) {
         if (c.ref.kind === "column") out.push({ label: c.label, insert: identifier(c.label, flavor, ctx.quote), kind: "column", ...c.description ? { detail: c.description } : {}, rank: 0 });
@@ -136843,11 +136843,11 @@ async function suggestSql(ctx, env11) {
     }
     case "column": {
       const refs = ctx.intoTable ? [ctx.intoTable] : ctx.tables;
-      const resolved = await resolveTables(refs, catalog);
+      const resolved = await resolveTables(refs, catalog2);
       const several = resolved.length > 1;
       const seen = /* @__PURE__ */ new Map();
       for (const { ref, node } of resolved) {
-        for (const c of await catalog.columns(node.ref)) {
+        for (const c of await catalog2.columns(node.ref)) {
           seen.set(c.label.toLowerCase(), (seen.get(c.label.toLowerCase()) ?? 0) + 1);
           const detail = [c.description, several ? label(ref) : ""].filter(Boolean).join(" \xB7 ");
           out.push({ label: c.label, insert: identifier(c.label, flavor, ctx.quote), kind: "column", ...detail ? { detail } : {}, rank: 0 });
@@ -136856,7 +136856,7 @@ async function suggestSql(ctx, env11) {
       if (ctx.intoTable) return out;
       if (several) {
         for (const { ref, node } of resolved) {
-          for (const c of await catalog.columns(node.ref)) {
+          for (const c of await catalog2.columns(node.ref)) {
             if ((seen.get(c.label.toLowerCase()) ?? 0) > 1) {
               const text3 = `${identifier(label(ref), flavor, ctx.quote)}.${identifier(c.label, flavor, ctx.quote)}`;
               out.push({ label: `${label(ref)}.${c.label}`, insert: text3, kind: "column", ...c.description ? { detail: c.description } : {}, rank: 0 });
@@ -137001,12 +137001,12 @@ function ssh2() {
 }
 function describeSshError(e, ssh) {
   const msg = e instanceof Error ? e.message : String(e);
-  const where2 = `${ssh.host}:${ssh.port}`;
+  const where3 = `${ssh.host}:${ssh.port}`;
   if (/All configured authentication methods failed/i.test(msg)) {
-    return t('The SSH server {0} rejected the login of "{1}" ({2}).', where2, ssh.user, ssh.auth === "password" ? t("password") : ssh.auth === "key" ? t("private key") : t("SSH agent"));
+    return t('The SSH server {0} rejected the login of "{1}" ({2}).', where3, ssh.user, ssh.auth === "password" ? t("password") : ssh.auth === "key" ? t("private key") : t("SSH agent"));
   }
-  if (/Timed out while waiting for handshake|ETIMEDOUT/i.test(msg)) return t("The SSH server {0} did not respond (timed out).", where2);
-  if (/ECONNREFUSED/i.test(msg)) return t("The SSH server {0} refused the connection (is SSH running on that port?).", where2);
+  if (/Timed out while waiting for handshake|ETIMEDOUT/i.test(msg)) return t("The SSH server {0} did not respond (timed out).", where3);
+  if (/ECONNREFUSED/i.test(msg)) return t("The SSH server {0} refused the connection (is SSH running on that port?).", where3);
   if (/ENOTFOUND|EAI_AGAIN/i.test(msg)) return t('Could not find the SSH server "{0}".', ssh.host);
   if (/Encrypted private key detected, but no passphrase|passphrase/i.test(msg)) return t("The private key has a passphrase: enter the key passphrase.");
   if (/Cannot parse privateKey|no matching key/i.test(msg)) return t("Could not read the private key (unrecognized format or wrong file).");
@@ -137337,6 +137337,8 @@ function convert(v, type) {
   return toJsonValue(v);
 }
 var ident = (name) => `\`${name.replace(/`/g, "``")}\``;
+var SYSTEM_CATALOG = "system";
+var SYSTEM_SCHEMA = "information_schema";
 var literal = (text3) => `'${text3.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 function normalizeHost(raw) {
   const text3 = raw.trim();
@@ -137500,6 +137502,28 @@ var DatabricksDriver = class {
       throw this.wrap(e);
     }
   }
+  /**
+   * A árvore: a lista do `children` (que o autocomplete usa) com o que é do sistema no fim e marcado "sistema": o catálogo `system` (tabelas
+   * de sistema do Unity Catalog) e o `information_schema` de cada catálogo.
+   */
+  async browse(parent) {
+    const path3 = parent?.path ?? [];
+    if (path3.length === 1) {
+      const names = await this.schemaNames(path3[0]);
+      const node = (name) => ({ ref: { kind: "schema", path: [path3[0], name] }, label: name, hasChildren: true });
+      return [
+        ...names.filter((n) => n !== SYSTEM_SCHEMA).map(node),
+        ...names.filter((n) => n === SYSTEM_SCHEMA).map((n) => ({ ...node(n), description: t("system") }))
+      ];
+    }
+    const nodes = await this.children(parent);
+    if (path3.length > 0) return nodes;
+    return [...nodes.filter((n) => n.label !== SYSTEM_CATALOG), ...nodes.filter((n) => n.label === SYSTEM_CATALOG).map((n) => ({ ...n, description: t("system") }))];
+  }
+  /** Os esquemas de um catálogo, em ordem (com o information_schema). */
+  async schemaNames(catalog2) {
+    return (await this.rows(`SHOW SCHEMAS IN ${ident(catalog2)}`)).map((r) => String(r[0])).sort(byName);
+  }
   async children(parent) {
     const path3 = parent?.path ?? [];
     if (path3.length === 0) {
@@ -137507,45 +137531,46 @@ var DatabricksDriver = class {
       return rows.map((r) => String(r[0])).filter((n) => !n.startsWith("__")).sort(byName).map((name) => ({ ref: { kind: "database", path: [name] }, label: name, hasChildren: true }));
     }
     if (path3.length === 1) {
-      const rows = await this.rows(`SHOW SCHEMAS IN ${ident(path3[0])}`);
-      return rows.map((r) => String(r[0])).filter((n) => n !== "information_schema").sort(byName).map((name) => ({ ref: { kind: "schema", path: [path3[0], name] }, label: name, hasChildren: true }));
+      return (await this.schemaNames(path3[0])).filter((n) => n !== SYSTEM_SCHEMA).map((name) => ({ ref: { kind: "schema", path: [path3[0], name] }, label: name, hasChildren: true }));
     }
     if (path3.length === 2) return this.listTables(path3[0], path3[1]);
     return this.listColumns(path3[0], path3[1], path3[2]);
   }
-  async listTables(catalog, schema) {
+  async listTables(catalog2, schema) {
     let tables;
     try {
       const rows = await this.rows(
-        `SELECT table_name, table_type FROM ${ident(catalog)}.information_schema.tables WHERE table_schema = ${literal(schema)} ORDER BY table_name`
+        `SELECT table_name, table_type FROM ${ident(catalog2)}.information_schema.tables WHERE table_schema = ${literal(schema)} ORDER BY table_name`
       );
+      if (rows.length === 0 && schema === SYSTEM_SCHEMA) throw new Error("empty");
       tables = rows.map((r) => ({ name: String(r[0]), view: /VIEW/i.test(String(r[1])), note: /^(MANAGED|BASE TABLE)$/i.test(String(r[1])) ? void 0 : String(r[1]).toLowerCase() }));
     } catch {
-      const rows = await this.rows(`SHOW TABLES IN ${ident(catalog)}.${ident(schema)}`);
-      tables = rows.map((r) => ({ name: String(r[1]), view: false })).sort((a, b) => byName(a.name, b.name));
+      const rows = await this.rows(`SHOW TABLES IN ${ident(catalog2)}.${ident(schema)}`);
+      tables = rows.map((r) => ({ name: String(r[1]), view: schema === SYSTEM_SCHEMA })).sort((a, b) => byName(a.name, b.name));
     }
     return tables.map((t2) => ({
-      ref: { kind: t2.view ? "view" : "table", path: [catalog, schema, t2.name] },
+      ref: { kind: t2.view ? "view" : "table", path: [catalog2, schema, t2.name] },
       label: t2.name,
       description: t2.note,
       hasChildren: true
     }));
   }
-  async listColumns(catalog, schema, table) {
+  async listColumns(catalog2, schema, table) {
     let cols;
     try {
       const rows = await this.rows(
-        `SELECT column_name, full_data_type, is_nullable FROM ${ident(catalog)}.information_schema.columns
+        `SELECT column_name, full_data_type, is_nullable FROM ${ident(catalog2)}.information_schema.columns
          WHERE table_schema = ${literal(schema)} AND table_name = ${literal(table)} ORDER BY ordinal_position`
       );
+      if (rows.length === 0) throw new Error("empty");
       cols = rows.map((r) => ({ name: String(r[0]), type: String(r[1]), notNull: String(r[2]).toUpperCase() === "NO" }));
     } catch {
-      const rows = await this.rows(`DESCRIBE TABLE ${ident(catalog)}.${ident(schema)}.${ident(table)}`);
+      const rows = await this.rows(`DESCRIBE TABLE ${ident(catalog2)}.${ident(schema)}.${ident(table)}`);
       const end = rows.findIndex((r) => !r[0] || String(r[0]).startsWith("#"));
       cols = (end === -1 ? rows : rows.slice(0, end)).map((r) => ({ name: String(r[0]), type: String(r[1]), notNull: false }));
     }
     return cols.map((c) => ({
-      ref: { kind: "column", path: [catalog, schema, table, c.name] },
+      ref: { kind: "column", path: [catalog2, schema, table, c.name] },
       label: c.name,
       description: [c.type, c.notNull ? "NOT NULL" : ""].filter(Boolean).join(" \xB7 "),
       hasChildren: false
@@ -137641,7 +137666,9 @@ var GROUPS = {
   types: { label: t("Types"), icon: "symbol-class" },
   triggers: { label: t("Triggers"), icon: "zap" },
   events: { label: t("Events"), icon: "calendar" },
-  servers: { label: t("Foreign servers"), icon: "server" }
+  servers: { label: t("Foreign servers"), icon: "server" },
+  // SQLite (sem nível de esquema): sqlite_schema e as tabelas internas que o banco criou (sqlite_sequence, sqlite_stat1...)
+  systemTables: { label: t("System tables"), icon: "gear" }
 };
 function folder(group, path3, count) {
   return {
@@ -137694,19 +137721,24 @@ var joinDescription = (...parts2) => {
 // src/drivers/duckdbBrowse.ts
 var num2 = (v) => Number(v ?? 0);
 var HERE = `database_name = current_database() AND schema_name = ?`;
+var SYSTEM_SCHEMAS = ["information_schema", "pg_catalog"];
+var isSystem = (schema) => SYSTEM_SCHEMAS.includes(schema);
+var where = (schema) => isSystem(schema) ? { here: `database_name = 'system' AND schema_name = ?`, user: "TRUE" } : { here: HERE, user: "NOT internal" };
 async function schemaGroups(q2, schema) {
+  const w = where(schema);
   const [tables, views, sequences] = (await q2(
-    `SELECT (SELECT count(*) FROM duckdb_tables() WHERE ${HERE} AND NOT internal), (SELECT count(*) FROM duckdb_views() WHERE ${HERE} AND NOT internal),
-                (SELECT count(*) FROM duckdb_sequences() WHERE ${HERE})`,
+    `SELECT (SELECT count(*) FROM duckdb_tables() WHERE ${w.here} AND ${w.user}), (SELECT count(*) FROM duckdb_views() WHERE ${w.here} AND ${w.user}),
+                (SELECT count(*) FROM duckdb_sequences() WHERE ${w.here})`,
     [schema, schema, schema]
   ))[0] ?? [];
   return [folder("tables", [schema], num2(tables)), folder("views", [schema], num2(views)), folder("sequences", [schema], num2(sequences))];
 }
 async function groupItems(q2, ref) {
   const schema = ref.path[0] ?? "";
+  const w = where(schema);
   switch (groupOf(ref)) {
     case "tables":
-      return (await q2(`SELECT table_name, estimated_size FROM duckdb_tables() WHERE ${HERE} AND NOT internal ORDER BY table_name`, [schema])).map(([name, rows]) => {
+      return (await q2(`SELECT table_name, estimated_size FROM duckdb_tables() WHERE ${w.here} AND ${w.user} ORDER BY table_name`, [schema])).map(([name, rows]) => {
         const description = describeRelation({ rows: num2(rows), estimate: true });
         return {
           ref: { kind: "table", path: [schema, String(name)] },
@@ -137717,7 +137749,7 @@ async function groupItems(q2, ref) {
         };
       });
     case "views":
-      return (await q2(`SELECT view_name FROM duckdb_views() WHERE ${HERE} AND NOT internal ORDER BY view_name`, [schema])).map(([name]) => ({
+      return (await q2(`SELECT view_name FROM duckdb_views() WHERE ${w.here} AND ${w.user} ORDER BY view_name`, [schema])).map(([name]) => ({
         ref: { kind: "view", path: [schema, String(name)] },
         label: String(name),
         hasChildren: true
@@ -137736,7 +137768,9 @@ async function groupItems(q2, ref) {
 async function browse(q2, parent, schemas) {
   if (!parent) {
     const current2 = String((await q2("SELECT current_schema()"))[0]?.[0] ?? "");
-    return (await schemas()).map((n) => n.label === current2 ? { ...n, description: t("Default") } : n);
+    const user = (await schemas()).map((n) => n.label === current2 ? { ...n, description: t("Default") } : n);
+    const system = SYSTEM_SCHEMAS.map((name) => ({ ref: { kind: "schema", path: [name] }, label: name, description: t("system"), hasChildren: true }));
+    return [...user, ...system];
   }
   if (parent.kind === "schema") return schemaGroups(q2, parent.path[0] ?? "");
   if (parent.kind === "folder") return groupItems(q2, parent);
@@ -137745,7 +137779,8 @@ async function browse(q2, parent, schemas) {
 async function definition(q2, ref) {
   const [schema = "", name = ""] = ref.path;
   if (ref.kind === "view") {
-    const text3 = (await q2(`SELECT sql FROM duckdb_views() WHERE ${HERE} AND view_name = ? AND NOT internal`, [schema, name]))[0]?.[0];
+    const w = where(schema);
+    const text3 = (await q2(`SELECT sql FROM duckdb_views() WHERE ${w.here} AND view_name = ? AND ${w.user}`, [schema, name]))[0]?.[0];
     if (typeof text3 !== "string") throw new Error(t("Could not find the view {0}.", `${schema}.${name}`));
     return `${text3.trim().replace(/;+$/, "")};
 `;
@@ -137916,7 +137951,7 @@ function editableColumn(c) {
   const f = typeFamily(c.type);
   return f !== "binary" && f !== "array";
 }
-var where = (info, key, dialect) => {
+var where2 = (info, key, dialect) => {
   if (info.primaryKey.length === 0) throw new Error(t("Table without a primary key."));
   return info.primaryKey.map((name) => {
     if (!(name in key)) throw new Error(t('Missing the value of primary key "{0}".', name));
@@ -137938,12 +137973,12 @@ function buildStatements(info, changes, dialect) {
     return c;
   };
   for (const d of changes.deletes) {
-    out.push({ kind: "delete", expect: 1, sql: `DELETE FROM ${table} WHERE ${where(info, d.key, dialect)}` });
+    out.push({ kind: "delete", expect: 1, sql: `DELETE FROM ${table} WHERE ${where2(info, d.key, dialect)}` });
   }
   for (const u of changes.updates) {
     const sets = Object.entries(u.set).map(([name, v]) => `${dialect.quote(name)} = ${dialect.literal(v, known(name).type)}`);
     if (sets.length === 0) continue;
-    out.push({ kind: "update", expect: 1, sql: `UPDATE ${table} SET ${sets.join(", ")} WHERE ${where(info, u.key, dialect)}` });
+    out.push({ kind: "update", expect: 1, sql: `UPDATE ${table} SET ${sets.join(", ")} WHERE ${where2(info, u.key, dialect)}` });
   }
   for (const row of changes.inserts) {
     const entries = Object.entries(row);
@@ -138008,9 +138043,9 @@ function literalWith(style) {
 }
 var quoteDouble = (name) => `"${name.replace(/"/g, '""')}"`;
 var plain = (text3) => `'${text3.replace(/'/g, "''")}'`;
-var limitOffset = ({ from, where: where2, orderBy, limit, offset }) => `SELECT * FROM ${from}${where2 ? `
+var limitOffset = ({ from, where: where3, orderBy, limit, offset }) => `SELECT * FROM ${from}${where3 ? `
 WHERE (
-${where2}
+${where3}
 )` : ""}${orderBy ? `
 ORDER BY ${orderBy}` : ""}
 LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ""}`;
@@ -138049,9 +138084,9 @@ var mssqlDialect = {
   table: (path3) => path3.map(quoteBracket).join("."),
   literal: literalWith({ str: (s2) => `N${plain(s2)}`, bool: (b) => b ? "1" : "0" }),
   // OFFSET/FETCH exige ORDER BY; sem ordem definida, "(SELECT NULL)" mantém a ordem que o servidor quiser.
-  select: ({ from, where: where2, orderBy, limit, offset }) => `SELECT * FROM ${from}${where2 ? `
+  select: ({ from, where: where3, orderBy, limit, offset }) => `SELECT * FROM ${from}${where3 ? `
 WHERE (
-${where2}
+${where3}
 )` : ""}
 ORDER BY ${orderBy || "(SELECT NULL)"}
 OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`,
@@ -138163,7 +138198,6 @@ function listSheets(path3) {
 // src/drivers/duckdb.ts
 var DEFAULT_MAX_ROWS2 = 1e4;
 var duck = () => require("@duckdb/node-api");
-var SYSTEM_SCHEMAS = ["information_schema", "pg_catalog"];
 var FILE_READERS = {
   ".csv": "read_csv",
   ".tsv": "read_csv",
@@ -138313,13 +138347,18 @@ var DuckDbDriver = class {
       };
     });
   }
+  /**
+   * Colunas de uma tabela/view: nome, tipo, 'YES'/'NO' (anulável) e o valor padrão. As views do sistema (information_schema, pg_catalog) não
+   * aparecem no information_schema.columns do banco atual: vêm do `duckdb_columns()` do catálogo `system`.
+   */
+  async columnRows(schema, table) {
+    const sql = SYSTEM_SCHEMAS.includes(schema) ? `SELECT column_name, data_type, CASE WHEN is_nullable THEN 'YES' ELSE 'NO' END, column_default FROM duckdb_columns()
+         WHERE database_name = 'system' AND schema_name = ? AND table_name = ? ORDER BY column_index` : `SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+         WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ? ORDER BY ordinal_position`;
+    return (await this.connection().runAndReadAll(sql, [schema, table])).getRowsJson();
+  }
   async listColumns(schema, table) {
-    const r = await this.connection().runAndReadAll(
-      `SELECT column_name, data_type, is_nullable FROM information_schema.columns
-       WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ? ORDER BY ordinal_position`,
-      [schema, table]
-    );
-    return r.getRowsJson().map(([name, type, nullable]) => ({
+    return (await this.columnRows(schema, table)).map(([name, type, nullable]) => ({
       ref: { kind: "column", path: this.mode === "files" ? [table, String(name)] : [schema, table, String(name)] },
       label: String(name),
       description: `${String(type)}${nullable === "NO" ? " \xB7 NOT NULL" : ""}`,
@@ -138391,23 +138430,29 @@ var DuckDbDriver = class {
     const table = files ? ref.path[0] : ref.path[1];
     if (!schema || !table) throw new Error(t("Invalid table."));
     const conn = this.connection();
-    const cols = (await conn.runAndReadAll(
-      `SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
-         WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ? ORDER BY ordinal_position`,
-      [schema, table]
-    )).getRowsJson();
+    const cols = await this.columnRows(schema, table);
     if (cols.length === 0) throw new Error(t("Table not found: {0}", table));
+    if (!files && SYSTEM_SCHEMAS.includes(schema)) {
+      return {
+        path: [schema, table],
+        columns: cols.map(([name, type, nullable]) => ({ name: String(name), type: String(type), nullable: nullable === "YES", primaryKey: false, auto: false, generated: false })),
+        primaryKey: [],
+        foreignKeys: [],
+        incoming: [],
+        readOnlyReason: t("System objects are read-only here: change them through the query editor.")
+      };
+    }
     const kind = (await conn.runAndReadAll("SELECT table_type FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ?", [schema, table])).getRowsJson();
     const list = (v) => Array.isArray(v) ? v.map(String) : [];
-    const where2 = (extra) => `database_name = current_database() AND ${extra}`;
+    const where3 = (extra) => `database_name = current_database() AND ${extra}`;
     const cons = (await conn.runAndReadAll(
       `SELECT constraint_type, constraint_column_names, referenced_table, referenced_column_names, constraint_name
-         FROM duckdb_constraints() WHERE ${where2("schema_name = ? AND table_name = ?")}`,
+         FROM duckdb_constraints() WHERE ${where3("schema_name = ? AND table_name = ?")}`,
       [schema, table]
     )).getRowsJson();
     const inc = (await conn.runAndReadAll(
       `SELECT table_name, constraint_column_names, referenced_column_names, constraint_name
-         FROM duckdb_constraints() WHERE ${where2("schema_name = ? AND constraint_type = 'FOREIGN KEY' AND referenced_table = ?")}`,
+         FROM duckdb_constraints() WHERE ${where3("schema_name = ? AND constraint_type = 'FOREIGN KEY' AND referenced_table = ?")}`,
       [schema, table]
     )).getRowsJson();
     const pk = new Set(cons.filter((c) => c[0] === "PRIMARY KEY").flatMap((c) => list(c[1])));
@@ -138503,33 +138548,52 @@ var filesFactory = {
 // src/drivers/mssqlBrowse.ts
 var br = mssqlDialect.quote;
 var num3 = (v) => Number(v ?? 0);
+var SYSTEM_DATABASES = ["master", "tempdb", "model", "msdb"];
+var SYSTEM_SCHEMAS2 = ["sys", "INFORMATION_SCHEMA"];
+var isSystemDb = (database) => SYSTEM_DATABASES.includes(database.toLowerCase());
+var isSystemSchema = (schema) => SYSTEM_SCHEMAS2.some((s2) => s2.toLowerCase() === schema.toLowerCase());
+var showsSystemObjects = (database, schema) => isSystemDb(database) || isSystemSchema(schema);
 async function databaseNodes(q2, defaultDb) {
   const rows = await q2(
-    `SELECT d.name, (SELECT SUM(CAST(f.size AS bigint)) * 8192 FROM sys.master_files f WHERE f.database_id = d.database_id)
-     FROM sys.databases d WHERE d.database_id > 4 AND d.state = 0 AND HAS_DBACCESS(d.name) = 1`
+    `SELECT d.name, (SELECT SUM(CAST(f.size AS bigint)) * 8192 FROM sys.master_files f WHERE f.database_id = d.database_id), CASE WHEN d.database_id <= 4 THEN 1 ELSE 0 END
+     FROM sys.databases d WHERE d.state = 0 AND HAS_DBACCESS(d.name) = 1`
   );
   const size = new Map(rows.map((r) => [String(r[0]), num3(r[1])]));
-  return sortNames([...size.keys()], defaultDb || void 0).map((name) => {
-    const description = joinDescription(formatBytes(size.get(name)), name.toLowerCase() === defaultDb.toLowerCase() ? t("Default") : void 0);
+  const system = new Set(rows.filter((r) => num3(r[2]) === 1).map((r) => String(r[0])));
+  const user = sortNames([...size.keys()].filter((n) => !system.has(n)), defaultDb || void 0);
+  const sys = [...system].sort((a, b) => a.localeCompare(b));
+  return [...user, ...sys].map((name) => {
+    const description = joinDescription(
+      formatBytes(size.get(name)),
+      name.toLowerCase() === defaultDb.toLowerCase() ? t("Default") : system.has(name) ? t("system") : void 0
+    );
     return { ref: { kind: "database", path: [name] }, label: name, ...description ? { description } : {}, hasChildren: true };
   });
 }
 async function schemaNodes(q2, database) {
-  const rows = await q2(`SELECT name FROM ${br(database)}.sys.schemas WHERE schema_id < 16384 AND name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest')`);
-  return sortNames(rows.map((r) => String(r[0])), "dbo").map((name) => ({
+  const rows = await q2(`SELECT name FROM ${br(database)}.sys.schemas WHERE schema_id < 16384 AND name <> 'guest'`);
+  const names = rows.map((r) => String(r[0]));
+  const user = sortNames(names.filter((n) => !isSystemSchema(n)), "dbo");
+  const sys = names.filter(isSystemSchema).sort((a, b) => a.localeCompare(b));
+  return [...user, ...sys].map((name) => ({
     ref: { kind: "schema", path: [database, name] },
     label: name,
-    ...name === "dbo" ? { description: t("Default") } : {},
+    ...name === "dbo" ? { description: t("Default") } : isSystemSchema(name) ? { description: t("system") } : {},
     hasChildren: true
   }));
 }
+function catalog(database, schema) {
+  const db = br(database);
+  return showsSystemObjects(database, schema) ? { objects: `${db}.sys.all_objects`, views: `${db}.sys.all_views`, shipped: () => "1 = 1" } : { objects: `${db}.sys.objects`, views: `${db}.sys.views`, shipped: (alias) => `${alias}.is_ms_shipped = 0` };
+}
 async function schemaGroups2(q2, database, schema) {
   const db = br(database);
+  const c = catalog(database, schema);
   const [tables, views, procedures, functions, sequences, triggers] = (await q2(
     `SELECT SUM(CASE WHEN o.type = 'U' THEN 1 ELSE 0 END), SUM(CASE WHEN o.type = 'V' THEN 1 ELSE 0 END),
-                SUM(CASE WHEN o.type IN ('P', 'PC') THEN 1 ELSE 0 END), SUM(CASE WHEN o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN o.type IN ('P', 'PC', 'X') THEN 1 ELSE 0 END), SUM(CASE WHEN o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') THEN 1 ELSE 0 END),
                 SUM(CASE WHEN o.type = 'SO' THEN 1 ELSE 0 END), SUM(CASE WHEN o.type IN ('TR', 'TA') THEN 1 ELSE 0 END)
-         FROM ${db}.sys.objects o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = @s AND o.is_ms_shipped = 0`,
+         FROM ${c.objects} o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = @s AND ${c.shipped("o")}`,
     { s: schema }
   ))[0] ?? [];
   const types = num3((await q2(`SELECT COUNT(*) FROM ${db}.sys.types t JOIN ${db}.sys.schemas s ON s.schema_id = t.schema_id WHERE s.name = @s AND t.is_user_defined = 1`, { s: schema }))[0]?.[0]);
@@ -138548,13 +138612,14 @@ var PARAMS = (db) => `STUFF((SELECT ', ' + pa.name + ' ' + ty.name + CASE WHEN t
     WHEN ty.name IN ('nchar','nvarchar') THEN '(' + CASE WHEN pa.max_length = -1 THEN 'max' ELSE CAST(pa.max_length / 2 AS varchar(10)) END + ')'
     WHEN ty.name IN ('decimal','numeric') THEN '(' + CAST(pa.precision AS varchar(10)) + ',' + CAST(pa.scale AS varchar(10)) + ')' ELSE '' END
     + CASE WHEN pa.is_output = 1 THEN ' OUTPUT' ELSE '' END
-  FROM ${db}.sys.parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id
+  FROM ${db}.sys.all_parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id
   WHERE pa.object_id = o.object_id AND pa.parameter_id > 0 ORDER BY pa.parameter_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, '')`;
 async function groupItems2(q2, ref, declared) {
   const [database = "", schema = ""] = ref.path;
   const db = br(database);
   const group = groupOf(ref);
   const p = { s: schema };
+  const c = catalog(database, schema);
   switch (group) {
     case "tables":
       return (await q2(
@@ -138564,7 +138629,7 @@ async function groupItems2(q2, ref, declared) {
                      ON (a.type IN (1, 3) AND a.container_id = pt.hobt_id) OR (a.type = 2 AND a.container_id = pt.partition_id)
                    WHERE pt.object_id = t.object_id) * 8192
            FROM ${db}.sys.tables t JOIN ${db}.sys.schemas s ON s.schema_id = t.schema_id
-           WHERE s.name = @s AND t.is_ms_shipped = 0 ORDER BY t.name`,
+           WHERE s.name = @s AND ${c.shipped("t")} ORDER BY t.name`,
         p
       )).map(([name, rows, bytes]) => {
         const description = describeRelation({ rows: num3(rows), bytes: num3(bytes) });
@@ -138577,15 +138642,15 @@ async function groupItems2(q2, ref, declared) {
         };
       });
     case "views":
-      return (await q2(`SELECT v.name FROM ${db}.sys.views v JOIN ${db}.sys.schemas s ON s.schema_id = v.schema_id WHERE s.name = @s AND v.is_ms_shipped = 0 ORDER BY v.name`, p)).map(([name]) => ({
+      return (await q2(`SELECT v.name FROM ${c.views} v JOIN ${db}.sys.schemas s ON s.schema_id = v.schema_id WHERE s.name = @s AND ${c.shipped("v")} ORDER BY v.name`, p)).map(([name]) => ({
         ref: { kind: "view", path: [database, schema, String(name)] },
         label: String(name),
         hasChildren: true
       }));
     case "procedures":
       return (await q2(
-        `SELECT o.name, ${PARAMS(db)} FROM ${db}.sys.objects o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
-           WHERE s.name = @s AND o.type IN ('P', 'PC') AND o.is_ms_shipped = 0 ORDER BY o.name`,
+        `SELECT o.name, ${PARAMS(db)} FROM ${c.objects} o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
+           WHERE s.name = @s AND o.type IN ('P', 'PC', 'X') AND ${c.shipped("o")} ORDER BY o.name`,
         p
       )).map(([name, params]) => ({
         ref: { kind: "procedure", path: [database, schema, String(name)] },
@@ -138598,9 +138663,9 @@ async function groupItems2(q2, ref, declared) {
                   (SELECT ty.name + CASE WHEN ty.name IN ('char','varchar','binary','varbinary') THEN '(' + CASE WHEN pa.max_length = -1 THEN 'max' ELSE CAST(pa.max_length AS varchar(10)) END + ')'
                      WHEN ty.name IN ('nchar','nvarchar') THEN '(' + CASE WHEN pa.max_length = -1 THEN 'max' ELSE CAST(pa.max_length / 2 AS varchar(10)) END + ')'
                      WHEN ty.name IN ('decimal','numeric') THEN '(' + CAST(pa.precision AS varchar(10)) + ',' + CAST(pa.scale AS varchar(10)) + ')' ELSE '' END
-                   FROM ${db}.sys.parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id WHERE pa.object_id = o.object_id AND pa.parameter_id = 0)
-           FROM ${db}.sys.objects o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
-           WHERE s.name = @s AND o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') AND o.is_ms_shipped = 0 ORDER BY o.name`,
+                   FROM ${db}.sys.all_parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id WHERE pa.object_id = o.object_id AND pa.parameter_id = 0)
+           FROM ${c.objects} o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
+           WHERE s.name = @s AND o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') AND ${c.shipped("o")} ORDER BY o.name`,
         p
       )).map(([name, type, params, returns]) => ({
         ref: { kind: "function", path: [database, schema, String(name)] },
@@ -138638,7 +138703,7 @@ async function groupItems2(q2, ref, declared) {
         `SELECT tr.name, parent.name, tr.is_disabled, tr.is_instead_of_trigger,
                   STUFF((SELECT ', ' + LOWER(e.type_desc) FROM ${db}.sys.trigger_events e WHERE e.object_id = tr.object_id FOR XML PATH('')), 1, 2, '')
            FROM ${db}.sys.triggers tr JOIN ${db}.sys.objects parent ON parent.object_id = tr.parent_id JOIN ${db}.sys.schemas s ON s.schema_id = parent.schema_id
-           WHERE tr.parent_class = 1 AND s.name = @s AND tr.is_ms_shipped = 0 ORDER BY tr.name`,
+           WHERE tr.parent_class = 1 AND s.name = @s AND ${c.shipped("tr")} ORDER BY tr.name`,
         p
       )).map(([name, table, disabled, instead, events]) => ({
         ref: { kind: "trigger", path: [database, schema, String(name)] },
@@ -138668,7 +138733,7 @@ async function definition2(q2, ref, declared) {
     case "function":
     case "trigger": {
       const text3 = (await q2(
-        `SELECT m.definition FROM ${db}.sys.sql_modules m JOIN ${db}.sys.objects o ON o.object_id = m.object_id JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
+        `SELECT m.definition FROM ${db}.sys.all_sql_modules m JOIN ${db}.sys.all_objects o ON o.object_id = m.object_id JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
            WHERE s.name = @s AND o.name = @n`,
         p
       ))[0]?.[0];
@@ -138921,9 +138986,9 @@ var MsSqlDriver = class {
               CASE WHEN EXISTS (
                 SELECT 1 FROM ${db}.sys.index_columns ic JOIN ${db}.sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
                 WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id) THEN 1 ELSE 0 END
-       FROM ${db}.sys.columns c
+       FROM ${db}.sys.all_columns c
        JOIN ${db}.sys.types t ON t.user_type_id = c.user_type_id
-       JOIN ${db}.sys.objects o ON o.object_id = c.object_id
+       JOIN ${db}.sys.all_objects o ON o.object_id = c.object_id
        JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
        WHERE s.name = @s AND o.name = @t ORDER BY c.column_id`,
       { s: path3[1], t: path3[2] }
@@ -139257,9 +139322,9 @@ var MsSqlDriver = class {
               CASE WHEN EXISTS (
                 SELECT 1 FROM ${db}.sys.index_columns ic JOIN ${db}.sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
                 WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id) THEN 1 ELSE 0 END
-       FROM ${db}.sys.columns c
+       FROM ${db}.sys.all_columns c
        JOIN ${db}.sys.types t ON t.user_type_id = c.user_type_id
-       JOIN ${db}.sys.objects o ON o.object_id = c.object_id
+       JOIN ${db}.sys.all_objects o ON o.object_id = c.object_id
        JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
        WHERE s.name = @s AND o.name = @t ORDER BY c.column_id`,
       params
@@ -139305,7 +139370,7 @@ var MsSqlDriver = class {
       primaryKey: cols.filter((c) => Number(c[10]) === 1).map((c) => String(c[0])),
       foreignKeys: out.map((g) => ({ name: g.name, columns: g.columns, refPath: g.path, refColumns: g.refColumns })),
       incoming: inc.map((g) => ({ name: g.name, path: g.path, columns: g.columns, refColumns: g.refColumns })),
-      ...String(cols[0][9]).trim() === "V" ? { readOnlyReason: t("Views are not editable.") } : {}
+      ...showsSystemObjects(dbName, schema) ? { readOnlyReason: t("System objects are read-only here: change them through the query editor.") } : String(cols[0][9]).trim() === "V" ? { readOnlyReason: t("Views are not editable.") } : {}
     };
   }
   execute(text3, options = {}) {
@@ -139983,6 +140048,8 @@ function columnOf(name, type, readOnly) {
 var typesOf = (cols) => new Map(cols.map((c) => [c.name, c.type]));
 var knownTypes = /* @__PURE__ */ new Map();
 var keyOfRef = (ref) => ref.path.slice(0, 2).join("\0");
+var SYSTEM_DATABASES2 = /* @__PURE__ */ new Set(["admin", "local", "config"]);
+var isSystemCollection = (db, coll) => SYSTEM_DATABASES2.has(db) || coll.startsWith("system.");
 async function sampleColumns(coll) {
   const docs = await coll.find({}, { limit: SAMPLE, promoteValues: false }).toArray();
   return docsToResult(docs, SAMPLE, false).columns;
@@ -140006,7 +140073,7 @@ async function readDocuments(env11, ref, req) {
   if (columns.length === 0) columns = await sampleColumns(coll);
   if (columns.length === 0) columns = [{ name: "_id", type: "objectid" }];
   knownTypes.set(keyOfRef(ref), typesOf(columns));
-  const readOnlyReason2 = ref.kind === "view" ? t("MongoDB views are read-only.") : void 0;
+  const readOnlyReason2 = isSystemCollection(dbName, collName) ? t("System objects are read-only here: change them through the query editor.") : ref.kind === "view" ? t("MongoDB views are read-only.") : void 0;
   const index = new Map(shaped.columns.map((c, i) => [c.name, i]));
   const rows = shaped.rows.map((r) => columns.map((c) => index.has(c.name) ? r[index.get(c.name)] : null));
   return {
@@ -140033,6 +140100,7 @@ function assertEditableField(name) {
 async function writeDocuments(env11, ref, changes) {
   if (ref.kind === "view") throw new Error(t("MongoDB views are read-only."));
   const [dbName, collName] = nameOf(ref);
+  if (isSystemCollection(dbName, collName)) throw new Error(t("System objects are read-only here: change them through the query editor."));
   const coll = env11.client().db(dbName).collection(collName);
   const types = knownTypes.get(keyOfRef(ref)) ?? typesOf(await sampleColumns(coll));
   const ops = [];
@@ -140094,7 +140162,6 @@ function mongoRecords(env11) {
 
 // src/drivers/mongo.ts
 var DEFAULT_MAX_ROWS4 = 1e4;
-var SYSTEM_DATABASES = /* @__PURE__ */ new Set(["admin", "local", "config"]);
 var SAMPLE_SIZE = 50;
 var mongodb2 = () => require_lib4();
 var MongoDriver = class {
@@ -140163,13 +140230,39 @@ var MongoDriver = class {
     if (!this.client) throw new Error(t("Connection closed."));
     return this.client;
   }
+  /**
+   * A árvore: a mesma lista do `children` (que o autocomplete usa) e, no fim, marcados "sistema", os bancos do próprio MongoDB (admin, config,
+   * local) e as coleções `system.*` de cada banco. Os bancos do sistema só aparecem se o usuário pode vê-los (`authorizedDatabases`).
+   */
+  async browse(parent) {
+    const nodes = await this.children(parent);
+    const path3 = parent?.path ?? [];
+    try {
+      if (path3.length === 0) {
+        const res = await this.mongo().db("admin").admin().listDatabases({ nameOnly: true, authorizedDatabases: true });
+        const system = res.databases.map((d) => d.name).filter((n) => SYSTEM_DATABASES2.has(n)).sort();
+        return [...nodes, ...system.map((name) => ({ ref: { kind: "database", path: [name] }, label: name, description: t("system"), hasChildren: true }))];
+      }
+      if (path3.length === 1 && parent?.kind === "database") {
+        const db = path3[0];
+        const system = (await this.mongo().db(db).listCollections({}, { nameOnly: false }).toArray()).filter((c) => isSystemCollection("", c.name)).sort((a, b) => a.name.localeCompare(b.name));
+        return [
+          ...nodes,
+          ...system.map((c) => ({ ref: { kind: c.type === "view" ? "view" : "collection", path: [db, c.name] }, label: c.name, description: t("system"), hasChildren: true }))
+        ];
+      }
+    } catch (e) {
+      throw new Error(describeError(e));
+    }
+    return nodes;
+  }
   async children(parent) {
     const client = this.mongo();
     const path3 = parent?.path ?? [];
     try {
       if (path3.length === 0) {
         const res = await client.db("admin").admin().listDatabases({ nameOnly: true, authorizedDatabases: true });
-        const names = new Set(res.databases.map((d) => d.name).filter((n) => !SYSTEM_DATABASES.has(n)));
+        const names = new Set(res.databases.map((d) => d.name).filter((n) => !SYSTEM_DATABASES2.has(n)));
         names.add(this.defaultDb());
         return [...names].sort((a, b) => a.localeCompare(b, void 0, { sensitivity: "base" })).map((name) => ({ ref: { kind: "database", path: [name] }, label: name, hasChildren: true }));
       }
@@ -140262,12 +140355,18 @@ async function schemaNodes2(q2, system, defaultDb) {
   const rows = await q2(
     `SELECT s.schema_name, COALESCE(SUM(t.data_length + t.index_length), 0)
      FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name
-     WHERE s.schema_name NOT IN (${system.map(() => "?").join(", ")}) GROUP BY s.schema_name`,
-    system
+     GROUP BY s.schema_name`
   );
   const size = new Map(rows.map((r) => [String(r[0]), num4(r[1])]));
-  return sortNames([...size.keys()], defaultDb || void 0).map((name) => {
-    const description = joinDescription(size.get(name) ? formatBytes(size.get(name)) : void 0, name.toLowerCase() === defaultDb.toLowerCase() ? t("Default") : void 0);
+  const isSystem2 = (name) => system.includes(name.toLowerCase());
+  const names = [...size.keys()];
+  const user = sortNames(names.filter((n) => !isSystem2(n)), defaultDb || void 0);
+  const sys = names.filter(isSystem2).sort();
+  return [...user, ...sys].map((name) => {
+    const description = joinDescription(
+      size.get(name) ? formatBytes(size.get(name)) : void 0,
+      name.toLowerCase() === defaultDb.toLowerCase() ? t("Default") : isSystem2(name) ? t("system") : void 0
+    );
     return {
       ref: { kind: "schema", path: [name] },
       label: name,
@@ -140276,10 +140375,11 @@ async function schemaNodes2(q2, system, defaultDb) {
     };
   });
 }
+var VIEW_TYPES = `table_type IN ('VIEW', 'SYSTEM VIEW')`;
 async function schemaGroups3(q2, schema) {
   const [tables, views, procedures, functions, triggers, events] = (await q2(
     `SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'),
-                (SELECT COUNT(*) FROM information_schema.views WHERE table_schema = ?),
+                (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND ${VIEW_TYPES}),
                 (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = ? AND routine_type = 'PROCEDURE'),
                 (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = ? AND routine_type = 'FUNCTION'),
                 (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = ?),
@@ -140316,7 +140416,7 @@ async function groupItems3(q2, ref) {
         };
       });
     case "views":
-      return (await q2("SELECT table_name FROM information_schema.views WHERE table_schema = ? ORDER BY table_name", [schema])).map(([name]) => ({
+      return (await q2(`SELECT table_name FROM information_schema.tables WHERE table_schema = ? AND ${VIEW_TYPES} ORDER BY table_name`, [schema])).map(([name]) => ({
         ref: { kind: "view", path: [schema, String(name)] },
         label: String(name),
         hasChildren: true
@@ -140381,7 +140481,7 @@ ${create}`;
 // src/drivers/mysql.ts
 var DEFAULT_MAX_ROWS5 = 1e4;
 var mysqlPromise = () => require_promise();
-var SYSTEM_SCHEMAS2 = ["information_schema", "mysql", "performance_schema", "sys"];
+var SYSTEM_SCHEMAS3 = ["information_schema", "mysql", "performance_schema", "sys"];
 var ER_QUERY_INTERRUPTED = 1317;
 var q = (name) => `\`${name.replace(/`/g, "``")}\``;
 var TYPE_BY_CODE = {
@@ -140544,7 +140644,7 @@ var MySqlDriver = class {
   async browse(parent) {
     if (parent?.kind === "table" || parent?.kind === "view") return this.children(parent);
     return browse3((sql, values) => this.rows(sql, values), parent, {
-      systemSchemas: SYSTEM_SCHEMAS2,
+      systemSchemas: SYSTEM_SCHEMAS3,
       defaultDb: serverSettings(this.config, this.secrets, 3306).database ?? ""
     });
   }
@@ -140555,8 +140655,8 @@ var MySqlDriver = class {
     const path3 = parent?.path ?? [];
     if (path3.length === 0) {
       const rows2 = await this.rows(
-        `SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN (${SYSTEM_SCHEMAS2.map(() => "?").join(", ")})`,
-        SYSTEM_SCHEMAS2
+        `SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN (${SYSTEM_SCHEMAS3.map(() => "?").join(", ")})`,
+        SYSTEM_SCHEMAS3
       );
       return sortNames(rows2.map((r) => String(r[0]))).map((name) => ({
         ref: { kind: "schema", path: [name] },
@@ -140671,19 +140771,19 @@ var MySqlDriver = class {
   }
   async erd(ref, options = {}) {
     const schema = ref?.path[0];
-    const where2 = schema ? "= ?" : `NOT IN (${SYSTEM_SCHEMAS2.map(() => "?").join(", ")})`;
-    const params = schema ? [schema] : SYSTEM_SCHEMAS2;
+    const where3 = schema ? "= ?" : `NOT IN (${SYSTEM_SCHEMAS3.map(() => "?").join(", ")})`;
+    const params = schema ? [schema] : SYSTEM_SCHEMAS3;
     const cols = await this.rows(
       `SELECT c.table_schema, c.table_name, t.table_type, c.column_name, c.column_type, c.is_nullable, c.column_key
        FROM information_schema.columns c
        JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-       WHERE c.table_schema ${where2} ORDER BY c.table_schema, c.table_name, c.ordinal_position`,
+       WHERE c.table_schema ${where3} ORDER BY c.table_schema, c.table_name, c.ordinal_position`,
       params
     );
     const usage = await this.rows(
       `SELECT constraint_name, table_schema, table_name, column_name, referenced_table_schema, referenced_table_name, referenced_column_name
        FROM information_schema.key_column_usage
-       WHERE referenced_table_name IS NOT NULL AND table_schema ${where2}
+       WHERE referenced_table_name IS NOT NULL AND table_schema ${where3}
        ORDER BY table_schema, table_name, constraint_name, ordinal_position`,
       params
     );
@@ -140752,7 +140852,7 @@ var MySqlDriver = class {
       foreignKeys: group(out, "out").map((g) => ({ name: g.name, columns: g.columns, refPath: g.path, refColumns: g.refColumns })),
       // No sentido "entrada", `columns` são as da tabela que referencia e `refColumns` as daqui (já vêm assim do key_column_usage).
       incoming: group(inc, "in").map((g) => ({ name: g.name, path: g.path, columns: g.columns, refColumns: g.refColumns })),
-      ...String(kind[0]?.[0]) === "VIEW" ? { readOnlyReason: t("Views are not editable.") } : {}
+      ...SYSTEM_SCHEMAS3.includes(schema.toLowerCase()) ? { readOnlyReason: t("System objects are read-only here: change them through the query editor.") } : String(kind[0]?.[0]) === "VIEW" ? { readOnlyReason: t("Views are not editable.") } : {}
     };
   }
   execute(text3, options = {}) {
@@ -140839,7 +140939,7 @@ var mysqlFactory = {
 
 // src/drivers/postgresBrowse.ts
 var num5 = (v) => Number(v ?? 0);
-var notFromExtension = (alias, catalog) => `NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = '${catalog}'::regclass AND d.objid = ${alias}.oid AND d.deptype = 'e')`;
+var notFromExtension = (alias, catalog2) => `NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = '${catalog2}'::regclass AND d.objid = ${alias}.oid AND d.deptype = 'e')`;
 var TYPE_FILTER = `(t.typtype IN ('e', 'd', 'r', 'm') OR (t.typtype = 'c' AND EXISTS (SELECT 1 FROM pg_class k WHERE k.oid = t.typrelid AND k.relkind = 'c')))`;
 var SYSTEM = /* @__PURE__ */ new Set(["pg_catalog", "information_schema"]);
 async function databaseNode(q2) {
@@ -141660,7 +141760,7 @@ ${def}`,
       primaryKey: cols.filter((c) => c[5] === true).map((c) => String(c[0])),
       foreignKeys: out.map(([name, s2, t2, cs, rs]) => ({ name: String(name), columns: list(cs), refPath: [String(s2), String(t2)], refColumns: list(rs) })),
       incoming: inc.map(([name, s2, t2, cs, rs]) => ({ name: String(name), path: [String(s2), String(t2)], columns: list(cs), refColumns: list(rs) })),
-      ...kind === "v" || kind === "m" ? { readOnlyReason: t("Views are not editable.") } : kind === "f" ? { readOnlyReason: t("Foreign tables are read-only here.") } : {}
+      ...schema === "pg_catalog" || schema === "information_schema" ? { readOnlyReason: t("System objects are read-only here: change them through the query editor.") } : kind === "v" || kind === "m" ? { readOnlyReason: t("Views are not editable.") } : kind === "f" ? { readOnlyReason: t("Foreign tables are read-only here.") } : {}
     };
   }
   async execute(text3, options = {}) {
@@ -142861,13 +142961,13 @@ var OPERATORS = [
   "$size"
 ];
 var snip = (s2) => s2.replace(/\$\$/g, "$");
-async function suggestMongo(ctx, catalog) {
+async function suggestMongo(ctx, catalog2) {
   const out = [];
   if (ctx.kind === "none") return out;
   if (ctx.kind === "db") {
-    const parent = ctx.database ? await catalog.resolve([ctx.database]) : void 0;
-    const scopeRef = parent?.ref ?? await catalog.defaultScope().then((c) => c[c.length - 1]);
-    for (const n of (await catalog.list(scopeRef)).filter(isRelation)) out.push({ label: n.label, insert: /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(n.label) ? n.label : 'getCollection("' + n.label + '")', kind: "collection", rank: 0 });
+    const parent = ctx.database ? await catalog2.resolve([ctx.database]) : void 0;
+    const scopeRef = parent?.ref ?? await catalog2.defaultScope().then((c) => c[c.length - 1]);
+    for (const n of (await catalog2.list(scopeRef)).filter(isRelation)) out.push({ label: n.label, insert: /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(n.label) ? n.label : 'getCollection("' + n.label + '")', kind: "collection", rank: 0 });
     for (const [name, text3] of DB_METHODS) out.push({ label: name, insert: snip(text3), kind: "method", snippet: true, rank: 1 });
     return out;
   }
@@ -142875,8 +142975,8 @@ async function suggestMongo(ctx, catalog) {
     for (const [name, text3] of COLLECTION_METHODS) out.push({ label: name, insert: snip(text3), kind: "method", snippet: true, rank: 0 });
     return out;
   }
-  const node = await catalog.resolve(ctx.database ? [ctx.database, ctx.collection] : [ctx.collection]);
-  const fields = node && isRelation(node) ? await catalog.columns(node.ref) : [];
+  const node = await catalog2.resolve(ctx.database ? [ctx.database, ctx.collection] : [ctx.collection]);
+  const fields = node && isRelation(node) ? await catalog2.columns(node.ref) : [];
   const dollarOnly = ctx.prefix.startsWith("$");
   if (!dollarOnly) {
     for (const f of fields) out.push({ label: f.label, insert: f.label, kind: "field", ...f.description ? { detail: f.description } : {}, rank: 0 });
@@ -142955,12 +143055,12 @@ var CompletionProvider = class {
   catalogFor(connectionId) {
     const config2 = this.manager.get(connectionId);
     if (!config2) return void 0;
-    let catalog = this.catalogs.get(connectionId);
-    if (!catalog) {
-      catalog = new SchemaCatalog({ children: async (parent) => (await this.manager.driver(connectionId)).children(parent) }, { hints: hintsFor(config2) });
-      this.catalogs.set(connectionId, catalog);
+    let catalog2 = this.catalogs.get(connectionId);
+    if (!catalog2) {
+      catalog2 = new SchemaCatalog({ children: async (parent) => (await this.manager.driver(connectionId)).children(parent) }, { hints: hintsFor(config2) });
+      this.catalogs.set(connectionId, catalog2);
     }
-    return catalog;
+    return catalog2;
   }
   async provideCompletionItems(doc, position, token, context) {
     const connectionId = this.bindings.isQueryDoc(doc) ? this.bindings.get(doc) : this.bindings.notebookConnection(doc);
@@ -142970,7 +143070,7 @@ var CompletionProvider = class {
     if (language2 !== doc.languageId) return void 0;
     const text3 = doc.getText();
     const offset = doc.offsetAt(position);
-    const catalog = this.catalogFor(connectionId);
+    const catalog2 = this.catalogFor(connectionId);
     const byTrigger = context.triggerKind === vscode2.CompletionTriggerKind.TriggerCharacter;
     let range;
     let load;
@@ -142979,13 +143079,13 @@ var CompletionProvider = class {
       const ctx = analyzeSql(text3, offset, tokenOptionsFor(config2.kind));
       if (byTrigger && context.triggerCharacter !== "." && !(ctx.kind === "table" || ctx.kind === "column")) return void 0;
       range = ctx;
-      load = suggestSql(ctx, { catalog, flavor: flavorFor(config2.kind) });
+      load = suggestSql(ctx, { catalog: catalog2, flavor: flavorFor(config2.kind) });
       quick = ctx.kind === "keyword" || ctx.kind === "start" ? await load : [];
     } else if (language2 === "javascript" && config2.kind === "mongodb") {
       const ctx = analyzeMongo(text3, offset);
       if (ctx.kind === "none") return void 0;
       range = ctx;
-      load = suggestMongo(ctx, catalog);
+      load = suggestMongo(ctx, catalog2);
     } else if (language2 === "dbaser-redis") {
       const hit = suggestRedis(text3, offset);
       if (!hit || byTrigger) return void 0;
@@ -143139,17 +143239,17 @@ function syncStatements(r, target, dest0) {
   const table = dialect.table(dest0.path);
   const writable = r.compared.filter((n) => !dest0.skip.has(lower2(n)));
   const keyIdx = r.keys.map((k) => r.compared.findIndex((c) => lower2(c) === lower2(k)));
-  const where2 = (row) => r.keys.map((k, i) => row[keyIdx[i]] === null ? `${name(k)} IS NULL` : `${name(k)} = ${lit(k, row[keyIdx[i]])}`).join(" AND ");
+  const where3 = (row) => r.keys.map((k, i) => row[keyIdx[i]] === null ? `${name(k)} IS NULL` : `${name(k)} = ${lit(k, row[keyIdx[i]])}`).join(" AND ");
   const toInsert = target === "b" ? r.onlyA : r.onlyB;
   const toDelete = target === "b" ? r.onlyB : r.onlyA;
   const out = [];
-  for (const row of toDelete) out.push(`DELETE FROM ${table} WHERE ${where2(row)}`);
+  for (const row of toDelete) out.push(`DELETE FROM ${table} WHERE ${where3(row)}`);
   for (const c of r.changed) {
     const from = target === "b" ? c.a : c.b;
     const dest = target === "b" ? c.b : c.a;
     const sets = c.diffs.filter((n) => !dest0.skip.has(lower2(n)) && !r.keys.some((k) => lower2(k) === lower2(n)));
     if (sets.length === 0) continue;
-    out.push(`UPDATE ${table} SET ${sets.map((n) => `${name(n)} = ${lit(n, from[r.compared.findIndex((c2) => c2 === n)])}`).join(", ")} WHERE ${where2(dest)}`);
+    out.push(`UPDATE ${table} SET ${sets.map((n) => `${name(n)} = ${lit(n, from[r.compared.findIndex((c2) => c2 === n)])}`).join(", ")} WHERE ${where3(dest)}`);
   }
   for (const row of toInsert) {
     const idx = writable.map((n) => r.compared.indexOf(n));
@@ -147144,13 +147244,13 @@ var ConnectionsTree = class {
         item.contextValue = `connection${erd}.${status === "connected" ? "on" : status === "connecting" ? "busy" : "off"}`;
         const label4 = factory?.label.replace(/\s*\(.*\)$/, "") ?? config2.kind;
         const version = this.versions.get(config2.id);
-        const where2 = targetOf(config2);
-        item.description = status === "connected" ? version ? `${label4} ${version}` : label4 : status === "connecting" ? t("connecting\u2026") : where2 ? `${label4} \xB7 ${where2}` : label4;
+        const where3 = targetOf(config2);
+        item.description = status === "connected" ? version ? `${label4} ${version}` : label4 : status === "connecting" ? t("connecting\u2026") : where3 ? `${label4} \xB7 ${where3}` : label4;
         item.iconPath = status === "connecting" ? new vscode18.ThemeIcon("loading~spin") : new vscode18.ThemeIcon(factory?.icon ?? "database", status === "connected" ? new vscode18.ThemeColor("charts.green") : void 0);
         const tooltip = new vscode18.MarkdownString(void 0, true);
         tooltip.appendMarkdown(`**${config2.name}**
 
-${label4}${where2 ? ` \xB7 ${where2}` : ""}
+${label4}${where3 ? ` \xB7 ${where3}` : ""}
 
 `);
         tooltip.appendMarkdown(status === "connected" ? version ? t("$(plug) Connected \xB7 version {0}", version) : t("$(plug) Connected") : status === "connecting" ? t("$(loading~spin) Connecting\u2026") : t("$(debug-disconnect) Disconnected"));
@@ -148071,7 +148171,7 @@ var vscode20 = __toESM(require("vscode"));
 var bracket = (name) => mssqlDialect.quote(name);
 var backtick = (name) => mysqlDialect.quote(name);
 var dq = (name) => postgresDialect.quote(name);
-var limitOffsetPage = ({ table, list, where: where2, orderBy, limit, offset }) => `SELECT ${list} FROM ${table}${where2 ? ` WHERE ${where2}` : ""}${orderBy ? ` ORDER BY ${orderBy}` : ""} LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ""}`;
+var limitOffsetPage = ({ table, list, where: where3, orderBy, limit, offset }) => `SELECT ${list} FROM ${table}${where3 ? ` WHERE ${where3}` : ""}${orderBy ? ` ORDER BY ${orderBy}` : ""} LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ""}`;
 var PG_NUMBER = /^(smallint|integer|bigint|int[248]?|oid|numeric|decimal|real|double precision|float[48]?)\b/;
 var PG_TEXT = /^(character|char|varchar|text|citext|name|bpchar)\b/;
 function postgresColumn(c) {
@@ -148162,7 +148262,7 @@ var mssql = {
   drop: (table, kind) => `DROP ${kind === "view" ? "VIEW" : "TABLE"} IF EXISTS ${table}`,
   dropObject: (group, path3) => ({ functions: "FUNCTION", procedures: "PROCEDURE", sequences: "SEQUENCE", types: "TYPE" })[group] ? `DROP ${{ functions: "FUNCTION", procedures: "PROCEDURE", sequences: "SEQUENCE", types: "TYPE" }[group]} IF EXISTS ${mssqlDialect.table(path3.slice(-2))}` : void 0,
   column: mssqlColumn,
-  page: ({ table, list, where: where2, orderBy, limit, offset }) => `SELECT ${list} FROM ${table}${where2 ? ` WHERE ${where2}` : ""} ORDER BY ${orderBy || "(SELECT NULL)"} OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`
+  page: ({ table, list, where: where3, orderBy, limit, offset }) => `SELECT ${list} FROM ${table}${where3 ? ` WHERE ${where3}` : ""} ORDER BY ${orderBy || "(SELECT NULL)"} OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY`
 };
 var sqlite = {
   kind: "sqlite",
@@ -148250,16 +148350,16 @@ function pageQuery(flavor, plan, after, size, offset) {
   const keyCols = plan.key.map((i) => plan.columns[i]);
   if (keyCols.length > 0) {
     const names = keyCols.map((c) => q2(c.name));
-    const where2 = after ? keyCols.map((_, i) => {
+    const where3 = after ? keyCols.map((_, i) => {
       const eq = keyCols.slice(0, i).map((c, j) => `${names[j]} = ${keyLiteral(after[j], c, flavor)}`);
       return `(${[...eq, `${names[i]} > ${keyLiteral(after[i], keyCols[i], flavor)}`].join(" AND ")})`;
     }).join(" OR ") : "";
-    return flavor.page({ table: plan.from, list, where: where2, orderBy: names.join(", "), limit: size, offset: 0 });
+    return flavor.page({ table: plan.from, list, where: where3, orderBy: names.join(", "), limit: size, offset: 0 });
   }
   if (plan.extraKey !== void 0 && flavor.fallbackKey) {
     const last = after?.[0];
-    const where2 = last === void 0 || last === null ? "" : `${flavor.fallbackKey} > ${String(last)}`;
-    return flavor.page({ table: plan.from, list, where: where2, orderBy: flavor.fallbackKey, limit: size, offset: 0 });
+    const where3 = last === void 0 || last === null ? "" : `${flavor.fallbackKey} > ${String(last)}`;
+    return flavor.page({ table: plan.from, list, where: where3, orderBy: flavor.fallbackKey, limit: size, offset: 0 });
   }
   return flavor.page({ table: plan.from, list, where: "", orderBy: flavor.fallbackOrder ?? "", limit: size, offset });
 }

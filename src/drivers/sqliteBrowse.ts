@@ -11,6 +11,18 @@ import type { NodeRef, TreeNode } from '../core/types';
 
 const USER_OBJECTS = `name NOT LIKE 'sqlite\\_%' ESCAPE '\\'`;
 
+/**
+ * As tabelas do próprio SQLite: o catálogo (`sqlite_schema`, o antigo `sqlite_master`, que não aparece nele mesmo) e as internas que existem
+ * neste arquivo (`sqlite_sequence` com AUTOINCREMENT, `sqlite_stat1` depois de ANALYZE...).
+ */
+function systemTables(db: DatabaseSync): string[] {
+  const internal = db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name`)
+    .all()
+    .map((r) => String(r.name));
+  return ['sqlite_schema', ...internal.filter((n) => n.toLowerCase() !== 'sqlite_schema')];
+}
+
 /** Bytes por tabela (tabela + índices). Sem `dbstat` (SQLite compilado sem ela), sem tamanho. */
 function sizes(db: DatabaseSync): Map<string, number> {
   try {
@@ -39,7 +51,12 @@ export function browse(db: DatabaseSync, parent: NodeRef | undefined, columns: (
   if (parent && (parent.kind === 'table' || parent.kind === 'view')) return columns(parent);
   if (!parent) {
     const count = (type: string) => Number(db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type = ? AND ${USER_OBJECTS}`).get(type)?.n ?? 0);
-    return [folder('tables', [], count('table')), folder('views', [], count('view')), folder('triggers', [], count('trigger'))];
+    return [
+      folder('tables', [], count('table')),
+      folder('views', [], count('view')),
+      folder('triggers', [], count('trigger')),
+      folder('systemTables', [], systemTables(db).length),
+    ];
   }
   switch (groupOf(parent)) {
     case 'tables': {
@@ -58,6 +75,10 @@ export function browse(db: DatabaseSync, parent: NodeRef | undefined, columns: (
         .prepare(`SELECT name FROM sqlite_master WHERE type = 'view' AND ${USER_OBJECTS} ORDER BY name COLLATE NOCASE`)
         .all()
         .map((r) => ({ ref: { kind: 'view', path: [String(r.name)] }, label: String(r.name), hasChildren: true }) satisfies TreeNode);
+    case 'systemTables':
+      return systemTables(db).map(
+        (name) => ({ ref: { kind: 'table', path: [name] }, label: name, description: t('system'), hasChildren: true }) satisfies TreeNode,
+      );
     case 'triggers':
       return db
         .prepare(`SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' AND ${USER_OBJECTS} ORDER BY name COLLATE NOCASE`)

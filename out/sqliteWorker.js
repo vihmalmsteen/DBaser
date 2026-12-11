@@ -174,13 +174,19 @@ var init_browse = __esm({
       types: { label: t("Types"), icon: "symbol-class" },
       triggers: { label: t("Triggers"), icon: "zap" },
       events: { label: t("Events"), icon: "calendar" },
-      servers: { label: t("Foreign servers"), icon: "server" }
+      servers: { label: t("Foreign servers"), icon: "server" },
+      // SQLite (sem nível de esquema): sqlite_schema e as tabelas internas que o banco criou (sqlite_sequence, sqlite_stat1...)
+      systemTables: { label: t("System tables"), icon: "gear" }
     };
     comma = (n, digits) => num(Number(n.toFixed(digits)), { maximumFractionDigits: digits, useGrouping: false });
   }
 });
 
 // src/drivers/sqliteBrowse.ts
+function systemTables(db) {
+  const internal = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name`).all().map((r) => String(r.name));
+  return ["sqlite_schema", ...internal.filter((n) => n.toLowerCase() !== "sqlite_schema")];
+}
 function sizes(db) {
   try {
     const rows = db.prepare(
@@ -203,7 +209,12 @@ function browse(db, parent, columns) {
   if (parent && (parent.kind === "table" || parent.kind === "view")) return columns(parent);
   if (!parent) {
     const count = (type) => Number(db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type = ? AND ${USER_OBJECTS}`).get(type)?.n ?? 0);
-    return [folder("tables", [], count("table")), folder("views", [], count("view")), folder("triggers", [], count("trigger"))];
+    return [
+      folder("tables", [], count("table")),
+      folder("views", [], count("view")),
+      folder("triggers", [], count("trigger")),
+      folder("systemTables", [], systemTables(db).length)
+    ];
   }
   switch (groupOf(parent)) {
     case "tables": {
@@ -216,6 +227,10 @@ function browse(db, parent, columns) {
     }
     case "views":
       return db.prepare(`SELECT name FROM sqlite_master WHERE type = 'view' AND ${USER_OBJECTS} ORDER BY name COLLATE NOCASE`).all().map((r) => ({ ref: { kind: "view", path: [String(r.name)] }, label: String(r.name), hasChildren: true }));
+    case "systemTables":
+      return systemTables(db).map(
+        (name) => ({ ref: { kind: "table", path: [name] }, label: name, description: t("system"), hasChildren: true })
+      );
     case "triggers":
       return db.prepare(`SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' AND ${USER_OBJECTS} ORDER BY name COLLATE NOCASE`).all().map(
         (r) => ({
@@ -316,7 +331,8 @@ var init_sqliteEngine = __esm({
         const db = this.conn();
         const table = ref.path[0];
         if (!table) throw new Error(t("Invalid table."));
-        const master = db.prepare(`SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')`).get(table);
+        const system = /^sqlite_/i.test(table);
+        const master = db.prepare(`SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')`).get(table) ?? (system && db.prepare("SELECT 1 AS ok FROM pragma_table_xinfo(?) LIMIT 1").get(table) ? { type: "table" } : void 0);
         if (!master) throw new Error(t("Table not found: {0}", table));
         const cols = db.prepare(`SELECT name, type, "notnull" AS nn, dflt_value AS dflt, pk, hidden FROM pragma_table_xinfo(?) WHERE hidden <> 1 ORDER BY cid`).all(table);
         const pkCols = cols.filter((c) => Number(c.pk) > 0).sort((a, b) => Number(a.pk) - Number(b.pk));
@@ -363,7 +379,7 @@ var init_sqliteEngine = __esm({
           primaryKey: pkCols.map((c) => String(c.name)),
           foreignKeys,
           incoming,
-          ...master.type === "view" ? { readOnlyReason: t("Views are not editable.") } : {}
+          ...system ? { readOnlyReason: t("System objects are read-only here: change them through the query editor.") } : master.type === "view" ? { readOnlyReason: t("Views are not editable.") } : {}
         };
       }
       execute(sql, maxRows) {

@@ -189,6 +189,11 @@ const typesOf = (cols: Array<{ name: string; type: string }>) => new Map(cols.ma
 const knownTypes = new Map<string, Map<string, string>>();
 const keyOfRef = (ref: NodeRef) => ref.path.slice(0, 2).join('\u0000');
 
+/** Bancos do próprio MongoDB (usuários e papéis em admin, oplog em local, sessões e shards em config). */
+export const SYSTEM_DATABASES: ReadonlySet<string> = new Set(['admin', 'local', 'config']);
+/** Banco do sistema ou coleção `system.*` (views, perfil, buckets de série temporal...): a grade só lê; para mudar, use o shell. */
+export const isSystemCollection = (db: string, coll: string): boolean => SYSTEM_DATABASES.has(db) || coll.startsWith('system.');
+
 async function sampleColumns(coll: Collection): Promise<Array<{ name: string; type: string }>> {
   const docs = await coll.find({}, { limit: SAMPLE, promoteValues: false }).toArray();
   return docsToResult(docs, SAMPLE, false).columns;
@@ -215,7 +220,11 @@ export async function readDocuments(env: MongoEnv, ref: NodeRef, req: RecordRequ
   if (columns.length === 0) columns = await sampleColumns(coll);
   if (columns.length === 0) columns = [{ name: '_id', type: 'objectid' }];
   knownTypes.set(keyOfRef(ref), typesOf(columns));
-  const readOnlyReason = ref.kind === 'view' ? t('MongoDB views are read-only.') : undefined;
+  const readOnlyReason = isSystemCollection(dbName, collName)
+    ? t('System objects are read-only here: change them through the query editor.')
+    : ref.kind === 'view'
+      ? t('MongoDB views are read-only.')
+      : undefined;
   // as colunas da amostra podem ser mais que as do resultado: completa as linhas com null na ordem das colunas finais
   const index = new Map(shaped.columns.map((c, i) => [c.name, i]));
   const rows = shaped.rows.map((r) => columns.map((c) => (index.has(c.name) ? r[index.get(c.name)!]! : null)));
@@ -250,6 +259,7 @@ function assertEditableField(name: string): void {
 export async function writeDocuments(env: MongoEnv, ref: NodeRef, changes: ChangeSet): Promise<{ changes: number }> {
   if (ref.kind === 'view') throw new Error(t('MongoDB views are read-only.'));
   const [dbName, collName] = nameOf(ref);
+  if (isSystemCollection(dbName, collName)) throw new Error(t('System objects are read-only here: change them through the query editor.'));
   const coll = env.client().db(dbName).collection(collName);
   const types = knownTypes.get(keyOfRef(ref)) ?? typesOf(await sampleColumns(coll));
   const ops: Array<AnyBulkWriteOperation<Document>> = [];

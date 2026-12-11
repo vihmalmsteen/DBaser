@@ -40,6 +40,7 @@
   "Schema {0}": "Esquema {0}",
   "All schemas": "Todos os esquemas",
   "Views are not editable.": "Views não são editáveis.",
+  "System objects are read-only here: change them through the query editor.": "Objetos do sistema são somente leitura aqui: altere-os pelo editor de consultas.",
   "Foreign tables are read-only here.": "Tabelas estrangeiras são somente leitura aqui.",
   "Command executed.": "Comando executado.",
   "Query canceled.": "Consulta cancelada.",

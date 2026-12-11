@@ -19,7 +19,8 @@ export type BrowseGroup =
   | 'types'
   | 'triggers'
   | 'events'
-  | 'servers';
+  | 'servers'
+  | 'systemTables';
 
 export const GROUPS: Record<BrowseGroup, { label: string; icon: string }> = {
   schemas: { label: t('Schemas'), icon: 'library' }, // o item de um esquema usa `symbol-namespace`: a pasta tem outro ícone
@@ -34,6 +35,8 @@ export const GROUPS: Record<BrowseGroup, { label: string; icon: string }> = {
   triggers: { label: t('Triggers'), icon: 'zap' },
   events: { label: t('Events'), icon: 'calendar' },
   servers: { label: t('Foreign servers'), icon: 'server' },
+  // SQLite (sem nível de esquema): sqlite_schema e as tabelas internas que o banco criou (sqlite_sequence, sqlite_stat1...)
+  systemTables: { label: t('System tables'), icon: 'gear' },
 };
 
 /**

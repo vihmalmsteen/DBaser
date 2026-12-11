@@ -1,0 +1,99 @@
+# Publish to the Visual Studio Marketplace when a version tag (v1.2.3) is pushed.
+#
+# No token is stored anywhere: the Marketplace "Trusted Publishing" policy of the vitor-malmsteen publisher trusts THIS file
+# (publish.yml) in vihmalmsteen/DBaser running in the `production` environment, and GitHub's OIDC token is exchanged for a
+# short-lived Marketplace credential (`vsce publish --oidc`). The `production` environment only accepts `v*` tags and waits for
+# a reviewer's approval before the publish job starts. Renaming this file or the environment breaks the policy.
+#
+# Release: bump `version` in package.json and move the CHANGELOG "Unreleased" entries under the new version (in a pull request),
+# merge, then `git tag v<version> && git push origin v<version>`, and approve the deployment in the Actions tab.
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: package
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag matches package.json
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in package.json ($version). Bump the version first."
+            exit 1
+          fi
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Browser tests
+        run: npm run test:browser
+      - name: Package
+        shell: bash
+        run: npx vsce package --target win32-x64 --out "dbaser-win32-x64-${GITHUB_REF_NAME#v}.vsix"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vsix
+          path: dbaser-win32-x64-*.vsix
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # the Trusted Publishing policy is bound to this environment (reviewer approval, `v*` tags only)
+    environment: production
+    permissions:
+      contents: write # the GitHub Release with the .vsix
+      id-token: write # the OIDC token that the Marketplace exchanges for a credential
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v7
+        with:
+          name: vsix
+      - name: Publish to the Marketplace (Trusted Publishing)
+        shell: bash
+        run: |
+          # the same vsce version as the lockfile, without installing the whole project
+          vsce=$(node -p "require('./package-lock.json').packages['node_modules/@vscode/vsce'].version")
+          npx --yes "@vscode/vsce@$vsce" publish --oidc --packagePath dbaser-win32-x64-*.vsix
+      - name: GitHub Release (notes from the CHANGELOG)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # the section "## [<version>] ..." up to the next "## [" heading
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" dbaser-win32-x64-*.vsix --repo "$GITHUB_REPOSITORY" --title "DBaser $version" "${notes[@]}"

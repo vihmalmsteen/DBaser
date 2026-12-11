@@ -15,7 +15,7 @@ import type {
 import type { ErdModel } from '../core/erd';
 import { t, tn } from '../core/i18n';
 import { planText } from '../core/explain';
-import { browse as duckBrowse, definition as duckDefinition } from './duckdbBrowse';
+import { browse as duckBrowse, definition as duckDefinition, SYSTEM_SCHEMAS } from './duckdbBrowse';
 import { erdFromTree } from './erdFromTree';
 import { duckdbDialect } from '../core/dialects';
 import { listSheets } from '../core/xlsx';
@@ -25,7 +25,6 @@ const DEFAULT_MAX_ROWS = 10_000;
 
 // Módulo nativo: só é carregado na primeira conexão DuckDB/arquivos.
 const duck = () => require('@duckdb/node-api') as typeof import('@duckdb/node-api');
-const SYSTEM_SCHEMAS = ['information_schema', 'pg_catalog'];
 
 /** Função de leitura do DuckDB para cada extensão de arquivo suportada. */
 const FILE_READERS: Record<string, string> = {
@@ -201,13 +200,21 @@ class DuckDbDriver implements Driver {
     });
   }
 
+  /**
+   * Colunas de uma tabela/view: nome, tipo, 'YES'/'NO' (anulável) e o valor padrão. As views do sistema (information_schema, pg_catalog) não
+   * aparecem no information_schema.columns do banco atual: vêm do `duckdb_columns()` do catálogo `system`.
+   */
+  private async columnRows(schema: string, table: string): Promise<unknown[][]> {
+    const sql = SYSTEM_SCHEMAS.includes(schema)
+      ? `SELECT column_name, data_type, CASE WHEN is_nullable THEN 'YES' ELSE 'NO' END, column_default FROM duckdb_columns()
+         WHERE database_name = 'system' AND schema_name = ? AND table_name = ? ORDER BY column_index`
+      : `SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+         WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ? ORDER BY ordinal_position`;
+    return (await this.connection().runAndReadAll(sql, [schema, table])).getRowsJson() as unknown[][];
+  }
+
   private async listColumns(schema: string, table: string): Promise<TreeNode[]> {
-    const r = await this.connection().runAndReadAll(
-      `SELECT column_name, data_type, is_nullable FROM information_schema.columns
-       WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ? ORDER BY ordinal_position`,
-      [schema, table],
-    );
-    return r.getRowsJson().map(([name, type, nullable]) => ({
+    return (await this.columnRows(schema, table)).map(([name, type, nullable]) => ({
       ref: { kind: 'column', path: this.mode === 'files' ? [table, String(name)] : [schema, table, String(name)] },
       label: String(name),
       description: `${String(type)}${nullable === 'NO' ? ' · NOT NULL' : ''}`,
@@ -299,14 +306,19 @@ class DuckDbDriver implements Driver {
     const table = files ? ref.path[0] : ref.path[1];
     if (!schema || !table) throw new Error(t('Invalid table.'));
     const conn = this.connection();
-    const cols = (
-      await conn.runAndReadAll(
-        `SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
-         WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ? ORDER BY ordinal_position`,
-        [schema, table],
-      )
-    ).getRowsJson();
+    const cols = await this.columnRows(schema, table);
     if (cols.length === 0) throw new Error(t('Table not found: {0}', table));
+    if (!files && SYSTEM_SCHEMAS.includes(schema)) {
+      // view do sistema: só leitura, sem chaves
+      return {
+        path: [schema, table],
+        columns: cols.map(([name, type, nullable]) => ({ name: String(name), type: String(type), nullable: nullable === 'YES', primaryKey: false, auto: false, generated: false })),
+        primaryKey: [],
+        foreignKeys: [],
+        incoming: [],
+        readOnlyReason: t('System objects are read-only here: change them through the query editor.'),
+      };
+    }
     const kind = (
       await conn.runAndReadAll('SELECT table_type FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ?', [schema, table])
     ).getRowsJson();

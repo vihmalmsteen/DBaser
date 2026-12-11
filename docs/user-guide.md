@@ -76,15 +76,17 @@ Each SQL database gets **folders by object type**, with the **count** in the des
 | Database | What is inside |
 |---|---|
 | **PostgreSQL** | the database (size and the comment it has) → **Schemas** *n* (yours first, `public` marked **Default**, `information_schema` and `pg_catalog` last, as **system**) and **Foreign Servers** → in the schema: **Tables**, **Foreign Tables**, **Views**, **Materialized Views**, **Stored Procedures**, **Functions** (with the signature: `dobro(x integer)` `→ integer`; each overload is an item), **Sequences** and **Types** (enum, domain, composite, range) |
-| **MySQL** | the database (size; **Default** on the one the connection opens) → **Tables**, **Views**, **Stored Procedures**, **Functions**, **Triggers** (`Before insert on clientes`) and **Events** (`every 1 day, enabled`) |
-| **SQL Server** | the database (size) → schema (`dbo` **Default**) → **Tables**, **Views**, **Stored Procedures**, **Functions**, **Sequences**, **Types** (alias and table) and **Triggers** (`After insert, update on clientes`); procedures and functions with the parameters in the name |
-| **SQLite** | **Tables** (table size + indexes), **Views** and **Triggers** |
-| **DuckDB** | schema (`main` **Default**) → **Tables** (`~2k rows`), **Views** and **Sequences** |
-| Redis, MongoDB, Databricks, files (CSV/Parquet/Excel) | as before: they do not have these objects |
+| **MySQL** | the database (size; **Default** on the one the connection opens; `information_schema`, `mysql`, `performance_schema` and `sys` last, as **system**) → **Tables**, **Views**, **Stored Procedures**, **Functions**, **Triggers** (`Before insert on clientes`) and **Events** (`every 1 day, enabled`) |
+| **SQL Server** | the database (size; `master`, `model`, `msdb` and `tempdb` last, as **system**) → schema (`dbo` **Default**; `INFORMATION_SCHEMA` and `sys` last, as **system**) → **Tables**, **Views**, **Stored Procedures**, **Functions**, **Sequences**, **Types** (alias and table) and **Triggers** (`After insert, update on clientes`); procedures and functions with the parameters in the name |
+| **SQLite** | **Tables** (table size + indexes), **Views**, **Triggers** and **System tables** (`sqlite_schema` and the internal ones the file has: `sqlite_sequence`, `sqlite_stat1`…) |
+| **DuckDB** | schema (`main` **Default**; `information_schema` and `pg_catalog` last, as **system**) → **Tables** (`~2k rows`), **Views** and **Sequences** |
+| **MongoDB** | databases → collections and views (fields sampled from the documents); `admin`, `config` and `local` and the `system.*` collections last, as **system** |
+| **Databricks** | catalogs → schemas → tables and views; the `system` catalog and each catalog's `information_schema` last, as **system** |
+| Redis, files (CSV/Parquet/Excel) | as before: they do not have these objects |
 
 - A **`~`** in front of the row count means a **server estimate** (`pg_class.reltuples` in PostgreSQL, InnoDB in MySQL, DuckDB); the exact count is a `SELECT count(*)`. In SQL Server it comes from `sys.partitions` (no `~`) and in SQLite there are **no rows**: `count(*)` would read the whole table. The table's tooltip says where the number comes from. Size: table + indexes (+ TOAST/LOB where they exist).
 - In PostgreSQL, what came from an **extension** (`pgcrypto` puts a hundred functions in `public`) does not appear in Functions or Types, and the types are the ones you created (enum, domain, composite, range — not the tables' row types or arrays).
-- The **system schemas** only appear in PostgreSQL (`information_schema`, `pg_catalog`); in the other databases they remain hidden.
+- **System objects** (databases, schemas and tables of the engine itself) come **after yours**, marked **system**, so you can browse `information_schema.tables` or `mysql.user` without them getting in the way. They open as usual (columns, preview, data tab, definition of system views and routines), but the **data tab and editable results are read-only** for them: change the system through the query editor. Autocomplete and the ER diagram keep ignoring them.
 - **Autocomplete and the ER diagram** still read the flat list (tables directly under the schema/database): the folders exist only in the sidebar. Open data, preview, compare data and the diagram work through the same table nodes as always.
 
 ### Show Definition

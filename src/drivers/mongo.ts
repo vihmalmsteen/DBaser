@@ -14,11 +14,10 @@ import { rewriteUri, tunnelTarget } from '../core/mongoUri';
 import { describeError, sshFields, sshSettings, TunnelSlot } from './serverFields';
 import type { RecordStore } from '../core/records';
 import { runShell } from './mongoShell';
-import { mongoRecords } from './mongoRecords';
+import { isSystemCollection, mongoRecords, SYSTEM_DATABASES } from './mongoRecords';
 import { docsToResult, typeOfValue, valueToResult } from './mongoValues';
 
 const DEFAULT_MAX_ROWS = 10_000;
-const SYSTEM_DATABASES = new Set(['admin', 'local', 'config']);
 /** Documentos lidos para deduzir os campos de uma coleção (o Mongo não tem schema). */
 const SAMPLE_SIZE = 50;
 
@@ -92,6 +91,35 @@ class MongoDriver implements Driver {
   private mongo(): MongoClient {
     if (!this.client) throw new Error(t('Connection closed.'));
     return this.client;
+  }
+
+  /**
+   * A árvore: a mesma lista do `children` (que o autocomplete usa) e, no fim, marcados "sistema", os bancos do próprio MongoDB (admin, config,
+   * local) e as coleções `system.*` de cada banco. Os bancos do sistema só aparecem se o usuário pode vê-los (`authorizedDatabases`).
+   */
+  async browse(parent?: NodeRef): Promise<TreeNode[]> {
+    const nodes = await this.children(parent);
+    const path = parent?.path ?? [];
+    try {
+      if (path.length === 0) {
+        const res = await this.mongo().db('admin').admin().listDatabases({ nameOnly: true, authorizedDatabases: true });
+        const system = res.databases.map((d) => d.name).filter((n) => SYSTEM_DATABASES.has(n)).sort();
+        return [...nodes, ...system.map((name): TreeNode => ({ ref: { kind: 'database', path: [name] }, label: name, description: t('system'), hasChildren: true }))];
+      }
+      if (path.length === 1 && parent?.kind === 'database') {
+        const db = path[0]!;
+        const system = (await this.mongo().db(db).listCollections({}, { nameOnly: false }).toArray())
+          .filter((c) => isSystemCollection('', c.name))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        return [
+          ...nodes,
+          ...system.map((c): TreeNode => ({ ref: { kind: c.type === 'view' ? 'view' : 'collection', path: [db, c.name] }, label: c.name, description: t('system'), hasChildren: true })),
+        ];
+      }
+    } catch (e) {
+      throw new Error(describeError(e));
+    }
+    return nodes;
   }
 
   async children(parent?: NodeRef): Promise<TreeNode[]> {

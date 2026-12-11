@@ -130,6 +130,19 @@ describe('PostgreSQL: árvore em detalhe', async () => {
     assert.deepEqual(byLabel(schemas, 'dbaser_browse').ref.path, ['dbaser_browse']);
   });
 
+  it('esquemas do sistema: views do information_schema e tabelas do pg_catalog por dentro; somente leitura na aba de dados', async () => {
+    const schemas = await open(d, db, 'Schemas');
+    const info = await d.browse!(byLabel(schemas, 'information_schema').ref);
+    assert.ok(Number(byLabel(info, 'Database views').description) > 30, JSON.stringify(info.map((g) => [g.label, g.description])));
+    const views = await d.browse!(byLabel(info, 'Database views').ref);
+    assert.ok(labels(views).includes('tables'));
+    assert.ok(labels(await d.browse!(byLabel(views, 'tables').ref)).includes('table_name'), 'colunas por dentro');
+    const cat = await d.browse!(byLabel(schemas, 'pg_catalog').ref);
+    assert.ok(labels(await d.browse!(byLabel(cat, 'Tables').ref)).includes('pg_class'));
+    assert.match((await d.tableInfo!({ kind: 'table', path: ['pg_catalog', 'pg_class'] })).readOnlyReason!, /System objects are read-only/);
+    assert.match((await d.tableInfo!({ kind: 'view', path: ['information_schema', 'tables'] })).readOnlyReason!, /System objects are read-only/);
+  });
+
   it('o esquema tem uma pasta para cada tipo de objeto, com a contagem (zero: sem número e sem seta)', () => {
     assert.deepEqual(labels(schema), ['Tables', 'Foreign tables', 'Database views', 'Materialized views', 'Stored procedures', 'Functions', 'Sequences', 'Types']);
     const counts = Object.fromEntries(schema.map((n) => [n.label, n.description]));
@@ -339,12 +352,15 @@ describe('MySQL: árvore em detalhe', async () => {
     await mgr.disconnect(id);
   });
 
-  it('os bancos (sem os do sistema) com o tamanho; "Padrão" no que a conexão abre', async () => {
+  it('os bancos com o tamanho; "Padrão" no que a conexão abre; os do sistema no fim, marcados "sistema"', async () => {
     const mine = byLabel(top, 'dbaser_browse');
     assert.match(mine.description!, /^\d+(\.\d)?(KB|MB)$/);
     assert.equal(mine.ref.kind, 'schema', 'em MySQL banco é esquema: o ER e a aba de dados seguem pelo mesmo endereço');
     assert.deepEqual(mine.ref.path, ['dbaser_browse']);
-    assert.ok(!labels(top).some((n) => ['mysql', 'sys', 'performance_schema', 'information_schema'].includes(n)));
+    const SYS = ['information_schema', 'mysql', 'performance_schema', 'sys'];
+    assert.deepEqual(labels(top).slice(-4), SYS, 'os do sistema por último');
+    for (const s of SYS) assert.match(byLabel(top, s).description!, /(^|, )system$/, s);
+    assert.ok(labels(top).indexOf('dbaser_browse') < labels(top).indexOf('information_schema'));
     const withDefault = await connect({ ...MYSQL, options: () => ({ ...MYSQL.options(), database: 'dbaser_browse' }) });
     try {
       const again = await withDefault.driver.browse!();
@@ -353,6 +369,31 @@ describe('MySQL: árvore em detalhe', async () => {
     } finally {
       await withDefault.mgr.disconnect(withDefault.id);
     }
+  });
+
+  it('bancos do sistema: views do information_schema (SYSTEM VIEW), tabelas do mysql, views e rotinas do sys; colunas por dentro; somente leitura', async () => {
+    const count = (g: TreeNode[], label: string) => Number(byLabel(g, label).description ?? 0);
+    const show = (g: TreeNode[]) => JSON.stringify(g.map((x) => [x.label, x.description]));
+    const info = await d.browse!(byLabel(top, 'information_schema').ref);
+    assert.ok(count(info, 'Database views') > 50, show(info));
+    const infoViews = await d.browse!(byLabel(info, 'Database views').ref);
+    const tablesView = infoViews.find((n) => n.label.toLowerCase() === 'tables')!;
+    assert.ok(tablesView, 'information_schema.TABLES na lista');
+    assert.equal(tablesView.ref.kind, 'view');
+    assert.ok(labels(await d.browse!(tablesView.ref)).some((c) => c.toLowerCase() === 'table_name'), 'colunas por dentro');
+    const mysqlDb = await d.browse!(byLabel(top, 'mysql').ref);
+    assert.ok(count(mysqlDb, 'Tables') > 10, show(mysqlDb));
+    assert.ok(labels(await d.browse!(byLabel(mysqlDb, 'Tables').ref)).includes('user'));
+    const sys = await d.browse!(byLabel(top, 'sys').ref);
+    assert.ok(count(sys, 'Database views') > 50 && count(sys, 'Stored procedures') > 5 && count(sys, 'Functions') > 5, show(sys));
+    const perf = await d.browse!(byLabel(top, 'performance_schema').ref);
+    assert.ok(count(perf, 'Tables') > 50, show(perf));
+    // na aba de dados (e no resultado editável) o sistema é só leitura: mudar é com SQL
+    assert.match((await d.tableInfo!({ kind: 'table', path: ['mysql', 'user'] })).readOnlyReason!, /System objects are read-only/);
+    assert.match((await d.tableInfo!({ kind: 'view', path: ['information_schema', 'TABLES'] })).readOnlyReason!, /System objects are read-only/);
+    assert.equal((await d.tableInfo!({ kind: 'table', path: ['dbaser_browse', 'clientes'] })).readOnlyReason, undefined);
+    // a prévia de uma view do sistema roda
+    assert.ok((await d.execute(await d.previewQuery!(tablesView.ref, 5), { maxRows: 5 })).rows.length > 0);
   });
 
   it('as pastas do banco, com a contagem', () => {
@@ -491,13 +532,16 @@ describe('SQL Server: árvore em detalhe', async () => {
     await mgr.disconnect(id);
   });
 
-  it('os bancos (sem os do sistema), com o tamanho; esquemas dentro de cada um, dbo como padrão', async () => {
+  it('os bancos com o tamanho (os do sistema no fim, marcados); esquemas dentro de cada um, dbo como padrão, sys e INFORMATION_SCHEMA no fim', async () => {
     assert.match(dbNode.description!, /^\d+(\.\d)?(KB|MB|GB)$/);
     assert.deepEqual(dbNode.ref, { kind: 'database', path: ['dbaser_browse'] });
     const dbs = await d.browse!();
-    assert.ok(!labels(dbs).some((n) => ['master', 'tempdb', 'model', 'msdb'].includes(n)));
+    assert.deepEqual(labels(dbs).slice(-4), ['master', 'model', 'msdb', 'tempdb']);
+    for (const s of ['master', 'model', 'msdb', 'tempdb']) assert.match(byLabel(dbs, s).description!, /(^|, )system$/, s);
+    assert.ok(labels(dbs).indexOf('dbaser_browse') < labels(dbs).indexOf('master'));
     const schemas = await d.browse!(dbNode.ref);
-    assert.deepEqual(labels(schemas), ['dbo', 'ap']);
+    assert.deepEqual(labels(schemas), ['dbo', 'ap', 'INFORMATION_SCHEMA', 'sys']);
+    assert.equal(byLabel(schemas, 'sys').description, 'system');
     assert.equal(byLabel(schemas, 'dbo').description, 'Default');
     assert.deepEqual(byLabel(schemas, 'ap').ref, { kind: 'schema', path: ['dbaser_browse', 'ap'] }, 'mesmo endereço do `children`');
   });
@@ -532,6 +576,32 @@ describe('SQL Server: árvore em detalhe', async () => {
     assert.deepEqual(types.map((t) => [t.label, t.description]), [['cpf', 'varchar(11)'], ['lista', 'table type']]);
     const trg = await d.browse!(byLabel(groups, 'Triggers').ref);
     assert.deepEqual(trg.map((t) => [t.label, t.description, t.ref.kind]), [['trg_clientes', 'After insert, update on clientes', 'trigger']]);
+  });
+
+  it('esquemas e bancos do sistema: views do sys e do INFORMATION_SCHEMA, rotinas do sistema, tabelas do msdb; colunas, texto, prévia, somente leitura', async () => {
+    const count = (g: TreeNode[], label: string) => Number(byLabel(g, label).description ?? 0);
+    const show = (g: TreeNode[]) => JSON.stringify(g.map((x) => [x.label, x.description]));
+    const sys = await d.browse!({ kind: 'schema', path: ['dbaser_browse', 'sys'] });
+    assert.ok(count(sys, 'Database views') > 100 && count(sys, 'Stored procedures') > 50 && count(sys, 'Functions') > 5, show(sys));
+    const sysViews = await d.browse!(byLabel(sys, 'Database views').ref);
+    assert.ok(labels(sysViews).includes('databases') && labels(sysViews).includes('tables'));
+    assert.ok(labels(await d.browse!(byLabel(sysViews, 'databases').ref)).includes('name'), 'colunas de uma view do sistema (sys.all_columns)');
+    const procs = await d.browse!(byLabel(sys, 'Stored procedures').ref);
+    assert.ok(procs.some((p) => /^sp_who\(/.test(p.label)), 'procedimentos do sistema, com os parâmetros');
+    const info = await d.browse!({ kind: 'schema', path: ['dbaser_browse', 'INFORMATION_SCHEMA'] });
+    const infoViews = await d.browse!(byLabel(info, 'Database views').ref);
+    assert.ok(labels(infoViews).includes('TABLES') && labels(infoViews).includes('COLUMNS'), show(infoViews));
+    assert.match(await d.definition!(byLabel(infoViews, 'TABLES').ref), /CREATE\s+VIEW/i, 'o texto das views do sistema (sys.all_sql_modules)');
+    const msdbDbo = await d.browse!({ kind: 'schema', path: ['msdb', 'dbo'] });
+    assert.ok(count(msdbDbo, 'Tables') > 20, show(msdbDbo));
+    assert.ok(labels(await d.browse!(byLabel(msdbDbo, 'Tables').ref)).includes('sysjobs'), 'as tabelas "ms_shipped" de um banco do sistema');
+    // aba de dados: só leitura (mudar o sistema é com SQL); a do usuário continua editável; a prévia roda
+    assert.match((await d.tableInfo!({ kind: 'view', path: ['master', 'sys', 'databases'] })).readOnlyReason!, /System objects are read-only/);
+    assert.match((await d.tableInfo!({ kind: 'table', path: ['msdb', 'dbo', 'sysjobs'] })).readOnlyReason!, /System objects are read-only/);
+    assert.equal((await d.tableInfo!({ kind: 'table', path: ['dbaser_browse', 'ap', 'clientes'] })).readOnlyReason, undefined);
+    assert.ok((await d.execute(await d.previewQuery!({ kind: 'view', path: ['master', 'sys', 'databases'] }, 5), { maxRows: 5 })).rows.length >= 4);
+    // e os objetos do usuário continuam sem os do sistema
+    assert.deepEqual(labels(await d.browse!(byLabel(groups, 'Database views').ref)), ['vw_clientes']);
   });
 
   it('o catálogo plano continua o mesmo: bancos → esquemas → tabelas/views → colunas', async () => {
@@ -597,6 +667,7 @@ describe('SQLite: árvore em detalhe', () => {
       "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) INSERT INTO cliente(nome) SELECT 'cliente numero ' || i FROM n",
       'CREATE INDEX ix_nome ON cliente(nome)',
       'CREATE TABLE vazia(id INTEGER)',
+      'CREATE TABLE contador(id INTEGER PRIMARY KEY AUTOINCREMENT, n INTEGER)', // cria sqlite_sequence
       'CREATE VIEW vw_clientes AS SELECT id, nome FROM cliente',
       'CREATE TRIGGER trg_depois AFTER INSERT ON cliente BEGIN SELECT 1; END',
       'CREATE TRIGGER trg_antes BEFORE UPDATE OF nome ON cliente BEGIN SELECT 1; END',
@@ -608,17 +679,30 @@ describe('SQLite: árvore em detalhe', () => {
 
   it('a raiz são as pastas, com a contagem', async () => {
     const root = await d.browse!();
-    assert.deepEqual(Object.fromEntries(root.map((g) => [g.label, g.description])), { Tables: '2', 'Database views': '1', Triggers: '2' });
+    assert.deepEqual(Object.fromEntries(root.map((g) => [g.label, g.description])), { Tables: '3', 'Database views': '1', Triggers: '2', 'System tables': '2' });
+    assert.equal(root.at(-1)!.label, 'System tables', 'a pasta do sistema vem por último');
+  });
+
+  it('tabelas do sistema: sqlite_schema (que não aparece nele mesmo) e as internas do arquivo; colunas, prévia e somente leitura', async () => {
+    const root = await d.browse!();
+    const sys = await d.browse!(byLabel(root, 'System tables').ref);
+    assert.deepEqual(sys.map((s) => [s.label, s.description, s.ref.kind]), [['sqlite_schema', 'system', 'table'], ['sqlite_sequence', 'system', 'table']]);
+    assert.deepEqual(labels(await d.browse!(sys[0]!.ref)), ['type', 'name', 'tbl_name', 'rootpage', 'sql']);
+    const info = await d.tableInfo!(sys[0]!.ref);
+    assert.match(info.readOnlyReason!, /System objects are read-only/);
+    assert.equal(info.columns.length, 5);
+    assert.ok((await d.execute(await d.previewQuery!(sys[0]!.ref, 50), { maxRows: 50 })).rows.length >= 5);
+    assert.equal((await d.tableInfo!({ kind: 'table', path: ['cliente'] })).readOnlyReason, undefined);
   });
 
   it('tabelas com o tamanho (tabela + índices); colunas por dentro; mesmo endereço do `children`', async () => {
     const tables = await d.browse!((await d.browse!())[0]!.ref);
-    assert.deepEqual(labels(tables), ['cliente', 'vazia']);
+    assert.deepEqual(labels(tables), ['cliente', 'contador', 'vazia']);
     assert.match(byLabel(tables, 'cliente').description!, /^\d+KB$/);
     assert.ok(Number(byLabel(tables, 'cliente').description!.replace('KB', '')) >= 40, 'duas mil linhas e um índice passam de 40KB');
     assert.deepEqual(byLabel(tables, 'cliente').ref, { kind: 'table', path: ['cliente'] });
     assert.deepEqual(labels(await d.browse!(byLabel(tables, 'cliente').ref)), ['id', 'nome']);
-    assert.deepEqual(labels(await d.children()), ['cliente', 'vazia', 'vw_clientes'], 'o catálogo plano continua o mesmo');
+    assert.deepEqual(labels(await d.children()), ['cliente', 'contador', 'vazia', 'vw_clientes'], 'o catálogo plano continua o mesmo (sem as do sistema)');
   });
 
   it('views e triggers (descrição lida do CREATE TRIGGER); definições recriam os objetos', async () => {
@@ -660,7 +744,9 @@ describe('DuckDB: árvore em detalhe', () => {
 
   it('esquemas (main é o padrão) e, dentro, Tabelas, Visualizações e Sequências com contagem', async () => {
     const schemas = await d.browse!();
-    assert.deepEqual(labels(schemas), ['extra', 'main']);
+    assert.deepEqual(labels(schemas), ['extra', 'main', 'information_schema', 'pg_catalog'], 'os do sistema no fim');
+    assert.equal(byLabel(schemas, 'pg_catalog').description, 'system');
+    assert.deepEqual(labels(await d.children()), ['extra', 'main'], 'o catálogo plano continua sem eles');
     assert.equal(byLabel(schemas, 'main').description, 'Default');
     assert.equal(byLabel(schemas, 'extra').description, undefined);
     const groups = await d.browse!(byLabel(schemas, 'extra').ref);
@@ -677,6 +763,25 @@ describe('DuckDB: árvore em detalhe', () => {
     assert.deepEqual(views.map((v) => [v.label, v.ref.kind]), [['vw_itens', 'view']]);
     const seqs = await d.browse!(byLabel(groups, 'Sequences').ref);
     assert.deepEqual(seqs.map((s) => [s.label, s.description]), [['seq_a', 'unused']]);
+  });
+
+  it('esquemas do sistema (catálogo system): as views, as colunas delas, prévia, texto e somente leitura', async () => {
+    const schemas = await d.browse!();
+    const info = await d.browse!(byLabel(schemas, 'information_schema').ref);
+    assert.equal(byLabel(info, 'Tables').description, undefined);
+    assert.ok(Number(byLabel(info, 'Database views').description) >= 5);
+    const views = await d.browse!(byLabel(info, 'Database views').ref);
+    assert.ok(labels(views).includes('tables') && labels(views).includes('columns'), labels(views).join());
+    const tablesView = byLabel(views, 'tables');
+    assert.deepEqual(tablesView.ref, { kind: 'view', path: ['information_schema', 'tables'] });
+    assert.ok(labels(await d.browse!(tablesView.ref)).includes('table_name'), 'colunas pelo duckdb_columns() do catálogo system');
+    const prev = await d.execute(await d.previewQuery!(tablesView.ref, 50), { maxRows: 50 });
+    assert.ok(prev.rows.length >= 2, 'a prévia lista as tabelas do banco');
+    const ti = await d.tableInfo!(tablesView.ref);
+    assert.match(ti.readOnlyReason!, /System objects are read-only/);
+    assert.ok(ti.columns.some((c) => c.name === 'table_name'));
+    const pg = await d.browse!(byLabel(await d.browse!(byLabel(schemas, 'pg_catalog').ref), 'Database views').ref);
+    assert.ok(labels(pg).includes('pg_class'));
   });
 
   it('definições recriam a view e a sequência (já com o esquema)', async () => {
