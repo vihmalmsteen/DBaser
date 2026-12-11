@@ -4,6 +4,12 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-11
+
+### Changed
+
+- **Smaller package**: about 23 MB and 132 files (was about 36 MB and 3,300 files). The DuckDB API and the Databricks SDK are now bundled into their own files, still loaded only on the first connection of their type, and the Databricks SDK's native kernel, which DBaser does not use, is no longer shipped. The license notices of the bundled libraries are in `out/third-party-notices.txt`.
+
 ## [0.1.2] - 2026-12-11
 
 ### Added

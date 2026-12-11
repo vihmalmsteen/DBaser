@@ -22,9 +22,15 @@ Open the folder in VS Code and press **F5** (the "Run Extension" configuration):
 
 **Why one package per platform.** DuckDB ships a native binary for each platform (`@duckdb/node-bindings-<os>-<cpu>`) and `npm install` fetches only the one for the machine it runs on. A package built on Windows therefore holds the Windows binary only and is published with `--target win32-x64`. To add a platform, install the dependencies for it (on that machine, or with `npm install --os=<os> --cpu=<cpu>`) and package with the matching `--target`. Only Windows x64 has been tested.
 
-**What goes in the package.** The bundle (`out/`), `media/`, `l10n/`, the manifest and the Markdown files, plus `node_modules` for the three libraries that stay outside the bundle: `@duckdb/node-api`, `@databricks/sql` and `ssh2` (they are the `dependencies`). Everything else (pg, mysql2, tedious, ioredis, mongodb, pg-cursor, acorn) is bundled by esbuild and lives in `devDependencies`, so it is not packaged twice. `.vscodeignore` also trims documentation and tests out of `node_modules` (license files stay). The Windows package is about 33 MB, most of it the DuckDB binary.
+**What goes in the package.** The bundle (`out/`), `media/`, `l10n/`, the manifest and the Markdown files, plus `node_modules` only for what cannot be bundled (they are the `dependencies`): the DuckDB binary (`@duckdb/node-bindings` and the platform package), `lz4-napi` (native; the Databricks SDK uses it to decompress results) and `ssh2`. esbuild generates:
 
-**Checked once, on the first package.** The `.vsix` was installed into a clean extensions folder (no source code around) and driven from a second extension: SQLite, DuckDB, CSV files, PostgreSQL, MySQL, SQL Server, Redis, MongoDB, the Databricks SDK (it failed with the expected "server not found", not with a missing module), `ssh2` (expected "connection refused" from the tunnel) and a notebook output all worked from the installed package. Repeat something like that after changing dependencies or `esbuild.mjs`.
+- `out/extension.js`, with pg, mysql2, tedious, ioredis, mongodb, pg-cursor and acorn bundled in;
+- `out/vendor/duckdb-node-api.js` and `out/vendor/databricks-sql.js`, the DuckDB API and the Databricks SDK, each in its own file loaded only on the first connection of that type. The code's `require('@duckdb/node-api')` and `require('@databricks/sql')` point to them, and both packages live in `devDependencies`. When you update `@duckdb/node-api`, update `@duckdb/node-bindings` with it, to the exact version it asks for (`test/bundle.unit.ts` checks this);
+- `out/third-party-notices.txt`, with the license notices of the bundled packages (the ones that stay in `node_modules` carry their own).
+
+The Databricks SDK's native "kernel" is not packaged: the SDK only loads it with the internal `useKernel` option, which DBaser does not use. `.vscodeignore` also trims documentation and tests out of `node_modules` (license files stay). The Windows package is about 23 MB and 132 files, most of it the DuckDB binary. Above 100 `.js` files `vsce` warns "you should bundle your extension"; `test/bundle.unit.ts` fails before that.
+
+**Test the package as it is installed.** `DBASER_EXTENSION_PATH=<folder> npm run test:integration` runs the integration suite against the `extension/` folder of an unpacked `.vsix` (no `devDependencies` in `node_modules`), as the CI `integration` job does. Run it after changing dependencies or `esbuild.mjs`.
 
 ## Publish to the Marketplace
 
@@ -33,7 +39,9 @@ The manifest is ready: `publisher` is `vitor-malmsteen` (the extension id is `vi
 **Automated: push a version tag.** `.github/workflows/publish.yml` runs when a `v*` tag is pushed: it checks that the tag matches `version` in `package.json`, runs the typecheck, unit and browser tests, builds `dbaser-win32-x64-<version>.vsix` on Windows, **waits for approval** in the `production` environment, publishes with `vsce publish --oidc` and creates the GitHub Release with the `.vsix` and that version's `CHANGELOG.md` notes. **There is no token**: the *Trusted Publishing* policy of the `vitor-malmsteen` publisher (Marketplace management page) trusts that workflow file (`publish.yml`) of `vihmalmsteen/DBaser` running in the `production` environment, which only accepts `v*` tags and requires a reviewer. Renaming the file or the environment breaks the policy.
 
 1. In a branch: raise `version` in `package.json` above the published one, move the `[Unreleased]` entries of `CHANGELOG.md` under `## [<version>] - <date>`, run `npm run docs:check`, open a pull request (the CI `build` check must pass) and merge it.
-2. On the updated `main`: `git tag v<version>` and `git push origin v<version>`. The `v` is required: a tag without it (`0.1.2`) does not start the workflow. Don't create the release on GitHub's *Releases* page: the workflow creates it with the `.vsix` and the version's CHANGELOG notes (if one already exists for the tag, it only attaches the `.vsix`).
+2. Create the tag `v<version>` on the updated `main`, in one of two ways (the `v` is required: a tag without it, such as `0.1.2`, does not start the workflow):
+   - `git tag v<version>` and `git push origin v<version>`: the workflow creates the GitHub release with the `.vsix` and the version's CHANGELOG notes;
+   - or *Releases → Draft a new release* with a new tag `v<version>` on `main`: publishing the release creates the tag, which starts the workflow; it attaches the `.vsix` and keeps your title and notes.
 3. In the *Actions* tab, open the *Publish* run and approve the `production` deployment.
 
 **By hand (fallback): upload the file.** Build `npm run package:win32-x64`, then on the [Marketplace management page](https://marketplace.visualstudio.com/manage) choose *New extension → Visual Studio Code* (or *Update* on an existing one) and drag `dbaser-win32-x64-<version>.vsix` into the dialog. It validates the manifest and the publisher; a new version must have a higher `version` than the published one.
@@ -118,7 +126,7 @@ The "New Connection"/"Edit Connection" form is generated from the `fields`, so t
 - **Files via embedded DuckDB.** CSV, Parquet, Excel and JSON become a *view* per file in an in-memory DuckDB: full SQL (joins between files, aggregations) without separate parsers.
 - **Numbers and dates without loss.** 64-bit integers and decimals reach the UI as text; dates and times arrive as the server writes them (no time-zone shift). The grid right-aligns by the column's *type*.
 - **SQLite in a child process.** `node:sqlite` (built into VS Code's Node, no native module) is synchronous: in the extension host, a long query would freeze all of VS Code and could not be cancelled. Cancelling = killing the process. It requires a recent VS Code (tested on 1.149, Node 24).
-- **Lazy loading.** Each database library is only loaded on the first connection of that type (`tedious` alone takes ~160 ms): importing the extension takes ~40 ms and loads none. The Databricks SDK and DuckDB stay out of the bundle (`node_modules`).
+- **Lazy loading.** Each database library is only loaded on the first connection of that type (`tedious` alone takes ~160 ms): importing the extension takes ~40 ms and loads none. The Databricks SDK and the DuckDB API stay out of the main bundle, in `out/vendor/`.
 - **Passwords and connection strings** go to VS Code's `SecretStorage`; the configuration (without secrets) lives in `globalState`.
 - **VS Code tasks** (`.vscode/tasks.json`) are of the `process` type, without a shell: a terminal profile with `-NoExit -Command …` breaks `npm`/shell tasks.
 - **Results in the bottom panel** (WebviewView), as in a SQL client; **table data in tabs** (WebviewPanel), because there is pending editing there that cannot vanish when another query runs in the panel.
@@ -128,7 +136,7 @@ The "New Connection"/"Edit Connection" form is generated from the `fields`, so t
 - **ER diagram in its own SVG**, without a graph library: the layout (layers + virtual nodes for long relations + neighbor averaging) and each piece's SVG live in `media/erdlogic.js`, the same code the screen uses to draw and to export. The integration test exports the PNG through VS Code's own renderer, so you can look at the result.
 - **Generic autocomplete**: it only uses `children()` and the node kinds (container/relation/column), so it works for any driver; the default schema comes from the connection's hints (database/schema/catalog) and from `public`/`dbo`/`main`.
 - **Differences in VS Code's diff editor**, not on a screen of its own: it already aligns, highlights and navigates. Both sides are read into memory (configurable limit).
-- **SSH tunnel in `ssh2`** (outside the bundle, like DuckDB): each connection opens its own tunnel; the driver only sees `127.0.0.1:local-port`.
+- **SSH tunnel in `ssh2`** (outside the bundle, in `node_modules`, like the DuckDB binary): each connection opens its own tunnel; the driver only sees `127.0.0.1:local-port`.
 - **History in memory first**: the list lives in `QueryHistory` and `globalState` only stores it — the echo of the previous write lost entries in quick successive executions.
 
 ## Documentation
