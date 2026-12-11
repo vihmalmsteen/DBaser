@@ -4,6 +4,8 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-11
+
 ### Added
 
 - **System objects in the connection tree**, after the user's and marked *system*: MySQL `information_schema`, `mysql`, `performance_schema` and `sys`; SQL Server `master`, `model`, `msdb`, `tempdb` and the `sys` / `INFORMATION_SCHEMA` schemas; SQLite *System tables* (`sqlite_schema`, `sqlite_sequence`…); DuckDB `information_schema` and `pg_catalog`; MongoDB `admin`, `config`, `local` and `system.*` collections; Databricks `system` catalog and `information_schema`. Their data tab and editable results are read-only.
