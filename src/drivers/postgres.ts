@@ -610,7 +610,13 @@ class PostgresDriver implements Driver {
       primaryKey: cols.filter((c) => c[5] === true).map((c) => String(c[0])),
       foreignKeys: out.map(([name, s, t, cs, rs]) => ({ name: String(name), columns: list(cs), refPath: [String(s), String(t)], refColumns: list(rs) })),
       incoming: inc.map(([name, s, t, cs, rs]) => ({ name: String(name), path: [String(s), String(t)], columns: list(cs), refColumns: list(rs) })),
-      ...(kind === 'v' || kind === 'm' ? { readOnlyReason: t('Views are not editable.') } : kind === 'f' ? { readOnlyReason: t('Foreign tables are read-only here.') } : {}),
+      ...(schema === 'pg_catalog' || schema === 'information_schema'
+        ? { readOnlyReason: t('System objects are read-only here: change them through the query editor.') }
+        : kind === 'v' || kind === 'm'
+          ? { readOnlyReason: t('Views are not editable.') }
+          : kind === 'f'
+            ? { readOnlyReason: t('Foreign tables are read-only here.') }
+            : {}),
     };
   }
 

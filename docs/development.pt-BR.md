@@ -28,13 +28,21 @@ Abra a pasta no VS Code e aperte **F5** (a configuração "Run Extension"): uma 
 
 ## Publicar no Marketplace
 
-O manifesto está pronto: o `publisher` é `vitor-malmsteen` (o id da extensão é `vitor-malmsteen.dbaser`), `repository`, `bugs` e `homepage` apontam para o repositório no GitHub, o `LICENSE.txt` é MIT, a versão é `0.1.0` e `"preview": true` mostra o selo *Preview*. O repositório precisa ser público e conter `media/icon.png`, `assets/` e `docs/`: o `vsce` reescreve as imagens e os links relativos do README para URLs `raw/HEAD` e `blob/HEAD` desse repositório.
+O manifesto está pronto: o `publisher` é `vitor-malmsteen` (o id da extensão é `vitor-malmsteen.dbaser`), `repository`, `bugs` e `homepage` apontam para o repositório no GitHub, o `LICENSE.txt` é MIT, a versão fica no `package.json` e `"preview": true` mostra o selo *Preview*. O repositório precisa ser público e conter `media/icon.png`, `assets/` e `docs/`: o `vsce` reescreve as imagens e os links relativos do README para URLs `raw/HEAD` e `blob/HEAD` desse repositório.
 
-**Opção 1: enviar o arquivo à mão.** Gere com `npm run package:win32-x64`, e na [página de gerenciamento do Marketplace](https://marketplace.visualstudio.com/manage) escolha *New extension → Visual Studio Code* (ou *Update* numa já existente) e arraste o `dbaser-win32-x64-<versão>.vsix` para a janela. Ela valida o manifesto e o publisher; uma versão nova precisa ter `version` maior que a publicada.
+**Automático: empurrar uma tag de versão.** O `.github/workflows/publish.yml` roda quando uma tag `v*` é enviada: confere se a tag bate com a `version` do `package.json`, roda o typecheck e os testes unitários e de navegador, gera o `dbaser-win32-x64-<versão>.vsix` no Windows, **espera a aprovação** no environment `production`, publica com `vsce publish --oidc` e cria a GitHub Release com o `.vsix` e as notas daquela versão no `CHANGELOG.md`. **Não há token**: a política de *Trusted Publishing* do publisher `vitor-malmsteen` (página de gerenciamento do Marketplace) confia nesse arquivo de workflow (`publish.yml`) de `vihmalmsteen/DBaser` rodando no environment `production`, que só aceita tags `v*` e exige um revisor. Renomear o arquivo ou o environment quebra a política.
 
-**Opção 2: publicar pela linha de comando.** Crie um Personal Access Token no Azure DevOps com o escopo **Marketplace → Manage** (todas as organizações acessíveis), rode `npx vsce login vitor-malmsteen` uma vez e depois `npx vsce publish --target win32-x64`. `npx vsce publish --pre-release --target win32-x64` usa o canal de pré-lançamento (convenção: versão menor ímpar para pré-lançamentos).
+1. Numa branch: aumente a `version` do `package.json` acima da publicada, passe as entradas de `[Unreleased]` do `CHANGELOG.md` para `## [<versão>] - <data>`, rode `npm run docs:check`, abra um pull request (o check `build` do CI precisa passar) e faça o merge.
+2. Na `main` atualizada: `git tag v<versão>` e `git push origin v<versão>`.
+3. Na aba *Actions*, abra a execução *Publish* e aprove o deploy em `production`.
 
-A cada versão: aumente `version`, acrescente a entrada no `CHANGELOG.md`, rode `npm run docs:check` e os testes, e gere o pacote de novo. Os editores baseados no VS Code que leem o registro Open VSX (VSCodium e outros) são alimentados à parte com `npx ovsx publish <arquivo>.vsix`.
+**À mão (plano B): enviar o arquivo.** Gere com `npm run package:win32-x64`, e na [página de gerenciamento do Marketplace](https://marketplace.visualstudio.com/manage) escolha *New extension → Visual Studio Code* (ou *Update* numa já existente) e arraste o `dbaser-win32-x64-<versão>.vsix` para a janela. Ela valida o manifesto e o publisher; uma versão nova precisa ter `version` maior que a publicada.
+
+Publicar com token pessoal (`vsce login` / `vsce publish -p`) deixou de ser opção: o Azure DevOps aposentou os PATs globais, o tipo que o Marketplace exigia, em 1º de dezembro de 2026. O canal de pré-lançamento é `vsce publish --pre-release` (convenção: versão menor ímpar para pré-lançamentos); o workflow ainda não o usa.
+
+**Integração contínua** (`.github/workflows/ci.yml`, a cada pull request e push na `main`): `build` roda o typecheck, a checagem das traduções, os testes unitários e de navegador e o `docs:check`, e guarda o `.vsix` como artefato; é o check obrigatório do ruleset da `main`. `integration` dirige a extensão num VS Code baixado pelo `@vscode/test-electron` (as partes de banco são puladas: os runners Windows não têm contêineres Linux). Os rulesets do repositório (`main` só por pull request com o `build` verde; tags `v*` não podem ser movidas nem apagadas) ficam versionados em `.github/rulesets/` e se importam em *Settings → Rules → Rulesets → New ruleset → Import a ruleset*.
+
+Os editores baseados no VS Code que leem o registro Open VSX (VSCodium e outros) são alimentados à parte com `npx ovsx publish <arquivo>.vsix`.
 
 **Mudar o publisher muda o id da extensão**, e o VS Code guarda os dados da extensão por id: conexões, histórico, segredos e rascunhos de consultas sem nome salvos enquanto o id era `local.dbaser` não passam para `vitor-malmsteen.dbaser`.
 
@@ -52,7 +60,7 @@ npm run test:browser      # a grade (também montada num ShadowRoot, várias por
 
 - `test:db` usa contêineres próprios (`dbaser-test-*`; portas 55432 Postgres, 53306 MySQL, 51433 SQL Server, 56379 Redis, 57017 Mongo), sem tocar em outros que você tenha.
   As imagens do SQL Server (~1,5 GB) e do Mongo são grandes. Se os bancos não estiverem de pé, os testes deles são **pulados**, não falham.
-- `test:integration` usa o VS Code instalado (`%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, ou a variável `VSCODE_EXE`);
+- `test:integration` usa o VS Code instalado (`%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, ou a variável `VSCODE_EXE`; sem nenhum dos dois, baixa o estável para `.vscode-test/`, como no CI);
   se os contêineres estiverem de pé, também exercita os bancos pelo bundle real, o formulário de conexão (criar, editar, colar string, testar, copiar string, descobrir em `.env` com um arquivo de verdade no projeto de teste) e os editores de cada linguagem. A **aba de dados** é dirigida de verdade (SQLite e PostgreSQL): a webview responde a "ganchos de teste" (ligados só por `DBASER_TEST_HOOKS=1`) com um retrato da tela, e os testes ordenam, filtram, paginam, editam, salvam, forçam violação de FK, navegam por FK nos dois sentidos e exportam. O que **não** dá para testar assim é a aparência (CSS/layout): isso é olho humano.
 
 ## Arquitetura

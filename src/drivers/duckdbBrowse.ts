@@ -13,12 +13,24 @@ export type Rows = (sql: string, params?: unknown[]) => Promise<unknown[][]>;
 const num = (v: unknown): number => Number(v ?? 0);
 const HERE = `database_name = current_database() AND schema_name = ?`;
 
+/**
+ * Esquemas do sistema que se consultam de qualquer banco (`information_schema.tables`, `pg_catalog.pg_class`): moram no catálogo `system`
+ * e vêm depois dos do usuário, marcados "sistema" (como no PostgreSQL). As views `duckdb_*` (system.main) ficam de fora: o nome do
+ * esquema colidiria com o `main` do usuário, e as funções `duckdb_tables()`... já são o jeito de usá-las.
+ */
+export const SYSTEM_SCHEMAS = ['information_schema', 'pg_catalog'];
+const isSystem = (schema: string): boolean => SYSTEM_SCHEMAS.includes(schema);
+/** Onde procurar os objetos de um esquema: o banco atual, ou o catálogo `system` (lá tudo é "internal"). */
+const where = (schema: string): { here: string; user: string } =>
+  isSystem(schema) ? { here: `database_name = 'system' AND schema_name = ?`, user: 'TRUE' } : { here: HERE, user: 'NOT internal' };
+
 async function schemaGroups(q: Rows, schema: string): Promise<TreeNode[]> {
+  const w = where(schema);
   const [tables, views, sequences] =
     (
       await q(
-        `SELECT (SELECT count(*) FROM duckdb_tables() WHERE ${HERE} AND NOT internal), (SELECT count(*) FROM duckdb_views() WHERE ${HERE} AND NOT internal),
-                (SELECT count(*) FROM duckdb_sequences() WHERE ${HERE})`,
+        `SELECT (SELECT count(*) FROM duckdb_tables() WHERE ${w.here} AND ${w.user}), (SELECT count(*) FROM duckdb_views() WHERE ${w.here} AND ${w.user}),
+                (SELECT count(*) FROM duckdb_sequences() WHERE ${w.here})`,
         [schema, schema, schema],
       )
     )[0] ?? [];
@@ -27,9 +39,10 @@ async function schemaGroups(q: Rows, schema: string): Promise<TreeNode[]> {
 
 async function groupItems(q: Rows, ref: NodeRef): Promise<TreeNode[]> {
   const schema = ref.path[0] ?? '';
+  const w = where(schema);
   switch (groupOf(ref)) {
     case 'tables':
-      return (await q(`SELECT table_name, estimated_size FROM duckdb_tables() WHERE ${HERE} AND NOT internal ORDER BY table_name`, [schema])).map(([name, rows]) => {
+      return (await q(`SELECT table_name, estimated_size FROM duckdb_tables() WHERE ${w.here} AND ${w.user} ORDER BY table_name`, [schema])).map(([name, rows]) => {
         const description = describeRelation({ rows: num(rows), estimate: true });
         return {
           ref: { kind: 'table', path: [schema, String(name)] },
@@ -40,7 +53,7 @@ async function groupItems(q: Rows, ref: NodeRef): Promise<TreeNode[]> {
         } satisfies TreeNode;
       });
     case 'views':
-      return (await q(`SELECT view_name FROM duckdb_views() WHERE ${HERE} AND NOT internal ORDER BY view_name`, [schema])).map(([name]) => ({
+      return (await q(`SELECT view_name FROM duckdb_views() WHERE ${w.here} AND ${w.user} ORDER BY view_name`, [schema])).map(([name]) => ({
         ref: { kind: 'view', path: [schema, String(name)] },
         label: String(name),
         hasChildren: true,
@@ -61,7 +74,9 @@ async function groupItems(q: Rows, ref: NodeRef): Promise<TreeNode[]> {
 export async function browse(q: Rows, parent: NodeRef | undefined, schemas: () => Promise<TreeNode[]>): Promise<TreeNode[]> {
   if (!parent) {
     const current = String((await q('SELECT current_schema()'))[0]?.[0] ?? '');
-    return (await schemas()).map((n) => (n.label === current ? { ...n, description: t('Default') } : n));
+    const user = (await schemas()).map((n) => (n.label === current ? { ...n, description: t('Default') } : n));
+    const system = SYSTEM_SCHEMAS.map((name): TreeNode => ({ ref: { kind: 'schema', path: [name] }, label: name, description: t('system'), hasChildren: true }));
+    return [...user, ...system];
   }
   if (parent.kind === 'schema') return schemaGroups(q, parent.path[0] ?? '');
   if (parent.kind === 'folder') return groupItems(q, parent);
@@ -72,7 +87,8 @@ export async function browse(q: Rows, parent: NodeRef | undefined, schemas: () =
 export async function definition(q: Rows, ref: NodeRef): Promise<string> {
   const [schema = '', name = ''] = ref.path;
   if (ref.kind === 'view') {
-    const text = (await q(`SELECT sql FROM duckdb_views() WHERE ${HERE} AND view_name = ? AND NOT internal`, [schema, name]))[0]?.[0];
+    const w = where(schema);
+    const text = (await q(`SELECT sql FROM duckdb_views() WHERE ${w.here} AND view_name = ? AND ${w.user}`, [schema, name]))[0]?.[0];
     if (typeof text !== 'string') throw new Error(t('Could not find the view {0}.', `${schema}.${name}`));
     return `${text.trim().replace(/;+$/, '')};\n`;
   }

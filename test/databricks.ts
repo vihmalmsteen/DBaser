@@ -389,6 +389,24 @@ describe('Databricks: árvore', () => {
     assert.ok(ws.sql.some((s) => s.includes("table_schema = 'vendas'") && s.includes('`main`.information_schema.tables')));
   });
 
+  it('árvore em detalhe (browse): o catálogo system e o information_schema de cada catálogo aparecem no fim, marcados', async () => {
+    const d = await connected({}, (w) =>
+      w.statements.push(
+        { match: /^SHOW CATALOGS$/, ...rows(['catalog'], [['main'], ['system'], ['hive_metastore'], ['__databricks_internal']]) },
+        { match: /^SHOW SCHEMAS IN `main`$/, ...rows(['databaseName'], [['vendas'], ['information_schema'], ['default']]) },
+        { match: /`main`\.information_schema\.tables WHERE table_schema = 'information_schema'/, ...rows(['table_name', 'table_type'], []) },
+        { match: /^SHOW TABLES IN `main`\.`information_schema`$/, ...rows(['database', 'tableName', 'isTemporary'], [['information_schema', 'tables', false], ['information_schema', 'columns', false]]) },
+      ),
+    );
+    const cats = await d.browse!();
+    assert.deepEqual(cats.map((c) => [c.label, c.description]), [['hive_metastore', undefined], ['main', undefined], ['system', 'system']]);
+    const schemas = await d.browse!(cats[1]!.ref);
+    assert.deepEqual(schemas.map((s) => [s.label, s.description]), [['default', undefined], ['vendas', undefined], ['information_schema', 'system']]);
+    assert.deepEqual((await d.children(cats[1]!.ref)).map((s) => s.label), ['default', 'vendas'], 'o catálogo plano (autocomplete) continua sem ele');
+    const views = await d.browse!(schemas[2]!.ref);
+    assert.deepEqual(views.map((v) => [v.label, v.ref.kind]), [['columns', 'view'], ['tables', 'view']], 'as views do information_schema vêm do SHOW TABLES quando ele não se lista');
+  });
+
   it('hive_metastore (sem information_schema): cai para SHOW TABLES e DESCRIBE TABLE', async () => {
     const d = await connected({}, (w) =>
       w.statements.push(

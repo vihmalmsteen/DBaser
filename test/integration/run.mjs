@@ -16,8 +16,10 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 // DBASER_TEST_LOCALE=pt-br abre o VS Code nesse idioma e roda só a suíte de idioma (npm run test:locale)
 const locale = process.env.DBASER_TEST_LOCALE;
 
-const vscodeExecutablePath =
-  process.env.VSCODE_EXE ?? join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Microsoft VS Code', 'Code.exe');
+const installed = process.env.VSCODE_EXE ?? join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Microsoft VS Code', 'Code.exe');
+// Sem VS Code instalado (runner de CI): o @vscode/test-electron baixa o estável para .vscode-test/ e usa esse.
+const vscodeExecutablePath = existsSync(installed) ? installed : undefined;
+if (!vscodeExecutablePath) console.log('VS Code não encontrado em ' + installed + ': baixando o estável (.vscode-test/)');
 
 // Num idioma que não é o inglês o VS Code só troca o idioma se o pacote de idioma estiver instalado no perfil: copia a lista de pacotes do VS Code do usuário
 // (só leitura; os caminhos apontam para o pacote já instalado) para o perfil temporário deste teste.

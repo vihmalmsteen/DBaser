@@ -17,38 +17,69 @@ const num = (v: unknown): number => Number(v ?? 0);
 /** Tipo como se declara (`varchar(20)`, `decimal(10,2)`); quem chama diz como (o driver já tem essa regra). */
 export type Declared = (name: string, maxLength: number, precision: number, scale: number) => string;
 
-/** Os bancos do usuário com o tamanho (arquivos de dados e de log). */
+/** Bancos do sistema (database_id 1 a 4): vêm depois dos do usuário, marcados "sistema". */
+export const SYSTEM_DATABASES = ['master', 'tempdb', 'model', 'msdb'];
+/** Esquemas do sistema em todo banco (as views de catálogo `sys.*` e as do padrão `INFORMATION_SCHEMA`). */
+export const SYSTEM_SCHEMAS = ['sys', 'INFORMATION_SCHEMA'];
+
+const isSystemDb = (database: string): boolean => SYSTEM_DATABASES.includes(database.toLowerCase());
+const isSystemSchema = (schema: string): boolean => SYSTEM_SCHEMAS.some((s) => s.toLowerCase() === schema.toLowerCase());
+/**
+ * Objetos do sistema contam aqui? Num esquema do sistema (`sys`, `INFORMATION_SCHEMA`) eles são tudo; num banco do sistema (msdb.dbo.sysjobs...)
+ * as tabelas vêm "ms_shipped". Nos bancos e esquemas do usuário continuam de fora (o SQL Server põe alguns ali: sysdiagrams...).
+ */
+export const showsSystemObjects = (database: string, schema: string): boolean => isSystemDb(database) || isSystemSchema(schema);
+
+/** Os bancos com o tamanho (arquivos de dados e de log): os do usuário e, depois, os do sistema. */
 async function databaseNodes(q: Rows, defaultDb: string): Promise<TreeNode[]> {
   const rows = await q(
-    `SELECT d.name, (SELECT SUM(CAST(f.size AS bigint)) * 8192 FROM sys.master_files f WHERE f.database_id = d.database_id)
-     FROM sys.databases d WHERE d.database_id > 4 AND d.state = 0 AND HAS_DBACCESS(d.name) = 1`,
+    `SELECT d.name, (SELECT SUM(CAST(f.size AS bigint)) * 8192 FROM sys.master_files f WHERE f.database_id = d.database_id), CASE WHEN d.database_id <= 4 THEN 1 ELSE 0 END
+     FROM sys.databases d WHERE d.state = 0 AND HAS_DBACCESS(d.name) = 1`,
   );
   const size = new Map(rows.map((r) => [String(r[0]), num(r[1])]));
-  return sortNames([...size.keys()], defaultDb || undefined).map((name) => {
-    const description = joinDescription(formatBytes(size.get(name)), name.toLowerCase() === defaultDb.toLowerCase() ? t('Default') : undefined);
+  const system = new Set(rows.filter((r) => num(r[2]) === 1).map((r) => String(r[0])));
+  const user = sortNames([...size.keys()].filter((n) => !system.has(n)), defaultDb || undefined);
+  const sys = [...system].sort((a, b) => a.localeCompare(b));
+  return [...user, ...sys].map((name) => {
+    const description = joinDescription(
+      formatBytes(size.get(name)),
+      name.toLowerCase() === defaultDb.toLowerCase() ? t('Default') : system.has(name) ? t('system') : undefined,
+    );
     return { ref: { kind: 'database', path: [name] }, label: name, ...(description ? { description } : {}), hasChildren: true } satisfies TreeNode;
   });
 }
 
 async function schemaNodes(q: Rows, database: string): Promise<TreeNode[]> {
-  const rows = await q(`SELECT name FROM ${br(database)}.sys.schemas WHERE schema_id < 16384 AND name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest')`);
-  return sortNames(rows.map((r) => String(r[0])), 'dbo').map((name) => ({
+  const rows = await q(`SELECT name FROM ${br(database)}.sys.schemas WHERE schema_id < 16384 AND name <> 'guest'`);
+  const names = rows.map((r) => String(r[0]));
+  const user = sortNames(names.filter((n) => !isSystemSchema(n)), 'dbo');
+  const sys = names.filter(isSystemSchema).sort((a, b) => a.localeCompare(b));
+  return [...user, ...sys].map((name) => ({
     ref: { kind: 'schema', path: [database, name] },
     label: name,
-    ...(name === 'dbo' ? { description: t('Default') } : {}),
+    ...(name === 'dbo' ? { description: t('Default') } : isSystemSchema(name) ? { description: t('system') } : {}),
     hasChildren: true,
   }));
 }
 
+/** De onde vêm os objetos e o filtro do que é do usuário: `sys.all_objects` inclui os do sistema, `sys.objects` não. */
+function catalog(database: string, schema: string): { objects: string; views: string; shipped: (alias: string) => string } {
+  const db = br(database);
+  return showsSystemObjects(database, schema)
+    ? { objects: `${db}.sys.all_objects`, views: `${db}.sys.all_views`, shipped: () => '1 = 1' }
+    : { objects: `${db}.sys.objects`, views: `${db}.sys.views`, shipped: (alias) => `${alias}.is_ms_shipped = 0` };
+}
+
 async function schemaGroups(q: Rows, database: string, schema: string): Promise<TreeNode[]> {
   const db = br(database);
+  const c = catalog(database, schema);
   const [tables, views, procedures, functions, sequences, triggers] =
     (
       await q(
         `SELECT SUM(CASE WHEN o.type = 'U' THEN 1 ELSE 0 END), SUM(CASE WHEN o.type = 'V' THEN 1 ELSE 0 END),
-                SUM(CASE WHEN o.type IN ('P', 'PC') THEN 1 ELSE 0 END), SUM(CASE WHEN o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN o.type IN ('P', 'PC', 'X') THEN 1 ELSE 0 END), SUM(CASE WHEN o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') THEN 1 ELSE 0 END),
                 SUM(CASE WHEN o.type = 'SO' THEN 1 ELSE 0 END), SUM(CASE WHEN o.type IN ('TR', 'TA') THEN 1 ELSE 0 END)
-         FROM ${db}.sys.objects o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = @s AND o.is_ms_shipped = 0`,
+         FROM ${c.objects} o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = @s AND ${c.shipped('o')}`,
         { s: schema },
       )
     )[0] ?? [];
@@ -70,7 +101,7 @@ const PARAMS = (db: string) => `STUFF((SELECT ', ' + pa.name + ' ' + ty.name + C
     WHEN ty.name IN ('nchar','nvarchar') THEN '(' + CASE WHEN pa.max_length = -1 THEN 'max' ELSE CAST(pa.max_length / 2 AS varchar(10)) END + ')'
     WHEN ty.name IN ('decimal','numeric') THEN '(' + CAST(pa.precision AS varchar(10)) + ',' + CAST(pa.scale AS varchar(10)) + ')' ELSE '' END
     + CASE WHEN pa.is_output = 1 THEN ' OUTPUT' ELSE '' END
-  FROM ${db}.sys.parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id
+  FROM ${db}.sys.all_parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id
   WHERE pa.object_id = o.object_id AND pa.parameter_id > 0 ORDER BY pa.parameter_id FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, '')`;
 
 async function groupItems(q: Rows, ref: NodeRef, declared: Declared): Promise<TreeNode[]> {
@@ -78,6 +109,7 @@ async function groupItems(q: Rows, ref: NodeRef, declared: Declared): Promise<Tr
   const db = br(database);
   const group = groupOf(ref);
   const p = { s: schema };
+  const c = catalog(database, schema);
   switch (group) {
     case 'tables':
       return (
@@ -88,7 +120,7 @@ async function groupItems(q: Rows, ref: NodeRef, declared: Declared): Promise<Tr
                      ON (a.type IN (1, 3) AND a.container_id = pt.hobt_id) OR (a.type = 2 AND a.container_id = pt.partition_id)
                    WHERE pt.object_id = t.object_id) * 8192
            FROM ${db}.sys.tables t JOIN ${db}.sys.schemas s ON s.schema_id = t.schema_id
-           WHERE s.name = @s AND t.is_ms_shipped = 0 ORDER BY t.name`,
+           WHERE s.name = @s AND ${c.shipped('t')} ORDER BY t.name`,
           p,
         )
       ).map(([name, rows, bytes]) => {
@@ -102,7 +134,7 @@ async function groupItems(q: Rows, ref: NodeRef, declared: Declared): Promise<Tr
         } satisfies TreeNode;
       });
     case 'views':
-      return (await q(`SELECT v.name FROM ${db}.sys.views v JOIN ${db}.sys.schemas s ON s.schema_id = v.schema_id WHERE s.name = @s AND v.is_ms_shipped = 0 ORDER BY v.name`, p)).map(([name]) => ({
+      return (await q(`SELECT v.name FROM ${c.views} v JOIN ${db}.sys.schemas s ON s.schema_id = v.schema_id WHERE s.name = @s AND ${c.shipped('v')} ORDER BY v.name`, p)).map(([name]) => ({
         ref: { kind: 'view', path: [database, schema, String(name)] },
         label: String(name),
         hasChildren: true,
@@ -110,8 +142,8 @@ async function groupItems(q: Rows, ref: NodeRef, declared: Declared): Promise<Tr
     case 'procedures':
       return (
         await q(
-          `SELECT o.name, ${PARAMS(db)} FROM ${db}.sys.objects o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
-           WHERE s.name = @s AND o.type IN ('P', 'PC') AND o.is_ms_shipped = 0 ORDER BY o.name`,
+          `SELECT o.name, ${PARAMS(db)} FROM ${c.objects} o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
+           WHERE s.name = @s AND o.type IN ('P', 'PC', 'X') AND ${c.shipped('o')} ORDER BY o.name`,
           p,
         )
       ).map(([name, params]) => ({
@@ -126,9 +158,9 @@ async function groupItems(q: Rows, ref: NodeRef, declared: Declared): Promise<Tr
                   (SELECT ty.name + CASE WHEN ty.name IN ('char','varchar','binary','varbinary') THEN '(' + CASE WHEN pa.max_length = -1 THEN 'max' ELSE CAST(pa.max_length AS varchar(10)) END + ')'
                      WHEN ty.name IN ('nchar','nvarchar') THEN '(' + CASE WHEN pa.max_length = -1 THEN 'max' ELSE CAST(pa.max_length / 2 AS varchar(10)) END + ')'
                      WHEN ty.name IN ('decimal','numeric') THEN '(' + CAST(pa.precision AS varchar(10)) + ',' + CAST(pa.scale AS varchar(10)) + ')' ELSE '' END
-                   FROM ${db}.sys.parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id WHERE pa.object_id = o.object_id AND pa.parameter_id = 0)
-           FROM ${db}.sys.objects o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
-           WHERE s.name = @s AND o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') AND o.is_ms_shipped = 0 ORDER BY o.name`,
+                   FROM ${db}.sys.all_parameters pa JOIN ${db}.sys.types ty ON ty.user_type_id = pa.user_type_id WHERE pa.object_id = o.object_id AND pa.parameter_id = 0)
+           FROM ${c.objects} o JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
+           WHERE s.name = @s AND o.type IN ('FN', 'IF', 'TF', 'FS', 'FT') AND ${c.shipped('o')} ORDER BY o.name`,
           p,
         )
       ).map(([name, type, params, returns]) => ({
@@ -172,7 +204,7 @@ async function groupItems(q: Rows, ref: NodeRef, declared: Declared): Promise<Tr
           `SELECT tr.name, parent.name, tr.is_disabled, tr.is_instead_of_trigger,
                   STUFF((SELECT ', ' + LOWER(e.type_desc) FROM ${db}.sys.trigger_events e WHERE e.object_id = tr.object_id FOR XML PATH('')), 1, 2, '')
            FROM ${db}.sys.triggers tr JOIN ${db}.sys.objects parent ON parent.object_id = tr.parent_id JOIN ${db}.sys.schemas s ON s.schema_id = parent.schema_id
-           WHERE tr.parent_class = 1 AND s.name = @s AND tr.is_ms_shipped = 0 ORDER BY tr.name`,
+           WHERE tr.parent_class = 1 AND s.name = @s AND ${c.shipped('tr')} ORDER BY tr.name`,
           p,
         )
       ).map(([name, table, disabled, instead, events]) => ({
@@ -195,7 +227,7 @@ export async function browse(q: Rows, parent: NodeRef | undefined, options: { de
   return [];
 }
 
-/** O texto guardado do objeto (`sys.sql_modules`); sequências e tipos são montados do catálogo. */
+/** O texto guardado do objeto (`sys.all_sql_modules`: também o das rotinas e views do sistema); sequências e tipos são montados do catálogo. */
 export async function definition(q: Rows, ref: NodeRef, declared: Declared): Promise<string> {
   const [database = '', schema = '', name = ''] = ref.path;
   const db = br(database);
@@ -208,7 +240,7 @@ export async function definition(q: Rows, ref: NodeRef, declared: Declared): Pro
     case 'trigger': {
       const text = (
         await q(
-          `SELECT m.definition FROM ${db}.sys.sql_modules m JOIN ${db}.sys.objects o ON o.object_id = m.object_id JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
+          `SELECT m.definition FROM ${db}.sys.all_sql_modules m JOIN ${db}.sys.all_objects o ON o.object_id = m.object_id JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
            WHERE s.name = @s AND o.name = @n`,
           p,
         )

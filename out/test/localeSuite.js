@@ -41,7 +41,7 @@ var package_default = {
   name: "dbaser",
   displayName: "DBaser - Database Client",
   description: "%description%",
-  version: "0.1.0",
+  version: "0.1.2",
   publisher: "vitor-malmsteen",
   license: "MIT",
   repository: {

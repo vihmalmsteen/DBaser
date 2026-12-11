@@ -76,15 +76,17 @@ Cada banco SQL ganha **pastas por tipo de objeto**, com a **contagem** na descri
 | Banco | O que há dentro |
 |---|---|
 | **PostgreSQL** | o banco (tamanho e o comentário que ele tem) → **Esquemas** *n* (os seus primeiro, `public` marcado **Padrão**, `information_schema` e `pg_catalog` por último, como **sistema**) e **Servidores Externos** → no esquema: **Tabelas**, **Tabelas externas**, **Visualizações**, **Visões materializadas**, **Procedimentos Armazenados**, **Funções** (com a assinatura: `dobro(x integer)` `→ integer`; cada sobrecarga é um item), **Sequências** e **Tipos** (enum, domínio, composto, intervalo) |
-| **MySQL** | o banco (tamanho; **Padrão** no que a conexão abre) → **Tabelas**, **Visualizações**, **Procedimentos Armazenados**, **Funções**, **Triggers** (`Before insert em clientes`) e **Eventos** (`a cada 1 day, enabled`) |
-| **SQL Server** | o banco (tamanho) → esquema (`dbo` **Padrão**) → **Tabelas**, **Visualizações**, **Procedimentos Armazenados**, **Funções**, **Sequências**, **Tipos** (alias e de tabela) e **Triggers** (`After insert, update em clientes`); procedimentos e funções com os parâmetros no nome |
-| **SQLite** | **Tabelas** (tamanho da tabela + índices), **Visualizações** e **Triggers** |
-| **DuckDB** | esquema (`main` **Padrão**) → **Tabelas** (`~2 mil linhas`), **Visualizações** e **Sequências** |
-| Redis, MongoDB, Databricks, arquivos (CSV/Parquet/Excel) | como antes: não têm esses objetos |
+| **MySQL** | o banco (tamanho; **Padrão** no que a conexão abre; `information_schema`, `mysql`, `performance_schema` e `sys` por último, como **sistema**) → **Tabelas**, **Visualizações**, **Procedimentos Armazenados**, **Funções**, **Triggers** (`Before insert em clientes`) e **Eventos** (`a cada 1 day, enabled`) |
+| **SQL Server** | o banco (tamanho; `master`, `model`, `msdb` e `tempdb` por último, como **sistema**) → esquema (`dbo` **Padrão**; `INFORMATION_SCHEMA` e `sys` por último, como **sistema**) → **Tabelas**, **Visualizações**, **Procedimentos Armazenados**, **Funções**, **Sequências**, **Tipos** (alias e de tabela) e **Triggers** (`After insert, update em clientes`); procedimentos e funções com os parâmetros no nome |
+| **SQLite** | **Tabelas** (tamanho da tabela + índices), **Visualizações**, **Triggers** e **Tabelas do sistema** (`sqlite_schema` e as internas que o arquivo tiver: `sqlite_sequence`, `sqlite_stat1`…) |
+| **DuckDB** | esquema (`main` **Padrão**; `information_schema` e `pg_catalog` por último, como **sistema**) → **Tabelas** (`~2 mil linhas`), **Visualizações** e **Sequências** |
+| **MongoDB** | bancos → coleções e views (campos amostrados dos documentos); `admin`, `config` e `local` e as coleções `system.*` por último, como **sistema** |
+| **Databricks** | catálogos → esquemas → tabelas e views; o catálogo `system` e o `information_schema` de cada catálogo por último, como **sistema** |
+| Redis, arquivos (CSV/Parquet/Excel) | como antes: não têm esses objetos |
 
 - **`~`** na frente do número de linhas é **estimativa do servidor** (`pg_class.reltuples` no PostgreSQL, InnoDB no MySQL, DuckDB); a contagem exata é um `SELECT count(*)`. No SQL Server vem de `sys.partitions` (sem `~`) e no SQLite **não há linhas**: `count(*)` leria a tabela inteira. O tooltip da tabela diz de onde vem o número. Tamanho: tabela + índices (+ TOAST/LOB onde existem).
 - No PostgreSQL, o que veio de uma **extensão** (`pgcrypto` põe uma centena de funções em `public`) não entra em Funções nem em Tipos, e os tipos são os que você criou (enum, domínio, composto, intervalo — não os tipos de linha das tabelas nem os arrays).
-- Os **esquemas do sistema** só aparecem no PostgreSQL (`information_schema`, `pg_catalog`); nos outros bancos continuam escondidos.
+- **Objetos do sistema** (bancos, esquemas e tabelas do próprio motor) vêm **depois dos seus**, marcados **sistema**, para dar para navegar em `information_schema.tables` ou `mysql.user` sem que eles atrapalhem. Abrem como os outros (colunas, prévia, aba de dados, definição de views e rotinas do sistema), mas a **aba de dados e o resultado editável ficam somente leitura** neles: altere o sistema pelo editor de consultas. O autocomplete e o diagrama ER continuam ignorando-os.
 - O **autocomplete e o diagrama ER** continuam lendo a lista plana (tabelas direto sob o esquema/banco): as pastas são só da barra lateral. Abrir dados, prévia, comparar dados e o diagrama funcionam pelos mesmos nós de tabela de sempre.
 
 ### Ver definição

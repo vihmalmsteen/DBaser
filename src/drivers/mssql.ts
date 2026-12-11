@@ -20,7 +20,7 @@ import { planText } from '../core/explain';
 import { mssqlDialect } from '../core/dialects';
 import { toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
-import { browse as mssqlBrowse, definition as mssqlDefinition } from './mssqlBrowse';
+import { browse as mssqlBrowse, definition as mssqlDefinition, showsSystemObjects } from './mssqlBrowse';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -252,9 +252,9 @@ class MsSqlDriver implements Driver {
               CASE WHEN EXISTS (
                 SELECT 1 FROM ${db}.sys.index_columns ic JOIN ${db}.sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
                 WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id) THEN 1 ELSE 0 END
-       FROM ${db}.sys.columns c
+       FROM ${db}.sys.all_columns c
        JOIN ${db}.sys.types t ON t.user_type_id = c.user_type_id
-       JOIN ${db}.sys.objects o ON o.object_id = c.object_id
+       JOIN ${db}.sys.all_objects o ON o.object_id = c.object_id
        JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
        WHERE s.name = @s AND o.name = @t ORDER BY c.column_id`,
       { s: path[1]!, t: path[2]! },
@@ -607,9 +607,9 @@ class MsSqlDriver implements Driver {
               CASE WHEN EXISTS (
                 SELECT 1 FROM ${db}.sys.index_columns ic JOIN ${db}.sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
                 WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id) THEN 1 ELSE 0 END
-       FROM ${db}.sys.columns c
+       FROM ${db}.sys.all_columns c
        JOIN ${db}.sys.types t ON t.user_type_id = c.user_type_id
-       JOIN ${db}.sys.objects o ON o.object_id = c.object_id
+       JOIN ${db}.sys.all_objects o ON o.object_id = c.object_id
        JOIN ${db}.sys.schemas s ON s.schema_id = o.schema_id
        WHERE s.name = @s AND o.name = @t ORDER BY c.column_id`,
       params,
@@ -655,7 +655,11 @@ class MsSqlDriver implements Driver {
       primaryKey: cols.filter((c) => Number(c[10]) === 1).map((c) => String(c[0])),
       foreignKeys: out.map((g) => ({ name: g.name, columns: g.columns, refPath: g.path, refColumns: g.refColumns })),
       incoming: inc.map((g) => ({ name: g.name, path: g.path, columns: g.columns, refColumns: g.refColumns })),
-      ...(String(cols[0]![9]).trim() === 'V' ? { readOnlyReason: t('Views are not editable.') } : {}),
+      ...(showsSystemObjects(dbName, schema)
+        ? { readOnlyReason: t('System objects are read-only here: change them through the query editor.') }
+        : String(cols[0]![9]).trim() === 'V'
+          ? { readOnlyReason: t('Views are not editable.') }
+          : {}),
     };
   }
 

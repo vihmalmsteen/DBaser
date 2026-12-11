@@ -101,6 +101,9 @@ function convert(v: unknown, type: string): JsonValue {
 }
 
 const ident = (name: string) => `\`${name.replace(/`/g, '``')}\``;
+/** O catálogo das tabelas de sistema do Unity Catalog e o esquema de metadados de cada catálogo: na árvore, no fim e marcados "sistema". */
+const SYSTEM_CATALOG = 'system';
+const SYSTEM_SCHEMA = 'information_schema';
 const literal = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 /** Aceita o host puro ou colado como URL (https://adb-….azuredatabricks.net/?o=123). */
@@ -294,6 +297,30 @@ export class DatabricksDriver implements Driver {
     }
   }
 
+  /**
+   * A árvore: a lista do `children` (que o autocomplete usa) com o que é do sistema no fim e marcado "sistema": o catálogo `system` (tabelas
+   * de sistema do Unity Catalog) e o `information_schema` de cada catálogo.
+   */
+  async browse(parent?: NodeRef): Promise<TreeNode[]> {
+    const path = parent?.path ?? [];
+    if (path.length === 1) {
+      const names = await this.schemaNames(path[0]!);
+      const node = (name: string): TreeNode => ({ ref: { kind: 'schema', path: [path[0]!, name] }, label: name, hasChildren: true });
+      return [
+        ...names.filter((n) => n !== SYSTEM_SCHEMA).map(node),
+        ...names.filter((n) => n === SYSTEM_SCHEMA).map((n) => ({ ...node(n), description: t('system') })),
+      ];
+    }
+    const nodes = await this.children(parent);
+    if (path.length > 0) return nodes;
+    return [...nodes.filter((n) => n.label !== SYSTEM_CATALOG), ...nodes.filter((n) => n.label === SYSTEM_CATALOG).map((n) => ({ ...n, description: t('system') }))];
+  }
+
+  /** Os esquemas de um catálogo, em ordem (com o information_schema). */
+  private async schemaNames(catalog: string): Promise<string[]> {
+    return (await this.rows(`SHOW SCHEMAS IN ${ident(catalog)}`)).map((r) => String(r[0])).sort(byName);
+  }
+
   async children(parent?: NodeRef): Promise<TreeNode[]> {
     const path = parent?.path ?? [];
     if (path.length === 0) {
@@ -305,11 +332,8 @@ export class DatabricksDriver implements Driver {
         .map((name) => ({ ref: { kind: 'database', path: [name] }, label: name, hasChildren: true }));
     }
     if (path.length === 1) {
-      const rows = await this.rows(`SHOW SCHEMAS IN ${ident(path[0]!)}`);
-      return rows
-        .map((r) => String(r[0]))
-        .filter((n) => n !== 'information_schema')
-        .sort(byName)
+      return (await this.schemaNames(path[0]!))
+        .filter((n) => n !== SYSTEM_SCHEMA)
         .map((name) => ({ ref: { kind: 'schema', path: [path[0]!, name] }, label: name, hasChildren: true }));
     }
     if (path.length === 2) return this.listTables(path[0]!, path[1]!);
@@ -323,11 +347,13 @@ export class DatabricksDriver implements Driver {
       const rows = await this.rows(
         `SELECT table_name, table_type FROM ${ident(catalog)}.information_schema.tables WHERE table_schema = ${literal(schema)} ORDER BY table_name`,
       );
+      // as views do próprio information_schema podem não se listar nele: aí vale o SHOW TABLES
+      if (rows.length === 0 && schema === SYSTEM_SCHEMA) throw new Error('empty'); // (interno: cai no catch)
       tables = rows.map((r) => ({ name: String(r[0]), view: /VIEW/i.test(String(r[1])), note: /^(MANAGED|BASE TABLE)$/i.test(String(r[1])) ? undefined : String(r[1]).toLowerCase() }));
     } catch {
       // hive_metastore e afins não têm information_schema
       const rows = await this.rows(`SHOW TABLES IN ${ident(catalog)}.${ident(schema)}`);
-      tables = rows.map((r) => ({ name: String(r[1]), view: false })).sort((a, b) => byName(a.name, b.name));
+      tables = rows.map((r) => ({ name: String(r[1]), view: schema === SYSTEM_SCHEMA })).sort((a, b) => byName(a.name, b.name));
     }
     return tables.map((t) => ({
       ref: { kind: t.view ? 'view' : 'table', path: [catalog, schema, t.name] },
@@ -344,6 +370,7 @@ export class DatabricksDriver implements Driver {
         `SELECT column_name, full_data_type, is_nullable FROM ${ident(catalog)}.information_schema.columns
          WHERE table_schema = ${literal(schema)} AND table_name = ${literal(table)} ORDER BY ordinal_position`,
       );
+      if (rows.length === 0) throw new Error('empty'); // views do sistema: o DESCRIBE conhece
       cols = rows.map((r) => ({ name: String(r[0]), type: String(r[1]), notNull: String(r[2]).toUpperCase() === 'NO' }));
     } catch {
       const rows = await this.rows(`DESCRIBE TABLE ${ident(catalog)}.${ident(schema)}.${ident(table)}`);

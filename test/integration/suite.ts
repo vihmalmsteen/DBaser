@@ -170,7 +170,7 @@ export async function run(): Promise<void> {
   const sqEl = (await api.tree.getChildren()).find((e) => e.type === 'connection' && e.config.id === sq.id)!;
   // a árvore em detalhe: pastas por tipo de objeto, com a contagem (Tabelas 1, Visualizações e Triggers vazias)
   const sqGroups = await api.tree.getChildren(sqEl);
-  assert.deepEqual(sqGroups.map((e) => e.type === 'node' && [e.node.label, e.node.description]), [['Tables', '1'], ['Database views', undefined], ['Triggers', undefined]]);
+  assert.deepEqual(sqGroups.map((e) => e.type === 'node' && [e.node.label, e.node.description]), [['Tables', '1'], ['Database views', undefined], ['Triggers', undefined], ['System tables', '1']]);
   assert.equal(api.tree.getTreeItem(sqGroups[0]!).contextValue, 'folder');
   assert.equal((api.tree.getTreeItem(sqGroups[0]!).iconPath as vscode.ThemeIcon).id, 'table');
   assert.equal(api.tree.getTreeItem(sqGroups[1]!).collapsibleState, vscode.TreeItemCollapsibleState.None, 'pasta vazia não tem seta');
@@ -225,7 +225,7 @@ export async function run(): Promise<void> {
       // desconectado, expandir conecta sozinho (como sempre foi): o estado acompanha
       await vscode.commands.executeCommand('dbaser.disconnect', sqEl);
       assert.equal(api.manager.status(sq.id), 'disconnected');
-      assert.deepEqual((await api.tree.getChildren(await el(sq.id))).map((e) => e.type === 'node' && e.node.label), ['Tables', 'Database views', 'Triggers']);
+      assert.deepEqual((await api.tree.getChildren(await el(sq.id))).map((e) => e.type === 'node' && e.node.label), ['Tables', 'Database views', 'Triggers', 'System tables']);
       assert.equal(api.manager.status(sq.id), 'connected', 'ler a árvore reconectou');
 
       // falha ao conectar: mensagem, fica desconectada, "!" vermelho com o motivo; consertar e conectar tira o "!"
@@ -297,7 +297,7 @@ export async function run(): Promise<void> {
     api.tree.refresh();
     const sqNow = (await api.tree.getChildren()).find((e) => e.type === 'connection' && e.config.id === sq.id)!;
     const groups = await api.tree.getChildren(sqNow);
-    assert.deepEqual(groups.map((e) => e.type === 'node' && [e.node.label, e.node.description]), [['Tables', '1'], ['Database views', '1'], ['Triggers', '1']]);
+    assert.deepEqual(groups.map((e) => e.type === 'node' && [e.node.label, e.node.description]), [['Tables', '1'], ['Database views', '1'], ['Triggers', '1'], ['System tables', '1']]);
     const trg = (await api.tree.getChildren(groups[2]!))[0]!;
     assert.equal(api.tree.getTreeItem(trg).contextValue, 'trigger');
     assert.equal((api.tree.getTreeItem(trg).iconPath as vscode.ThemeIcon).id, 'zap');

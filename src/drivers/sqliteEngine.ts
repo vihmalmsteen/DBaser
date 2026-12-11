@@ -79,7 +79,11 @@ export class SqliteEngine {
     const db = this.conn();
     const table = ref.path[0];
     if (!table) throw new Error(t('Invalid table.'));
-    const master = db.prepare(`SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')`).get(table);
+    // sqlite_schema (e o apelido sqlite_master) não aparece nele mesmo: as tabelas internas do SQLite valem se o pragma as conhece
+    const system = /^sqlite_/i.test(table);
+    const master =
+      db.prepare(`SELECT type FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')`).get(table) ??
+      (system && db.prepare('SELECT 1 AS ok FROM pragma_table_xinfo(?) LIMIT 1').get(table) ? { type: 'table' } : undefined);
     if (!master) throw new Error(t('Table not found: {0}', table));
     const cols = db
       .prepare(`SELECT name, type, "notnull" AS nn, dflt_value AS dflt, pk, hidden FROM pragma_table_xinfo(?) WHERE hidden <> 1 ORDER BY cid`)
@@ -134,7 +138,11 @@ export class SqliteEngine {
       primaryKey: pkCols.map((c) => String(c.name)),
       foreignKeys,
       incoming,
-      ...(master.type === 'view' ? { readOnlyReason: t('Views are not editable.') } : {}),
+      ...(system
+        ? { readOnlyReason: t('System objects are read-only here: change them through the query editor.') }
+        : master.type === 'view'
+          ? { readOnlyReason: t('Views are not editable.') }
+          : {}),
     };
   }
 

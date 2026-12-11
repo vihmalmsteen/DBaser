@@ -246,6 +246,24 @@ describe('MongoDB (contrato do driver)', async () => {
     assert.equal(byName.saldo, 'decimal');
   });
 
+  it('árvore em detalhe: bancos do sistema (admin, config, local) e coleções system.* no fim, marcados; o catálogo plano continua sem eles; só leitura na grade', async () => {
+    const root = await d.browse!();
+    const system = root.filter((n) => n.description === 'system');
+    assert.ok(system.length >= 2 && system.every((n) => ['admin', 'config', 'local'].includes(n.label)), JSON.stringify(names(root)));
+    assert.deepEqual(names(root).slice(-system.length), names(system), 'no fim');
+    assert.deepEqual(names(root).slice(0, -system.length), names(await d.children()), 'o resto é o catálogo plano');
+    const admin = await d.browse!(root.find((n) => n.label === 'admin')!.ref);
+    const version = admin.find((n) => n.label === 'system.version');
+    assert.ok(version, JSON.stringify(names(admin)));
+    assert.equal(version!.description, 'system');
+    const mine = await d.browse!(root.find((n) => n.label === 'dbaser_t')!.ref);
+    assert.deepEqual(mine.map((c) => [c.label, c.description ?? '']), [['cliente', ''], ['grandes', ''], ['pedido', ''], ['system.views', 'system']]);
+    const page = await d.records!.read(version!.ref, { filter: '', sort: [], page: 0, pageSize: 10 });
+    assert.match(page.readOnlyReason!, /System objects are read-only/);
+    await assert.rejects(d.records!.write(version!.ref, { updates: [], inserts: [{ x: '1' }], deletes: [] }), /System objects are read-only/);
+    assert.equal((await d.records!.read(mine[0]!.ref, { filter: '', sort: [], page: 0, pageSize: 10 })).readOnlyReason, undefined);
+  });
+
   it('find com sort/limit/projeção, findOne, count, distinct, aggregate', async () => {
     const r = await run('db.cliente.find({}).sort({ nome: -1 }).limit(2)');
     assert.deepEqual(r.rows.map((row) => row[r.columns.findIndex((c) => c.name === 'nome')]), ['Carla', 'Bruno']);

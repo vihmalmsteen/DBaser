@@ -6,6 +6,7 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 
 ### Added
 
+- **System objects in the connection tree**, after the user's and marked *system*: MySQL `information_schema`, `mysql`, `performance_schema` and `sys`; SQL Server `master`, `model`, `msdb`, `tempdb` and the `sys` / `INFORMATION_SCHEMA` schemas; SQLite *System tables* (`sqlite_schema`, `sqlite_sequence`…); DuckDB `information_schema` and `pg_catalog`; MongoDB `admin`, `config`, `local` and `system.*` collections; Databricks `system` catalog and `information_schema`. Their data tab and editable results are read-only.
 - **Foreign-key peek in query results** (bottom panel and notebook outputs): a `SELECT` of one table shows the relationship icon on foreign-key cells, peeks at the referenced record in the same floating panel as the data tab, and offers *Go to the referenced record* / *Referencing records* (also Ctrl+click). Works when every column of the key is in the result, even without the primary key.
 
 ### Changed
