@@ -7,6 +7,7 @@
 #
 # Release: bump `version` in package.json and move the CHANGELOG "Unreleased" entries under the new version (in a pull request),
 # merge, then `git tag v<version> && git push origin v<version>`, and approve the deployment in the Actions tab.
+# The `v` is required: a tag such as `0.1.2` (the default the Releases page suggests) does not start this workflow.
 name: Publish
 
 on:
@@ -95,5 +96,10 @@ jobs:
             on && /^## \[/ { exit }
             on { print }
           ' CHANGELOG.md > notes.md
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # a release made by hand for this tag: keep its title and notes, attach the .vsix
+            gh release upload "$GITHUB_REF_NAME" dbaser-win32-x64-*.vsix --repo "$GITHUB_REPOSITORY" --clobber
+            exit 0
+          fi
           if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
           gh release create "$GITHUB_REF_NAME" dbaser-win32-x64-*.vsix --repo "$GITHUB_REPOSITORY" --title "DBaser $version" "${notes[@]}"
