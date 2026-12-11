@@ -1237,7 +1237,8 @@ export async function run(): Promise<void> {
     none.panel.dispose();
   }
 
-  // Databricks: o SDK (externo ao bundle) carrega no host do VS Code, e host inexistente falha na hora (checagem de DNS)
+  // Databricks: o SDK (out/vendor/databricks-sql.js, fora do bundle principal) carrega no host do VS Code, e host inexistente
+  // falha na hora (checagem de DNS)
   const sdk = require('@databricks/sql') as { DBSQLClient: new () => object };
   assert.equal(typeof sdk.DBSQLClient, 'function');
   assert.ok(new sdk.DBSQLClient());

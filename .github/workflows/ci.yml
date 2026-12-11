@@ -1,8 +1,9 @@
 # CI: every pull request and every push to main.
 # - `build` is the required status check of the "Protect main" ruleset (.github/rulesets/main.json): typecheck, translations,
 #   unit tests, browser tests (Edge that comes with the runner), docs, and the .vsix as an artifact.
-# - `integration` drives the extension inside a real VS Code (downloaded by @vscode/test-electron). The database parts skip here
-#   (no containers on Windows runners); run `npm run test:db` and `npm run test:integration` locally with Docker for those.
+# - `integration` drives the packaged extension (the unpacked .vsix) inside a real VS Code (downloaded by @vscode/test-electron).
+#   The database parts skip here (no containers on Windows runners); run `npm run test:db` and `npm run test:integration` locally
+#   with Docker for those.
 name: CI
 
 on:
@@ -65,5 +66,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # the tests run against the contents of the .vsix (node_modules without the devDependencies), as the extension is installed
+      - name: Package
+        run: npx vsce package --target win32-x64 --out dbaser.vsix
+      - name: Unpack the package
+        run: |
+          Rename-Item dbaser.vsix dbaser.zip
+          Expand-Archive dbaser.zip "$env:RUNNER_TEMP\vsix"
       - name: Integration tests (isolated VS Code, temporary profile)
         run: npm run test:integration
+        env:
+          DBASER_EXTENSION_PATH: ${{ runner.temp }}\vsix\extension

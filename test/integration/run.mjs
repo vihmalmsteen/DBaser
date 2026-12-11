@@ -1,5 +1,5 @@
 // Abre um VS Code isolado (perfil e extensões em pasta temporária, outras extensões desligadas) e roda out/test/suite.js lá dentro.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,16 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 
 // DBASER_TEST_LOCALE=pt-br abre o VS Code nesse idioma e roda só a suíte de idioma (npm run test:locale)
 const locale = process.env.DBASER_TEST_LOCALE;
+
+// DBASER_EXTENSION_PATH=<pasta> roda a suíte contra outra cópia da extensão: a pasta extension/ de um .vsix descompactado confere
+// o pacote como ele é instalado (sem as devDependencies em node_modules). A suíte é copiada para <pasta>/out/test/: o VS Code dá
+// a cada extensão o seu objeto `vscode`, escolhido pelo caminho do arquivo, e a suíte troca funções dele (showErrorMessage...)
+// que a extensão precisa ver.
+const extensionPath = process.env.DBASER_EXTENSION_PATH ? resolve(process.env.DBASER_EXTENSION_PATH) : root;
+if (extensionPath !== root) {
+  console.log('Extensão testada: ' + extensionPath);
+  cpSync(join(root, 'out', 'test'), join(extensionPath, 'out', 'test'), { recursive: true });
+}
 
 const installed = process.env.VSCODE_EXE ?? join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Microsoft VS Code', 'Code.exe');
 // Sem VS Code instalado (runner de CI): o @vscode/test-electron baixa o estável para .vscode-test/ e usa esse.
@@ -34,8 +44,8 @@ if (locale) {
 try {
   await runTests({
     vscodeExecutablePath,
-    extensionDevelopmentPath: root,
-    extensionTestsPath: join(root, 'out', 'test', locale ? 'localeSuite.js' : 'suite.js'),
+    extensionDevelopmentPath: extensionPath,
+    extensionTestsPath: join(extensionPath, 'out', 'test', locale ? 'localeSuite.js' : 'suite.js'),
     extensionTestsEnv: { DBASER_TEST_HOOKS: '1' }, // liga os ganchos de teste da webview do grid
     launchArgs: [
       workspace,

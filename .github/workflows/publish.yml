@@ -7,7 +7,8 @@
 #
 # Release: bump `version` in package.json and move the CHANGELOG "Unreleased" entries under the new version (in a pull request),
 # merge, then `git tag v<version> && git push origin v<version>`, and approve the deployment in the Actions tab.
-# The `v` is required: a tag such as `0.1.2` (the default the Releases page suggests) does not start this workflow.
+# The `v` is required: a tag such as `0.1.2` does not start this workflow. A release published on the Releases page with a new
+# `v<version>` tag also starts it (the tag is created then); the .vsix is attached to that release.
 name: Publish
 
 on:
