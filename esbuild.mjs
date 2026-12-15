@@ -1,0 +1,113 @@
+import esbuild from 'esbuild';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+
+const watch = process.argv.includes('--watch');
+const withTests = process.argv.includes('--tests');
+
+// SDKs grandes que a extensão só carrega na 1ª conexão do tipo: cada um vira um arquivo próprio em out/vendor/ (fora do bundle
+// principal, para não pesar a ativação) e o `require('<pacote>')` do código passa a apontar para esse arquivo. Assim o pacote
+// da extensão não leva os milhares de arquivos de node_modules deles (o vsce avisa acima de 100 arquivos .js). O que é nativo
+// (.node) não entra no arquivo: fica em node_modules, e por isso está em `dependencies` no package.json.
+const VENDOR = {
+  // DuckDB: a API em JS vai no arquivo; o binário (@duckdb/node-bindings + o pacote da plataforma) fica em node_modules.
+  '@duckdb/node-api': { file: 'duckdb-node-api.js', external: ['@duckdb/node-bindings'] },
+  // Databricks: o lz4-napi (nativo; descomprime resultados) fica em node_modules. O "kernel" nativo do SDK só é carregado com a
+  // opção interna `useKernel`, que o DBaser não liga: não vai no pacote. O `punycode` embutido do Node (pedido pelo node-fetch)
+  // vira o pacote `punycode/`, de mesma API: fora de node_modules o do Node gera o aviso DEP0040 no log do host.
+  '@databricks/sql': { file: 'databricks-sql.js', external: ['lz4-napi', '@databricks/databricks-sql-kernel-*'], alias: { punycode: 'punycode/' } },
+};
+
+/** `require('<pacote de VENDOR>')` vira `require('<relativo>/vendor/<arquivo>')`, relativo ao arquivo gerado (out/ ou out/test/). */
+const vendorRedirect = (outfile) => ({
+  name: 'vendor-redirect',
+  setup(build) {
+    build.onResolve({ filter: /^(@duckdb\/node-api|@databricks\/sql)$/ }, (args) => {
+      const path = relative(dirname(outfile), join('out', 'vendor', VENDOR[args.path].file)).replaceAll('\\', '/');
+      return { path: path.startsWith('.') ? path : './' + path, external: true };
+    });
+  },
+});
+
+const common = {
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node20',
+  sourcemap: true,
+  metafile: true,
+  external: [
+    // `vscode` vem do host.
+    'vscode',
+    // SSH (túnel): dependências nativas opcionais, carregado de node_modules na 1ª conexão com túnel.
+    'ssh2', 'cpu-features',
+    // Dependências opcionais do driver do MongoDB (o driver as carrega em try/catch quando existem).
+    'kerberos', '@mongodb-js/zstd', 'snappy', 'socks', 'aws4', 'gcp-metadata', 'mongodb-client-encryption', '@aws-sdk/credential-providers',
+  ],
+  logLevel: 'info',
+};
+const node = (entry, outfile) => ({ entryPoints: [entry], outfile, ...common, plugins: [vendorRedirect(outfile)] });
+
+// O que vai no pacote da extensão.
+const shipped = [
+  node('src/extension/extension.ts', 'out/extension.js'),
+  // Processo filho do SQLite (node:sqlite é síncrono; ver src/drivers/sqlite.ts).
+  node('src/drivers/sqliteWorker.ts', 'out/sqliteWorker.js'),
+  // Renderizador das saídas de notebook (roda no iframe do notebook: ESM de navegador; o CSS da grade entra como texto).
+  { entryPoints: ['renderer/index.mjs'], outfile: 'out/notebookRenderer.js', bundle: true, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text' }, metafile: true, logLevel: 'info' },
+  ...Object.entries(VENDOR).map(([pkg, v]) => ({
+    entryPoints: [pkg],
+    outfile: 'out/vendor/' + v.file,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node20',
+    external: v.external,
+    alias: v.alias,
+    metafile: true,
+    logLevel: 'info',
+  })),
+];
+const tests = withTests ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js')] : [];
+
+/**
+ * Os arquivos gerados embutem código de terceiros sem os LICENSE que esses pacotes trazem em node_modules: junta os avisos de
+ * licença de cada pacote embutido em out/third-party-notices.txt (vai no pacote da extensão).
+ */
+function writeNotices(results) {
+  const roots = new Set();
+  for (const r of results) {
+    for (const input of Object.keys(r.metafile?.inputs ?? {})) {
+      const m = input.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//); // o pacote mais interno (node_modules aninhados)
+      if (m && existsSync(join(m[1], 'package.json'))) roots.add(m[1]);
+    }
+  }
+  const notices = new Map();
+  for (const root of roots) {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    const id = `${pkg.name}@${pkg.version}`;
+    if (notices.has(id)) continue;
+    const license = typeof pkg.license === 'string' ? pkg.license : (pkg.license?.type ?? 'unknown');
+    const texts = readdirSync(root)
+      .filter((f) => /^(licen[cs]e|copying|notice)/i.test(f))
+      .sort()
+      .map((f) => readFileSync(join(root, f), 'utf8').trim());
+    const body = texts.length ? texts.join('\n\n') : `No license file in the package; license declared in its package.json: ${license}.`;
+    notices.set(id, `${id} (${license})\n\n${body}`);
+  }
+  const rule = '='.repeat(80);
+  const header =
+    'Third-party software bundled into the files of out/ by esbuild, with its license notices.\n' +
+    'The packages that stay in node_modules (native code) carry their own license files.';
+  const entries = [...notices.keys()].sort().map((id) => `${rule}\n${notices.get(id)}\n`);
+  writeFileSync('out/third-party-notices.txt', `${header}\n\n${entries.join('\n')}`);
+}
+
+const contexts = await Promise.all([...shipped, ...tests].map((b) => esbuild.context(b)));
+if (watch) {
+  await Promise.all(contexts.map((c) => c.watch()));
+} else {
+  const results = await Promise.all(contexts.map((c) => c.rebuild()));
+  await Promise.all(contexts.map((c) => c.dispose()));
+  writeNotices(results.slice(0, shipped.length));
+}

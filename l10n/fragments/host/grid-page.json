@@ -1,0 +1,36 @@
+{
+  "just now": "agora",
+  "{0} min ago": "há {0} min",
+  "{0} h ago": "há {0} h",
+  "yesterday": "ontem",
+  "{0} days ago": "há {0} dias",
+
+  "Enter a whole number (such as 500 or 1000) or \"all\".": "Digite um número inteiro (500 ou 1.000) ou \"todas\".",
+  "Too large (the maximum is {0}). To fetch everything, type \"all\".": "Muito grande (o máximo é {0}). Para trazer tudo, digite \"todas\".",
+
+  "all": "todas",
+  "Query row limit": "Limite de linhas da consulta",
+  "Rows per page": "Linhas por página",
+  "How many rows to fetch? A number (500, 1000) or \"all\" (up to {0}).": "Quantas linhas trazer? Um número (500, 1.000) ou \"todas\" (até {0}).",
+  "all rows": "todas as linhas",
+  "Limit saved ({0}). The command was not repeated because it may write to the database (or is not an SQL query): it applies on the next run.": "Limite salvo ({0}). O comando não foi repetido porque pode escrever no banco (ou não é uma consulta SQL): vale na próxima execução.",
+
+  "Copy text": "Copiar o texto",
+  "Remove from history": "Remover do histórico",
+  "The query history is empty.": "O histórico de consultas está vazio.",
+  "{1} row": "{1} linha",
+  "{1} rows": "{1} linhas",
+  "error": "erro",
+  "Query history": "Histórico de consultas",
+  "ran {1} time": "executada {1} vez",
+  "ran {1} times": "executada {1} vezes",
+  "Filter by text, connection or error — Enter opens it in an editor": "Filtrar por texto, conexão ou erro — Enter abre num editor",
+  "Text copied.": "Texto copiado.",
+  "The connection \"{0}\" no longer exists; choose another one to run it.": "A conexão \"{0}\" não existe mais; escolha outra para executar.",
+
+  "The results panel is not ready.": "O painel de resultados não está pronto.",
+  "The webview did not answer the test hook \"{0}\".": "A webview não respondeu ao gancho de teste \"{0}\".",
+
+  "Save": "Salvar",
+  "Discard": "Descartar"
+}

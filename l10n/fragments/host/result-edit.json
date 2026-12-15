@@ -1,0 +1,5 @@
+{
+  "To edit these rows, include the primary key column(s) ({0}) in the SELECT.": "Para editar estas linhas, inclua a(s) coluna(s) da chave primária ({0}) no SELECT.",
+  "This result does not accept new rows.": "Este resultado não aceita linhas novas.",
+  "This result does not allow deleting rows.": "Este resultado não permite excluir linhas."
+}
