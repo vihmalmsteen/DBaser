@@ -199,7 +199,7 @@ export class DatabricksDriver implements Driver {
       this.session = await Promise.race([opening, timeout]);
     } catch (e) {
       await client.close().catch(() => undefined);
-      throw new Error(describeError(e));
+      throw new Error(databricksMessage(e));
     } finally {
       clearTimeout(timer);
     }
@@ -427,13 +427,60 @@ export class DatabricksDriver implements Driver {
     await run.op?.cancel().catch(() => undefined);
   }
 
-  /** Padroniza o erro; falhas de sessão marcam a conexão como caída para o gerenciador reconectar. */
+  /**
+   * Padroniza o erro. Só uma sessão perdida de verdade (rede, token recusado, handle de sessão inválido) marca a conexão como caída para
+   * o gerenciador reconectar; um erro de SQL não — a mensagem do Databricks traz o rastro Java do servidor, que sempre cita `SparkSession`.
+   */
   private wrap(e: unknown, run?: Run): Error {
     if (run?.cancelled) return new Error(t('Query canceled.'));
-    const message = describeError(e);
-    if (/session|invalid.*handle|ECONNRESET|socket hang up|ETIMEDOUT|ENOTFOUND|connection (?:is )?closed|expired/i.test(message)) this.alive = false;
-    return new Error(message);
+    if (isSessionLost(e)) this.alive = false;
+    return new Error(databricksMessage(e));
   }
+}
+
+const NETWORK_CODES = /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|EHOSTUNREACH|ENETUNREACH|UND_ERR_SOCKET|ERR_SOCKET_CONNECTION_TIMEOUT)$/;
+
+/** O texto de um erro do SDK. O `StatusError` dele não é um `Error`: é um objeto com `message` (a mensagem do servidor). */
+function rawMessage(e: unknown): string {
+  if (e instanceof Error) return describeError(e);
+  if (e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string') return (e as { message: string }).message;
+  return String(e);
+}
+
+/**
+ * A mensagem de erro do Databricks sem o que só atrapalha: o prefixo da exceção Java (`org.apache.hive.service.cli.HiveSQLException:
+ * Error running query: org.apache.spark.sql.AnalysisException:`) e o rastro (`\tat org.apache.spark...`). Fica o `[CÓDIGO] texto` do erro.
+ */
+export function databricksMessage(e: unknown): string {
+  let m = rawMessage(e);
+  for (let i = 0; i < 4; i++) {
+    const next = m.replace(/^\s*(?:[\w$]+\.)+[\w$]*(?:Exception|Error):\s*/, '').replace(/^\s*Error running query:\s*/i, '');
+    if (next === m) break;
+    m = next;
+  }
+  const trace = m.search(/\r?\n\s*at [\w$.<>]+\(/);
+  if (trace > 0) m = m.slice(0, trace);
+  return m.trim() || rawMessage(e).trim();
+}
+
+/**
+ * A sessão com o Databricks se perdeu (e a conexão tem que ser refeita)? Só por sinais claros: código de erro de rede (no erro ou na
+ * causa), HTTP 401/403 (token recusado ou expirado) ou, na PRIMEIRA linha da mensagem, um handle de sessão inválido/expirado.
+ */
+export function isSessionLost(e: unknown): boolean {
+  const chain: Record<string, unknown>[] = [];
+  let cur: unknown = e;
+  for (let i = 0; i < 4 && cur && typeof cur === 'object'; i++) {
+    chain.push(cur as Record<string, unknown>);
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  for (const x of chain) {
+    if (typeof x.code === 'string' && NETWORK_CODES.test(x.code)) return true;
+    if (typeof x.errno === 'string' && NETWORK_CODES.test(x.errno)) return true;
+    if (x.statusCode === 401 || x.statusCode === 403) return true;
+  }
+  const first = rawMessage(e).split(/\r?\n/)[0] ?? '';
+  return /INVALID_HANDLE\.SESSION_|invalid session ?handle|session ?handle .*(?:not found|invalid|closed|expired)|^session (?:is )?(?:closed|expired|not found|invalid)|socket hang up|ECONNRESET/i.test(first);
 }
 
 const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });

@@ -237,10 +237,48 @@ export type Engine = 'python' | 'local' | 'remote' | 'write';
 
 /** Uma célula de código do notebook, como o pipeline a enxerga. */
 export interface PipelineCell {
+  /** O nome do nó: o objeto da célula que entra no pipeline. */
   name?: string;
   /** `python`, `local` (SQL no DuckDB do notebook), `remote` (SQL/comandos numa conexão) ou `write` (grava um nó numa tabela). */
   engine: Engine;
   source: string;
+  /**
+   * Os outros objetos que a célula criou na última execução (variáveis tabulares do Python, tabelas/views de um CREATE numa célula
+   * Local): as outras células também os usam pelo nome.
+   */
+  objects?: string[];
+}
+
+/** Todos os nomes que uma célula oferece às outras: o nó e os objetos dela. */
+export const namesOf = (cell: PipelineCell): string[] => [...(cell.name ? [cell.name] : []), ...(cell.objects ?? []).filter((o) => o.toLowerCase() !== cell.name?.toLowerCase())];
+
+const CREATE_KINDS = new Set(['TABLE', 'VIEW']);
+const CREATE_SKIP = new Set(['OR', 'REPLACE', 'TEMP', 'TEMPORARY', 'MATERIALIZED']);
+
+/**
+ * As tabelas e views que comandos SQL criam (`CREATE [OR REPLACE] [TEMP] TABLE|VIEW [IF NOT EXISTS] [main.]nome`): numa célula Local,
+ * são os objetos da célula. Nome com outro esquema que não `main` fica de fora (não é um nome solto que outra célula cite).
+ */
+export function createdTables(statements: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const sql of statements) {
+    const toks = tokenize(sql).filter((tk) => tk.kind !== 'comment');
+    if (toks[0]?.kind !== 'word' || toks[0].value.toUpperCase() !== 'CREATE') continue;
+    let i = 1;
+    while (toks[i]?.kind === 'word' && CREATE_SKIP.has(toks[i]!.value.toUpperCase())) i++;
+    if (toks[i]?.kind !== 'word' || !CREATE_KINDS.has(toks[i]!.value.toUpperCase())) continue;
+    i++;
+    if (toks[i]?.value.toUpperCase() === 'IF' && toks[i + 1]?.value.toUpperCase() === 'NOT' && toks[i + 2]?.value.toUpperCase() === 'EXISTS') i += 3;
+    const parts: string[] = [];
+    while (toks[i] && (toks[i]!.kind === 'word' || toks[i]!.kind === 'quoted')) {
+      parts.push(toks[i]!.value);
+      if (toks[i + 1]?.kind === 'symbol' && toks[i + 1]!.value === '.') i += 2;
+      else break;
+    }
+    const name = parts[parts.length - 1];
+    if (name && (parts.length === 1 || parts[parts.length - 2]!.toLowerCase() === 'main') && !out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out;
 }
 
 /** O nó que uma célula de gravação lê (a linha `from:`), se for um nome válido. */
@@ -249,10 +287,17 @@ function writeSource(source: string): { name: string; start: number; end: number
   return spec.from ? { name: spec.from.value, start: spec.from.start, end: spec.from.end } : undefined;
 }
 
-/** Os nós que uma célula usa (células numa conexão não enxergam os outros nós; ela mesma não conta). */
+/** Os nomes (nós e objetos de outras células) que uma célula usa (células numa conexão não enxergam os outros; ela mesma não conta). */
 export function dependenciesOf(cell: PipelineCell, all: readonly PipelineCell[]): string[] {
   if (cell.engine === 'remote') return [];
-  const names = all.map((c) => c.name).filter((n): n is string => !!n && n.toLowerCase() !== cell.name?.toLowerCase());
+  const own = new Set(namesOf(cell).map((n) => n.toLowerCase()));
+  const seen = new Set<string>();
+  const names = all.flatMap((c) => (c === cell ? [] : namesOf(c))).filter((n) => {
+    const k = n.toLowerCase();
+    if (own.has(k) || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
   if (cell.engine === 'write') {
     const from = writeSource(cell.source)?.name.toLowerCase();
     return names.filter((n) => n.toLowerCase() === from);

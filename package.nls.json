@@ -56,7 +56,7 @@
   "config.pipeline.maxRows.description": "Notebooks as pipelines: the most rows a node keeps for the other cells (a query on a connection that another cell uses, dbaser.sql() in Python, a table read by Python without pyarrow). A cut result is flagged in the cell output.",
   "config.python.path.description": "Python interpreter for the notebook Python cells. Empty: the one selected in the Python extension, then py/python (Windows) or python3/python on the PATH. With pandas installed, tables arrive as DataFrames; with pyarrow too, they travel as Parquet (faster, exact types).",
   "view.pipeline.name": "Graph",
-  "command.notebook.addWriteCell.title": "Add Cell to Write a Node to a Table",
+  "command.notebook.addWriteCell.title": "Add Write Cell (Table or File)",
   "command.notebook.showPipeline.title": "Show Notebook Pipeline Graph",
   "view.pipelineContainer.title": "Pipeline",
   "view.pipelineObjects.name": "Objects",
@@ -66,5 +66,14 @@
   "command.pipelineObjects.rename.title": "Rename",
   "command.pipelineObjects.delete.title": "Delete",
   "command.pipelineObjects.goToCell.title": "Go to Cell",
-  "command.pipelineObjects.copyName.title": "Copy Name"
+  "command.pipelineObjects.copyName.title": "Copy Name",
+  "config.notebookPageSize.description": "Rows per page in the result grid of notebook outputs (0 = no pages, scroll instead). The pages go over the rows already fetched (the Limit button says how many); sorting and finding cover all of them. Changed from the grid's page-size button too.",
+  "command.notebook.pickNode.title": "Choose the Node of the Notebook Cell",
+  "command.newFolder.title": "New Folder",
+  "command.addConnectionHere.title": "New Connection Here",
+  "command.renameFolder.title": "Rename Folder",
+  "command.deleteFolder.title": "Delete Folder",
+  "command.moveToFolder.title": "Move to Folder…",
+  "command.moveUp.title": "Move Up",
+  "command.moveDown.title": "Move Down"
 }

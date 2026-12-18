@@ -3,6 +3,7 @@ import { t } from './i18n';
 import { NODE_NAME } from './notebook';
 import { tokenize } from './sqlContext';
 import { typeFamily } from './table';
+import { fileFormatOf, type FileFormat } from './fileWrite';
 import type { Column, Driver, JsonValue, SqlDialect } from './types';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -13,16 +14,25 @@ import type { Column, Driver, JsonValue, SqlDialect } from './types';
 
 export type WriteMode = 'append' | 'overwrite' | 'create';
 export const WRITE_MODES: readonly WriteMode[] = ['append', 'overwrite', 'create'];
-export const WRITE_KEYS = ['from', 'table', 'mode'] as const;
+export const WRITE_KEYS = ['from', 'table', 'file', 'mode', 'delimiter', 'header', 'sheet'] as const;
 
 export interface WriteSpec {
   /** O nó lido (linha `from:`), com a posição do valor no texto (renomear o nó troca ali). */
   from?: { value: string; start: number; end: number };
   /** A tabela de destino: as partes sem aspas (`esquema`, `tabela`), como foi escrita e onde está o valor no texto. */
   table?: { parts: string[]; text: string; start: number; end: number };
+  /** Ou um arquivo (`file:`): o caminho como foi escrito (sem aspas), relativo à pasta do notebook, e onde está no texto. */
+  file?: { text: string; start: number; end: number; format: FileFormat };
+  /** Padrão: `append` numa tabela, `overwrite` num arquivo. */
   mode: WriteMode;
+  /** Opções do arquivo: separador e cabeçalho do CSV, planilha do Excel. */
+  delimiter?: string;
+  header?: boolean;
+  sheet?: string;
   errors: string[];
 }
+
+const unquote = (v: string) => (/^(['"]).*\1$/.test(v) ? v.slice(1, -1) : v);
 
 /** Onde começa um comentário `#` na linha (fora de aspas), ou o fim da linha. */
 function commentStart(line: string): number {
@@ -31,7 +41,7 @@ function commentStart(line: string): number {
     const c = line[i]!;
     if (quote) {
       if (c === quote) quote = undefined;
-    } else if (c === '"' || c === '`') quote = c;
+    } else if (c === '"' || c === '`' || c === "'") quote = c;
     else if (c === '[') quote = ']';
     else if (c === '#') return i;
   }
@@ -58,6 +68,7 @@ export function parseTableName(text: string): string[] | undefined {
  */
 export function parseWriteCell(text: string): WriteSpec {
   const spec: WriteSpec = { mode: 'append', errors: [] };
+  let mode: WriteMode | undefined;
   const seen = new Set<string>();
   let offset = 0;
   for (const raw of text.split('\n')) {
@@ -67,7 +78,7 @@ export function parseWriteCell(text: string): WriteSpec {
     if (line.trim() === '') continue;
     const colon = line.indexOf(':');
     if (colon < 0) {
-      spec.errors.push(t('Line "{0}": use key: value (from, table, mode).', line.trim()));
+      spec.errors.push(t('Line "{0}": use key: value (from, table or file, mode).', line.trim()));
       continue;
     }
     const key = line.slice(0, colon).trim().toLowerCase();
@@ -75,7 +86,7 @@ export function parseWriteCell(text: string): WriteSpec {
     const value = rawValue.trim();
     const valueStart = lineStart + colon + 1 + (rawValue.length - rawValue.trimStart().length);
     if (!(WRITE_KEYS as readonly string[]).includes(key)) {
-      spec.errors.push(t('Unknown key "{0}" (use from, table, mode).', key));
+      spec.errors.push(t('Unknown key "{0}" (use from, table or file, mode, and for files delimiter, header, sheet).', key));
       continue;
     }
     if (seen.has(key)) {
@@ -90,14 +101,42 @@ export function parseWriteCell(text: string): WriteSpec {
       const parts = parseTableName(value);
       if (parts) spec.table = { parts, text: value, start: valueStart, end: valueStart + value.length };
       else spec.errors.push(t('"table" must be a table name, like schema.table: {0}', value || '?'));
+    } else if (key === 'file') {
+      const path = unquote(value);
+      const format = fileFormatOf(path);
+      const inner = value.length - path.length > 0 ? 1 : 0;
+      if (path && format) spec.file = { text: path, start: valueStart + inner, end: valueStart + inner + path.length, format };
+      else spec.errors.push(t('"file" must be a .csv, .tsv, .parquet, .xlsx, .json or .jsonl file: {0}', value || '?'));
+    } else if (key === 'delimiter') {
+      const d = unquote(value);
+      const delim = /^(tab|\\t)$/i.test(d) ? '\t' : d;
+      if (delim.length === 1) spec.delimiter = delim;
+      else spec.errors.push(t('"delimiter" must be one character (or tab): {0}', value || '?'));
+    } else if (key === 'header') {
+      const h = value.toLowerCase();
+      if (['true', 'yes', 'sim'].includes(h)) spec.header = true;
+      else if (['false', 'no', 'não', 'nao'].includes(h)) spec.header = false;
+      else spec.errors.push(t('"header" must be true or false: {0}', value || '?'));
+    } else if (key === 'sheet') {
+      const sheet = unquote(value);
+      if (sheet) spec.sheet = sheet;
+      else spec.errors.push(t('"sheet" needs the sheet name.'));
     } else {
-      const mode = value.toLowerCase() as WriteMode;
-      if (WRITE_MODES.includes(mode)) spec.mode = mode;
+      const m = value.toLowerCase() as WriteMode;
+      if (WRITE_MODES.includes(m)) mode = m;
       else spec.errors.push(t('"mode" must be append, overwrite or create: {0}', value || '?'));
     }
   }
   if (!seen.has('from')) spec.errors.push(t('Missing "from: <node>" (which result to write).'));
-  if (!seen.has('table')) spec.errors.push(t('Missing "table: <name>" (where to write).'));
+  if (seen.has('table') && seen.has('file')) spec.errors.push(t('Use "table:" (a table of the cell\'s connection) or "file:" (a file), not both.'));
+  else if (!seen.has('table') && !seen.has('file')) spec.errors.push(t('Missing "table: <name>" or "file: <path>" (where to write).'));
+  const format = spec.file?.format;
+  if ((spec.delimiter !== undefined || spec.header !== undefined) && format !== undefined && format !== 'csv') spec.errors.push(t('"delimiter" and "header" only apply to CSV files.'));
+  if ((spec.delimiter !== undefined || spec.header !== undefined || spec.sheet !== undefined) && seen.has('table') && !seen.has('file')) {
+    spec.errors.push(t('"delimiter", "header" and "sheet" only apply to "file:".'));
+  }
+  if (spec.sheet !== undefined && format !== undefined && format !== 'xlsx') spec.errors.push(t('"sheet" only applies to Excel files (.xlsx).'));
+  spec.mode = mode ?? (seen.has('file') ? 'overwrite' : 'append');
   return spec;
 }
 

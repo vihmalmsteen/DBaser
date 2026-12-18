@@ -15,5 +15,10 @@
   "Result kept in the pipeline (other cells can use it).": "Resultado guardado no pipeline (outras células podem usá-lo).",
   "Outdated: the cell was edited, or something it uses ran again after it.": "Desatualizado: a célula foi editada, ou algo que ela usa rodou de novo depois dela.",
   "Click: go to the cell · Double-click: run it": "Clique: vai até a célula · Duplo clique: executa",
-  "writes to {0}": "grava em {0}"
+  "writes to {0}": "grava em {0}",
+  "Rows per page": "Linhas por página",
+  "{0}–{1} of {2}": "{0}–{1} de {2}",
+  "No pages (scroll)": "Sem páginas (rolar)",
+  "New file…": "Novo arquivo…",
+  "A file that does not exist yet (a notebook pipeline will write it)": "Um arquivo que ainda não existe (o pipeline de um notebook vai gravá-lo)"
 }

@@ -151,7 +151,10 @@
       const paint = () => list.replaceChildren(...(S.values[f.key] || []).map((p, i) => h('li', {}, h('span', { text: p, title: p }), h('button', { class: 'link', text: t('Remove'), onclick: () => { S.values[f.key] =S.values[f.key].filter((_, j) => j !== i); paint(); suggest(0); } }))));
       paint();
       wrap.paintFiles = paint;
-      control.append(list, h('button', { text: t('Add files…'), onclick: () => post({ type: 'pickFile', kind: S.kind, key: f.key, mode: 'files' }) }));
+      const buttons = h('div', { class: 'row' }, h('button', { text: t('Add files…'), onclick: () => post({ type: 'pickFile', kind: S.kind, key: f.key, mode: 'files' }) }));
+      // um arquivo que ainda não existe (o pipeline de um notebook vai gravá-lo): a conexão o mostra quando ele aparecer
+      if (f.allowNew) buttons.append(h('button', { text: t('New file…'), title: t('A file that does not exist yet (a notebook pipeline will write it)'), onclick: () => post({ type: 'pickFile', kind: S.kind, key: f.key, mode: 'new' }) }));
+      control.append(list, buttons);
     } else if (f.type === 'file') {
       input = h('input', { type: 'text', 'data-key': f.key, value: String(valueOf(f) ?? ''), placeholder: f.placeholder, spellcheck: false, oninput: () => set(input.value) });
       const row = h('div', { class: 'row' }, input, h('button', { text: t('Choose…'), onclick: () => post({ type: 'pickFile', kind: S.kind, key: f.key, mode: 'open' }) }));

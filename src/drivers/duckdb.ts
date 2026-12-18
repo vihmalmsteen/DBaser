@@ -1,3 +1,4 @@
+import { existsSync, statSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import type { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import type {
@@ -70,6 +71,10 @@ class DuckDbDriver implements Driver, PipelineEngine {
   readonly dialect = duckdbDialect;
   private instance?: DuckDBInstance;
   private conn?: DuckDBConnection;
+  /** Modo arquivos: os que ainda não existem (o pipeline de um notebook vai gravá-los); aparecem na árvore como "ainda não existe". */
+  private missing: string[] = [];
+  /** Modo arquivos: os que existem mas não puderam ser lidos (com o motivo); os outros continuam. */
+  private broken: { file: string; error: string }[] = [];
 
   constructor(private readonly config: ConnectionConfig, private readonly mode: Mode) {
     this.kind = config.kind;
@@ -100,10 +105,19 @@ class DuckDbDriver implements Driver, PipelineEngine {
     return this.conn;
   }
 
+  /**
+   * Uma view por arquivo (por planilha, no Excel com várias). Arquivo que não existe ou está vazio (0 bytes) é um que o pipeline de um
+   * notebook ainda vai gravar: aparece na árvore como "ainda não existe". Arquivo ilegível aparece com o motivo e não derruba os outros;
+   * só quando nenhum arquivo existente pôde ser lido a conexão falha (com o motivo do primeiro).
+   */
   private async mountFiles(files: string[]): Promise<void> {
     const conn = this.connection();
     const used = new Set<string>();
-    if (files.some((f) => extname(f).toLowerCase() === '.xlsx')) {
+    this.missing = [];
+    this.broken = [];
+    const present = files.filter((f) => existsSync(f) && statSync(f).size > 0);
+    for (const f of files) if (!present.includes(f)) this.missing.push(f);
+    if (present.some((f) => extname(f).toLowerCase() === '.xlsx')) {
       try {
         await conn.run('INSTALL excel');
         await conn.run('LOAD excel');
@@ -111,12 +125,11 @@ class DuckDbDriver implements Driver, PipelineEngine {
         throw new Error(t('Could not load the DuckDB "excel" extension (the first time it needs internet): {0}', errMsg(e)));
       }
     }
-    for (const file of files) {
+    const mountOne = async (file: string): Promise<void> => {
       const ext = extname(file).toLowerCase();
       const reader = FILE_READERS[ext];
       if (!reader) throw new Error(t('Unsupported format: {0}', basename(file)));
       const stem = basename(file, extname(file));
-
       // Excel: uma view por planilha (arquivo.Planilha); com uma só, a view leva o nome do arquivo.
       if (ext === '.xlsx') {
         let sheets: string[] = [];
@@ -137,27 +150,37 @@ class DuckDbDriver implements Driver, PipelineEngine {
             }
           }
           if (mounted === 0) throw new Error(t('Failed to open {0}: no sheet with data.', basename(file)));
-          continue;
+          return;
         }
         if (sheets.length === 1) {
           const name = uniqueName(viewName(stem), used);
           try {
             await conn.run(`CREATE VIEW ${quoteIdent(name)} AS SELECT * FROM read_xlsx(${quoteLiteral(file)}, sheet = ${quoteLiteral(sheets[0]!)})`);
           } catch (e) {
+            used.delete(name.toLowerCase());
             throw new Error(t('Failed to open {0}: {1}', basename(file), errMsg(e)));
           }
-          continue;
+          return;
         }
       }
-
       const name = uniqueName(viewName(stem), used);
       try {
         await conn.run(`CREATE VIEW ${quoteIdent(name)} AS SELECT * FROM ${reader}(${quoteLiteral(file)})`);
       } catch (e) {
+        used.delete(name.toLowerCase());
         throw new Error(t('Failed to open {0}: {1}', basename(file), errMsg(e)));
       }
+    };
+    for (const file of present) {
+      try {
+        await mountOne(file);
+      } catch (e) {
+        this.broken.push({ file, error: errMsg(e) });
+      }
     }
+    if (present.length > 0 && this.broken.length === present.length) throw new Error(this.broken[0]!.error);
   }
+
 
   private async rows(sql: string, params?: unknown[]): Promise<unknown[][]> {
     return (await this.connection().runAndReadAll(sql, params as never)).getRowsJson() as unknown[][];
@@ -179,7 +202,23 @@ class DuckDbDriver implements Driver, PipelineEngine {
 
     // Modo arquivos: não há schemas; a raiz já são as "tabelas" (um arquivo cada).
     if (this.mode === 'files') {
-      if (path.length === 0) return this.listTables('main');
+      if (path.length === 0) {
+        const waiting: TreeNode[] = this.missing.map((file) => ({
+          ref: { kind: 'folder', path: [`\u0000${file}`] },
+          label: basename(file),
+          description: t('not created yet'),
+          tooltip: t('{0} does not exist yet: it shows up here when it is created (a notebook pipeline that writes it refreshes this connection).', file),
+          hasChildren: false,
+        }));
+        const unreadable: TreeNode[] = this.broken.map(({ file, error }) => ({
+          ref: { kind: 'folder', path: [`\u0001${file}`] },
+          label: basename(file),
+          description: t('could not be read'),
+          tooltip: error,
+          hasChildren: false,
+        }));
+        return [...(await this.listTables('main')), ...waiting, ...unreadable];
+      }
       return this.listColumns('main', path[0]!);
     }
 
@@ -474,6 +513,7 @@ export const filesFactory: DriverFactory = {
       label: t('Files to query'),
       type: 'files',
       required: true,
+      allowNew: true,
       filters: { 'CSV, Parquet, Excel, JSON': FILE_EXTENSIONS },
     },
   ],

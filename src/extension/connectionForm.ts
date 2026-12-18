@@ -104,6 +104,8 @@ export class FormPanel {
     focus?: 'discover',
     /** O painel que o VS Code recriou ao reabrir a janela (`ConnectionForms.restore`); sem ele, abre um novo. */
     existing?: vscode.WebviewPanel,
+    /** A pasta da árvore onde a conexão nova nasce ("Nova conexão aqui" numa pasta). */
+    readonly folder?: string,
   ) {
     this.focus = focus;
     const media = vscode.Uri.joinPath(deps.extensionUri, 'media');
@@ -240,7 +242,7 @@ export class FormPanel {
         const draft = buildDraft(factory, c.options, { secretKeys: Object.keys(c.secrets) });
         if (!draft.ok) throw new Error(t('Data is missing to create this connection: {0} Use "Review".', Object.values(draft.errors).join(' ')));
         const name = suggestName(factory.label, draft.options);
-        const config = await this.deps.manager.add({ name, kind: factory.kind, options: draft.options, secrets: c.secrets });
+        const config = await this.deps.manager.add({ name, kind: factory.kind, options: draft.options, secrets: c.secrets, ...(this.folder ? { folder: this.folder } : {}) });
         this.post({ type: 'added', id: c.id, name });
         void vscode.window.showInformationMessage(t('Connection "{0}" created.', name));
         this.deps.onSaved?.(config);
@@ -257,7 +259,7 @@ export class FormPanel {
         if (!field || (field.type !== 'file' && field.type !== 'files')) throw new Error(t('Invalid field.'));
         if (m.mode === 'new') {
           const uri = await vscode.window.showSaveDialog({ title: field.label, ...(field.filters ? { filters: field.filters } : {}), saveLabel: t('Create') });
-          if (uri) this.post({ type: 'picked', key: field.key, value: uri.fsPath });
+          if (uri) this.post(field.type === 'files' ? { type: 'picked', key: field.key, values: [uri.fsPath] } : { type: 'picked', key: field.key, value: uri.fsPath });
           break;
         }
         const uris = await vscode.window.showOpenDialog({ title: field.label, canSelectMany: field.type === 'files', canSelectFiles: true, canSelectFolders: false, ...(field.filters ? { filters: field.filters } : {}) });
@@ -302,7 +304,7 @@ export class FormPanel {
         if (this.editing) {
           config = await this.deps.manager.update(this.editing.id, { name, options: draft.options, secrets, clearSecrets: draft.clearSecrets });
         } else {
-          config = await this.deps.manager.add({ name, kind: factory.kind, options: draft.options, secrets });
+          config = await this.deps.manager.add({ name, kind: factory.kind, options: draft.options, secrets, ...(this.folder ? { folder: this.folder } : {}) });
         }
         this.post({ type: 'saved', id: config.id });
         void vscode.window.showInformationMessage(this.editing ? t('Connection "{0}" saved.', name) : t('Connection "{0}" created.', name));
@@ -349,14 +351,14 @@ export class ConnectionForms implements vscode.Disposable {
   }
 
   /** "Nova conexão". Se a aba já está aberta, só a traz para a frente (com `focus: 'discover'` leva a página às conexões do projeto). */
-  openNew(options: { focus?: 'discover' } = {}): FormPanel {
-    const existing = [...this.panels].find((p) => !p.editing);
+  openNew(options: { focus?: 'discover'; folder?: string } = {}): FormPanel {
+    const existing = [...this.panels].find((p) => !p.editing && p.folder === options.folder);
     if (existing) {
       existing.reveal();
       if (options.focus === 'discover') void existing.handle({ type: 'discover' });
       return existing;
     }
-    const panel = new FormPanel(this, this.deps, undefined, options.focus);
+    const panel = new FormPanel(this, this.deps, undefined, options.focus, undefined, options.folder);
     this.panels.add(panel);
     return panel;
   }

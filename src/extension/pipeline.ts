@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { ConnectionManager } from '../core/connections';
 import { t } from '../core/i18n';
-import { findPython, PythonKernel, type TablePayload } from '../core/pythonKernel';
+import { findPython, PythonKernel, type PyObject, type TablePayload } from '../core/pythonKernel';
 import { typeFamily } from '../core/table';
 import type { Driver, QueryResult } from '../core/types';
 import { quoteIdent } from '../core/values';
@@ -60,6 +60,8 @@ export class PipelineSession implements vscode.Disposable {
   private readonly tmp = mkdtempSync(join(tmpdir(), 'dbaser-pipeline-'));
   /** nó (minúsculas) → [nome como escrito, versão, linhas]. A versão muda a cada vez que o nó é guardado de novo. */
   private readonly stored = new Map<string, [string, number, number | undefined]>();
+  /** As tabelas que moram em variáveis do Python (minúsculas → descrição): puxadas para o DuckDB só quando alguém precisa. */
+  private readonly python_ = new Map<string, PythonHeld>();
   /** Tabelas guardadas por `dbaser.save` (minúsculas): não são de nenhuma célula, mas não estão "perdidas". */
   private readonly saved = new Set<string>();
   /** Tabelas gravadas em conexões nesta sessão (célula de gravação ou `dbaser.write`), pela conexão + nome. */
@@ -117,8 +119,70 @@ export class PipelineSession implements vscode.Disposable {
   /** Os nós guardados com a versão (o Python transforma os citados em variáveis), menos `except` (a própria célula). */
   versions(except?: string): Record<string, number> {
     const out: Record<string, number> = {};
-    for (const [key, [name, version]] of this.stored) if (key !== except?.toLowerCase()) out[name] = version;
+    // o que mora no Python já está lá como variável: a cópia no DuckDB (puxada para uma célula Local) não volta por cima dela
+    for (const [key, [name, version]] of this.stored) if (key !== except?.toLowerCase() && !this.python_.has(key)) out[name] = version;
     return out;
+  }
+
+  // ---- tabelas que moram no processo Python ---------------------------------------------------------------------------------
+
+  /** Anota as tabelas que uma célula Python criou ou alterou (a versão sobe: a cópia no DuckDB, se houver, deixa de valer). */
+  setPythonObjects(cellUri: string, objects: readonly PyObject[]): void {
+    for (const o of objects) {
+      const key = o.name.toLowerCase();
+      this.python_.set(key, { ...o, cell: cellUri, version: ++this.seq, pulled: undefined });
+    }
+    this.onDidChange?.();
+  }
+
+  pythonObject(name: string): PythonHeld | undefined {
+    return this.python_.get(name.toLowerCase());
+  }
+
+  pythonObjects(): PythonHeld[] {
+    return [...this.python_.values()];
+  }
+
+  /** Disponível para outra célula: guardado no DuckDB do notebook ou numa variável do Python. */
+  available(name: string): boolean {
+    return this.has(name) || this.python_.has(name.toLowerCase());
+  }
+
+  /**
+   * Traz uma tabela do Python para o DuckDB do notebook (para uma célula Local, uma gravação, abrir na aba de dados), se ainda não veio
+   * ou mudou desde a última vez. Com o Python reiniciado, diz qual célula executar.
+   */
+  async pull(name: string): Promise<void> {
+    const held = this.python_.get(name.toLowerCase());
+    if (!held || (held.pulled === held.version && this.has(name))) return;
+    const kernel = await this.startedKernel();
+    if (!kernel?.alive) throw new Error(t('{0} lived in the Python process, which was restarted: run its cell again.', held.name));
+    const payload = (await kernel.op('export', held.name)) as TablePayload;
+    await this.storePayload(held.name, payload);
+    held.pulled = held.version;
+    this.markStored(held.name, held.rows);
+  }
+
+  /** Apaga a variável do Python (e a cópia no DuckDB, se houver). */
+  async dropPython(name: string): Promise<void> {
+    const held = this.python_.get(name.toLowerCase());
+    if (!held) return;
+    await (await this.startedKernel())?.op('del', held.name).catch(() => undefined);
+    this.python_.delete(name.toLowerCase());
+    if (this.has(name)) await this.dropTable(name);
+    else this.onDidChange?.();
+  }
+
+  /** Renomeia a variável do Python (e a cópia no DuckDB, se houver). */
+  async renamePython(from: string, to: string): Promise<void> {
+    const held = this.python_.get(from.toLowerCase());
+    if (!held) return;
+    const kernel = await this.startedKernel();
+    if (kernel?.alive) await kernel.op('rename', held.name, { to });
+    this.python_.delete(from.toLowerCase());
+    this.python_.set(to.toLowerCase(), { ...held, name: to });
+    if (this.has(from)) await this.renameTable(from, to);
+    else this.onDidChange?.();
   }
 
   /** O nó `name` acabou de ser gravado no DuckDB (por quem chamou), com `rows` linhas. */
@@ -158,6 +222,19 @@ export class PipelineSession implements vscode.Disposable {
       await this.withEngine((e) => e.importRows(name, { columns: payload.columns.map((c) => ({ name: c.name, type: c.type })), rows: payload.rows }));
     }
     this.markStored(name, await this.count(name));
+  }
+
+  /** Uma tabela de trabalho (o que uma célula Python mostra): não é nó, não aparece em Objetos (o nome começa com `__dbaser`). */
+  async storeView(name: string, payload: TablePayload): Promise<void> {
+    if (payload.format === 'parquet') {
+      try {
+        await this.withEngine((e) => e.importParquet(name, payload.path));
+      } finally {
+        await rm(payload.path, { force: true }).catch(() => undefined);
+      }
+    } else {
+      await this.withEngine((e) => e.importRows(name, { columns: payload.columns.map((c) => ({ name: c.name, type: c.type })), rows: payload.rows }));
+    }
   }
 
   /** O nó deixou de ter resultado (a célula rodou e não devolveu tabela): some do DuckDB, para ninguém ler dado velho. */
@@ -260,6 +337,7 @@ export class PipelineSession implements vscode.Disposable {
         });
         kernel.onExit = () => {
           if (this.python === starting) this.python = undefined;
+          this.python_.clear(); // as variáveis morreram com o processo (as cópias no DuckDB continuam)
           this.onDidChange?.();
         };
         this.onDidChange?.();
@@ -282,6 +360,7 @@ export class PipelineSession implements vscode.Disposable {
     const python = this.python;
     this.python = undefined;
     await (await python?.catch(() => undefined))?.kill();
+    this.python_.clear();
     this.onDidChange?.();
   }
 
@@ -315,6 +394,15 @@ export interface WrittenTable {
   at?: number;
   /** De qual nó veio. */
   from?: string;
+}
+
+/** Uma tabela que mora numa variável do processo Python. */
+export interface PythonHeld extends PyObject {
+  /** A célula que a criou ou alterou por último. */
+  cell: string;
+  version: number;
+  /** A versão que está copiada no DuckDB do notebook (se foi puxada). */
+  pulled?: number;
 }
 
 export const writtenKey = (connectionId: string, parts: readonly string[]): string => `${connectionId}\u0000${parts.join('\u0000').toLowerCase()}`;

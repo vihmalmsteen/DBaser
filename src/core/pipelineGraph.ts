@@ -1,4 +1,4 @@
-import { copyTargets, dependenciesOf, pythonDefinitions, pythonReferences, type Engine, type PipelineCell } from './pipeline';
+import { copyTargets, dependenciesOf, namesOf, pythonDefinitions, pythonReferences, type Engine, type PipelineCell } from './pipeline';
 import { splitStatements } from './sql';
 import { parseWriteCell } from './tableWrite';
 
@@ -58,15 +58,24 @@ export interface PipelineGraph {
 function outputsOf(cell: GraphCell): string[] {
   if (cell.engine === 'local') return copyTargets(splitStatements(cell.source).map((s) => s.text));
   if (cell.engine === 'write') {
-    const table = parseWriteCell(cell.source).table?.text;
-    return table ? [table] : [];
+    const spec = parseWriteCell(cell.source);
+    const out = spec.table?.text ?? spec.file?.text;
+    return out ? [out] : [];
   }
   return [];
 }
 
 export function buildGraph(cells: readonly GraphCell[]): PipelineGraph {
   const sorted = [...cells].sort((a, b) => a.index - b.index);
-  const byName = new Map(sorted.filter((c) => c.name).map((c) => [c.name!.toLowerCase(), c]));
+  // quem produz cada nome (o nó ou um objeto da célula); o mesmo nome em várias células (`df` reatribuído): vale a mais recente antes de quem usa
+  const producers = new Map<string, GraphCell[]>();
+  for (const c of sorted) for (const n of namesOf(c)) producers.set(n.toLowerCase(), [...(producers.get(n.toLowerCase()) ?? []), c]);
+  const producerOf = (name: string, consumer: GraphCell): GraphCell | undefined => {
+    const list = producers.get(name.toLowerCase()) ?? [];
+    const named = list.find((c) => c.name?.toLowerCase() === name.toLowerCase());
+    if (named) return named;
+    return [...list].reverse().find((c) => c.index < consumer.index) ?? list[list.length - 1];
+  };
   const edges: GraphEdge[] = [];
   const has = new Set<string>();
   const add = (from: GraphCell, to: GraphCell, via: GraphEdge['via']) => {
@@ -75,7 +84,12 @@ export function buildGraph(cells: readonly GraphCell[]): PipelineGraph {
     has.add(key);
     edges.push({ from: from.id, to: to.id, via });
   };
-  for (const cell of sorted) for (const dep of dependenciesOf(cell, sorted)) add(byName.get(dep.toLowerCase())!, cell, 'node');
+  for (const cell of sorted) {
+    for (const dep of dependenciesOf(cell, sorted)) {
+      const from = producerOf(dep, cell);
+      if (from) add(from, cell, from.engine === 'python' && cell.engine === 'python' ? 'variable' : 'node');
+    }
+  }
   // variáveis Python: a célula que usa um nome definido numa célula Python anterior depende da mais recente que o definiu
   const defined = new Map<string, GraphCell>();
   for (const cell of sorted) {

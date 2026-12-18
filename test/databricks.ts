@@ -330,6 +330,43 @@ describe('Databricks: execute', () => {
     assert.equal(d.isAlive(), true, 'erro de SQL não derruba a conexão');
   });
 
+  it('erro de SQL com o rastro Java do servidor (cita SparkSession, Session...) não derruba a conexão; a mensagem vem limpa', async () => {
+    // o StatusError do SDK não é um Error: um objeto com a mensagem do servidor (exceção Java + rastro)
+    const statusError = {
+      name: 'Status Error',
+      code: -1,
+      sqlState: '42P01',
+      message: [
+        'org.apache.hive.service.cli.HiveSQLException: Error running query: [TABLE_OR_VIEW_NOT_FOUND] The table or view `x` cannot be found. SQLSTATE: 42P01; line 1 pos 14',
+        '\tat org.apache.spark.sql.hive.thriftserver.HiveThriftServerErrors$.runningQueryError(HiveThriftServerErrors.scala:49)',
+        '\tat org.apache.spark.sql.SparkSession.withActive(SparkSession.scala:1180)',
+        '\tat org.apache.spark.sql.hive.thriftserver.SparkExecuteStatementOperation.$anonfun$execute$1(SparkExecuteStatementOperation.scala:640)',
+      ].join('\n'),
+    };
+    const d = await connected({}, (w) => w.statements.push({ match: /.*/, error: statusError as unknown as Error }));
+    await assert.rejects(d.execute('SELECT * FROM x'), (e: Error) => {
+      assert.equal(e.message, '[TABLE_OR_VIEW_NOT_FOUND] The table or view `x` cannot be found. SQLSTATE: 42P01; line 1 pos 14');
+      return true;
+    });
+    assert.equal(d.isAlive(), true, 'erro de SQL não derruba a conexão');
+    // OperationStateError (um Error) com "session" no meio do texto também não
+    const d2 = await connected({}, (w) => w.statements.push({ match: /.*/, error: new Error('[CONFIG_NOT_AVAILABLE] Configuration x is not available for this session; the token expired check is skipped. SQLSTATE: 42K0I') }));
+    await assert.rejects(d2.execute('SET x = 1'), /CONFIG_NOT_AVAILABLE/);
+    assert.equal(d2.isAlive(), true);
+  });
+
+  it('rede caída (código no erro ou na causa), token recusado (HTTP 401/403) e sessão expirada no servidor derrubam a conexão', async () => {
+    const net = Object.assign(new Error('request to https://x failed'), { code: 'ECONNRESET' });
+    const nested = Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('connect'), { code: 'ETIMEDOUT' }) });
+    const http = Object.assign(new Error('Received a response with a bad HTTP status code: 401'), { statusCode: 401 });
+    const expired = new Error('[INVALID_HANDLE.SESSION_NOT_FOUND] The handle 01ef-abc is invalid. Session not found. SQLSTATE: HY000');
+    for (const error of [net, nested, http, expired]) {
+      const d = await connected({}, (w) => w.statements.push({ match: /.*/, error }));
+      await assert.rejects(d.execute('SELECT 1'));
+      assert.equal(d.isAlive(), false, error.message);
+    }
+  });
+
   it('erro de sessão marca a conexão como caída (o gerenciador reconecta)', async () => {
     const d = await connected({}, (w) => w.statements.push({ match: /.*/, error: new Error('Invalid SessionHandle: SessionHandle [abc]') }));
     await assert.rejects(d.execute('SELECT 1'), /SessionHandle/);

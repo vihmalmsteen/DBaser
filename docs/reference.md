@@ -9,6 +9,13 @@ All of them are in the Command Palette under the **DBaser** category; many also 
 | Command | ID |
 |---|---|
 | New Connection | `dbaser.addConnection` |
+| New Folder | `dbaser.newFolder` |
+| New Connection Here | `dbaser.addConnectionHere` |
+| Rename Folder | `dbaser.renameFolder` |
+| Delete Folder | `dbaser.deleteFolder` |
+| Move to Folder… | `dbaser.moveToFolder` |
+| Move Up | `dbaser.moveUp` |
+| Move Down | `dbaser.moveDown` |
 | Refresh | `dbaser.refresh` |
 | Edit Connection | `dbaser.editConnection` |
 | Copy Connection String | `dbaser.copyConnectionString` |
@@ -34,9 +41,10 @@ All of them are in the Command Palette under the **DBaser** category; many also 
 | Clear the Table Chosen for Comparison | `dbaser.compareClear` |
 | New Notebook | `dbaser.newNotebook` |
 | Rename Notebook Node | `dbaser.notebook.renameNode` |
+| Choose the Node of the Notebook Cell | `dbaser.notebook.pickNode` |
 | Choose Where the Notebook Cell Runs | `dbaser.notebook.setCellConnection` |
 | Restart Notebook Python | `dbaser.notebook.restartPython` |
-| Add Cell to Write a Node to a Table | `dbaser.notebook.addWriteCell` |
+| Add Write Cell (Table or File) | `dbaser.notebook.addWriteCell` |
 | Refresh Pipeline Objects | `dbaser.pipelineObjects.refresh` |
 | Delete Tables Without a Cell | `dbaser.pipelineObjects.dropOrphans` |
 | Open | `dbaser.pipelineObjects.open` |
@@ -59,6 +67,7 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 | `dbaser.previewRows` | `200` | Rows per page in the data tab and in table previews. 0 = all rows on a single page, up to dbaser.allRowsLimit. The tab's "Per page" button changes this value. |
 | `dbaser.allRowsLimit` | `100000000` | Row cap when "All rows" is chosen (query or data tab): they all stay in the memory of VS Code and of the grid, so a huge table cannot come in whole by accident. |
 | `dbaser.notebookRows` | `200` | Rows in the plain-text and HTML copies of a notebook cell output (the interactive grid shows every row fetched, up to the dbaser.maxRows limit). |
+| `dbaser.notebookPageSize` | `10` | Rows per page in the result grid of notebook outputs (0 = no pages, scroll instead). The pages go over the rows already fetched (the Limit button says how many); sorting and finding cover all of them. Changed from the grid's page-size button too. |
 | `dbaser.pipeline.maxRows` | `1000000` | Notebooks as pipelines: the most rows a node keeps for the other cells (a query on a connection that another cell uses, dbaser.sql() in Python, a table read by Python without pyarrow). A cut result is flagged in the cell output. |
 | `dbaser.python.path` | `""` | Python interpreter for the notebook Python cells. Empty: the one selected in the Python extension, then py/python (Windows) or python3/python on the PATH. With pandas installed, tables arrive as DataFrames; with pyarrow too, they travel as Parquet (faster, exact types). |
 | `dbaser.ddl.triggers` | `true` | ER diagram DDL: includes the tables' triggers (in PostgreSQL, also the functions they call). |

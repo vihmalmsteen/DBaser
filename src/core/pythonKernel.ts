@@ -29,10 +29,24 @@ export interface PythonError {
 
 export interface CellRun {
   code: string;
-  /** Nome do nó (aparece no traceback como o "arquivo"). */
+  /** Nome do nó (aparece no traceback como o "arquivo"; é o nome da variável que entra no pipeline). */
   name: string;
-  /** Os nós que já têm resultado no pipeline, com a versão: os citados viram variáveis. */
+  /** O nome do nó foi dado automaticamente (`df_N`): se a célula criar uma tabela só, o nó adota o nome dela. */
+  auto?: boolean;
+  /** Quantas linhas da última expressão mandar para mostrar. */
+  preview?: number;
+  /** Nomes que já são nós de outras células: o nome automático não os adota. */
+  taken?: string[];
+  /** Os nós guardados no DuckDB do notebook (vindos do SQL), com a versão: os citados viram variáveis. */
   nodes: Record<string, number>;
+}
+
+/** Uma tabela que a célula criou, reatribuiu ou alterou (só a descrição; o dado fica no processo Python). */
+export interface PyObject {
+  name: string;
+  kind: 'DataFrame' | 'Series' | 'Table' | 'list';
+  rows: number;
+  columns: string[];
 }
 
 export interface CellHandlers {
@@ -44,8 +58,13 @@ export interface CellHandlers {
 
 export interface CellResult {
   ok: boolean;
-  /** A última expressão da célula era uma tabela: é o resultado do nó. */
-  table?: TablePayload;
+  /** As tabelas que a célula criou, reatribuiu ou alterou. */
+  objects?: PyObject[];
+  /** A que entra no pipeline (`adopted`: era um nome automático e o nó passou a se chamar como a variável). */
+  node?: { name: string; adopted: boolean; rows: number; columns: string[] } | null;
+  /** As primeiras linhas da última expressão, se ela for uma tabela (para mostrar), e quantas linhas ela tem. */
+  preview?: TablePayload;
+  previewTotal?: number;
   error?: PythonError;
 }
 
@@ -78,6 +97,7 @@ export class PythonKernel {
   private exited = false;
   /** Chamado quando o processo termina sozinho ou é morto. */
   onExit?: (code: number | null) => void;
+  private readonly ops = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
   private constructor(private readonly child: ChildProcess, readonly info: PythonInfo) {}
 
@@ -154,7 +174,21 @@ export class PythonKernel {
     const id = `e${++this.seq}`;
     return new Promise((resolve) => {
       this.running = { id, handlers, resolve, work: [] };
-      this.send({ type: 'execute', id, code: run.code, name: run.name, nodes: run.nodes });
+      this.send({ type: 'execute', id, code: run.code, name: run.name, nodes: run.nodes, auto: run.auto === true, preview: run.preview ?? 200, taken: run.taken ?? [] });
+    });
+  }
+
+  /**
+   * Pedido entre execuções: `export` (uma tabela do Python, para o DuckDB do notebook), `del` (apaga a variável), `rename` (`to`).
+   * Recusado com uma célula rodando (o Python só atende um por vez).
+   */
+  op(op: 'export' | 'del' | 'rename', name: string, extra: { to?: string } = {}): Promise<unknown> {
+    if (this.exited) return Promise.reject(new Error(t('The Python process is not running.')));
+    if (this.running) return Promise.reject(new Error(t('Python is running a cell: wait for it to finish.')));
+    const id = `o${++this.seq}`;
+    return new Promise((resolve, reject) => {
+      this.ops.set(id, { resolve, reject });
+      this.send({ type: 'op', id, op, name, ...extra });
     });
   }
 
@@ -185,10 +219,11 @@ export class PythonKernel {
     });
     try {
       this.send({ type: 'shutdown' });
+      this.child.stdin?.end();
     } catch {
       /* já fechado */
     }
-    this.child.kill();
+    killTree(this.child);
     return gone;
   }
 
@@ -205,6 +240,8 @@ export class PythonKernel {
 
   private onProcessExit(code: number | null): void {
     this.exited = true;
+    for (const op of this.ops.values()) op.reject(new Error(t('The Python process stopped (code {0}); its variables were lost.', String(code))));
+    this.ops.clear();
     const running = this.running;
     this.running = undefined;
     if (running) {
@@ -239,14 +276,25 @@ export class PythonKernel {
         running.work.push(job);
         break;
       }
+      case 'opdone': {
+        const op = this.ops.get(String(msg.id));
+        if (!op) break;
+        this.ops.delete(String(msg.id));
+        if (typeof msg.error === 'string') op.reject(new Error(msg.error));
+        else op.resolve(msg.result ?? null);
+        break;
+      }
       case 'done': {
         if (!running || msg.id !== running.id) break;
         const result: CellResult = { ok: msg.ok === true };
-        if (msg.table && typeof msg.table === 'object') result.table = msg.table as TablePayload;
         if (msg.error && typeof msg.error === 'object') {
           const e = msg.error as Record<string, unknown>;
           result.error = { name: String(e.name ?? 'Error'), message: String(e.message ?? ''), traceback: String(e.traceback ?? '') };
         }
+        if (Array.isArray(msg.objects)) result.objects = msg.objects as PyObject[];
+        if (msg.node === null || (msg.node && typeof msg.node === 'object')) result.node = msg.node as CellResult['node'];
+        if (msg.preview && typeof msg.preview === 'object') result.preview = msg.preview as TablePayload;
+        if (typeof msg.previewTotal === 'number') result.previewTotal = msg.previewTotal;
         void Promise.allSettled(running.work).then(() => {
           if (this.running === running) this.running = undefined;
           running.resolve(result);
@@ -255,6 +303,22 @@ export class PythonKernel {
       }
     }
   }
+}
+
+/**
+ * Mata o processo e os filhos dele. No Windows o `python.exe` de um venv (e o `py`) é um lançador que abre o Python de verdade como
+ * outro processo: matar só o lançador deixaria esse Python vivo (rodando o que travou, segurando a pasta do notebook).
+ */
+function killTree(child: ChildProcess): void {
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    try {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+      return;
+    } catch {
+      /* sem taskkill: mata ao menos o processo direto */
+    }
+  }
+  child.kill('SIGKILL');
 }
 
 /**

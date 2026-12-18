@@ -8,11 +8,13 @@ import { buildGraph, downstreamOf, upstreamOf, type GraphCell } from '../src/cor
 import { insertStatements, matchColumns, parseTableName, parseWriteCell, renamedTableText, renameTableSql, targetColumnType, writeTargetFor } from '../src/core/tableWrite';
 import {
   applyChanges,
+  createdTables,
   dependenciesOf,
   firstRows,
   isMaterializable,
   isUsedDownstream,
   materializeSql,
+  namesOf,
   nextNodeName,
   nodeNameProblem,
   pythonDefinitions,
@@ -317,5 +319,38 @@ describe('renomear tabela gravada', () => {
     assert.equal(renamedTableText('[dbo].[t x]', 'novo nome', (n) => `[${n}]`), '[dbo].[novo nome]');
     const spec = parseWriteCell('from: a\ntable:  public.t  # x\n');
     assert.equal('from: a\ntable:  public.t  # x\n'.slice(spec.table!.start, spec.table!.end), 'public.t');
+  });
+});
+
+describe('objetos de uma célula (o nó é um deles)', () => {
+  it('CREATE TABLE/VIEW de uma célula Local: nomes soltos ou no esquema main; IF NOT EXISTS, OR REPLACE, TEMP; outro esquema fica de fora', () => {
+    assert.deepEqual(
+      createdTables([
+        'CREATE TABLE a AS SELECT 1',
+        'create or replace temp view "B x" as select 2',
+        'CREATE TABLE IF NOT EXISTS main.c (id INT)',
+        'CREATE TABLE outro.d AS SELECT 1',
+        'CREATE INDEX i ON a(x)',
+        'CREATE TABLE A AS SELECT 3',
+        'SELECT 1',
+      ]),
+      ['a', 'B x', 'c'],
+    );
+  });
+  it('dependências enxergam os objetos das outras células, não só o nó; o produtor é a célula mais recente antes de quem usa', () => {
+    const cells: PipelineCell[] = [
+      { name: 'df_1', engine: 'python', source: 'clientes = ...\npedidos = ...', objects: ['clientes', 'pedidos'] },
+      { name: 'junta', engine: 'local', source: 'SELECT * FROM clientes JOIN pedidos USING (id)' },
+      { name: 'df_3', engine: 'python', source: 'clientes = clientes[clientes.ativo]', objects: ['clientes'] },
+      { name: 'depois', engine: 'local', source: 'SELECT * FROM clientes' },
+    ];
+    assert.deepEqual(dependenciesOf(cells[1]!, cells).sort(), ['clientes', 'pedidos']);
+    assert.deepEqual(namesOf(cells[0]!), ['df_1', 'clientes', 'pedidos']);
+    const graph = buildGraph(cells.map((c, i) => ({ ...c, id: `c${i}`, index: i, where: '', state: 'idle' as const })));
+    const edges = graph.edges.map((e) => `${e.from}>${e.to}:${e.via}`).sort();
+    assert.ok(edges.includes('c0>c1:node'), edges.join(' '));
+    assert.ok(edges.includes('c2>c3:node'), 'quem usa clientes depois da célula 3 depende dela, não da 1');
+    assert.ok(!edges.includes('c0>c3:node'), edges.join(' '));
+    assert.ok(edges.includes('c0>c2:variable'), 'a célula 3 usa o clientes da 1 (variável Python)');
   });
 });

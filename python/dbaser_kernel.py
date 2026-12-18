@@ -25,6 +25,7 @@ import linecache
 import math
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -459,8 +460,19 @@ def _table(name):
 
 
 def _sql(query, connection=None):
-    """Executa SQL: sem `connection`, no DuckDB do notebook (onde os nós são tabelas); com ela (nome ou id), numa conexão do DBaser."""
-    return _from_payload(_rpc("sql", query=query, connection=connection))
+    """Executa SQL: sem `connection`, no DuckDB do notebook (onde os nós são tabelas); com ela (nome ou id), numa conexão do DBaser.
+
+    No DuckDB do notebook, as tabelas do Python que a consulta cita pelo nome (`SELECT * FROM clientes`) vão junto.
+    """
+    tables = {}
+    if connection is None:
+        for word in set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", query)):
+            if word.startswith("_") or word not in _ns:
+                continue
+            tab = _tabular(_ns[word])
+            if tab is not None:
+                tables[word] = _to_payload(tab)
+    return _from_payload(_rpc("sql", query=query, connection=connection, tables=tables))
 
 
 def _save(name, data):
@@ -476,17 +488,25 @@ def _connections():
     return _rpc("connections")
 
 
-def _write(data, table, connection, mode="append"):
-    """Grava uma tabela (DataFrame, Table, lista de dicts) ou um nó (pelo nome) numa tabela de uma conexão do DBaser.
+def _write(data, table=None, connection=None, mode=None, file=None):
+    """Grava uma tabela (DataFrame, Table, lista de dicts) ou um nó (pelo nome) numa tabela de uma conexão do DBaser, ou num arquivo.
 
-    mode: "append" (cria se não existe), "overwrite" (apaga o que havia) ou "create" (a tabela não pode existir). Numa transação.
+    Tabela: `table` e `connection`; mode "append" (padrão; cria se não existe), "overwrite" ou "create"; numa transação.
+    Arquivo: `file` (.csv, .tsv, .parquet, .xlsx, .json, .jsonl; relativo à pasta do notebook); mode "overwrite" (padrão), "append", "create".
     """
+    if (file is None) == (table is None):
+        raise TypeError("dbaser.write() needs either table= (with connection=) or file=")
+    params = {"mode": mode or ("overwrite" if file is not None else "append")}
+    if file is not None:
+        params["file"] = file
+    else:
+        params.update(target=table, connection=connection)
     if isinstance(data, str):
-        return _rpc("write", node=data, target=table, connection=connection, mode=mode)
+        return _rpc("write", node=data, **params)
     tab = _tabular(data)
     if tab is None:
         raise TypeError("dbaser.write() expects a table (pandas DataFrame, dbaser.Table, a list of dicts) or a node name")
-    return _rpc("write", table=_to_payload(tab), target=table, connection=connection, mode=mode)
+    return _rpc("write", table=_to_payload(tab), **params)
 
 
 dbaser = types.ModuleType("dbaser")
@@ -515,11 +535,66 @@ def _inject(nodes, tree):
             _injected[name] = version
 
 
+# --- Objetos de uma célula: as tabelas que ela criou ou alterou (o nó é um deles) -----------------------------------------------
+_HIDDEN = {"dbaser", "display"}
+
+
+def _identities():
+    return {k: id(v) for k, v in _ns.items() if not k.startswith("_") and k not in _HIDDEN}
+
+
+def _base_name(node):
+    while isinstance(node, (ast.Subscript, ast.Attribute)):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _mutated(tree):
+    """Nomes alterados no lugar: `df["x"] = ...`, `df.loc[...] = ...`, `del df["x"]`, `df.drop(..., inplace=True)`."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            name = _base_name(node.value)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and any(k.arg == "inplace" for k in node.keywords):
+            name = _base_name(node.func.value)
+        else:
+            continue
+        if name:
+            names.add(name)
+    return names
+
+
+def _table_info(name, value):
+    """Nome, tipo, linhas e colunas de um valor tabular (sem converter nada), ou None."""
+    pd = sys.modules.get("pandas")
+    try:
+        if pd is not None and isinstance(value, pd.DataFrame):
+            return {"name": name, "kind": "DataFrame", "rows": int(len(value)), "columns": [str(c) for c in list(value.columns)[:200]]}
+        if pd is not None and isinstance(value, pd.Series):
+            return {"name": name, "kind": "Series", "rows": int(len(value)), "columns": [str(value.name if value.name is not None else name)]}
+        if isinstance(value, Table):
+            return {"name": name, "kind": "Table", "rows": len(value.rows), "columns": list(value.columns)[:200]}
+        if isinstance(value, list) and value and isinstance(value[0], dict):
+            return {"name": name, "kind": "list", "rows": len(value), "columns": [str(k) for k in list(value[0].keys())[:200]]}
+    except Exception:
+        return None
+    return None
+
+
+def _head(tab, n):
+    pd = sys.modules.get("pandas")
+    if pd is not None and isinstance(tab, pd.DataFrame):
+        return tab.head(n)
+    return Table(tab.columns, tab.rows[:n], tab.types)
+
+
 def _run_cell(code, name, nodes):
     filename = "<%s>" % name
     linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
     tree = ast.parse(code, filename, "exec")
     _inject(nodes, tree)
+    _last_tree[0] = tree
+    _last_before[0] = _identities()  # depois de injetar os nós vindos do SQL: eles não são objetos desta célula
     # exec/eval de propósito: este processo É o kernel que roda o código que a pessoa escreveu na célula (como o ipykernel).
     # A última expressão é avaliada à parte para mostrar o valor (como no Jupyter); `;` no fim esconde.
     last = None
@@ -541,19 +616,58 @@ def _error(e):
     return {"name": type(e).__name__, "message": message, "traceback": "".join(te.format())}
 
 
+_last_tree = [None]
+_last_before = [{}]
+
+
 def _execute(req):
+    """Roda a célula e diz o que ela produziu.
+
+    `objects`: as tabelas (DataFrame, Series, Table, lista de dicts) que a célula criou, reatribuiu ou alterou. `node`: a que entra no
+    pipeline — a variável com o nome do nó; se o nome é automático (`auto`) e a célula criou uma tabela só, ela (o nó adota o nome);
+    senão a última expressão, se for tabela (fica numa variável com o nome do nó). `taken`: nomes que já são nós de outras células (não são
+    adotados: a célula que só altera um nó alheio não vira dona dele). `preview`: as primeiras linhas do que a célula mostra.
+    """
     global _current
     _current = req["id"]
     reply = {"type": "done", "id": req["id"], "ok": True}
+    name = req.get("name") or "cell"
+    _last_tree[0] = None
+    _last_before[0] = _identities()
     try:
         _executing.set()
         try:
-            value = _run_cell(req.get("code", ""), req.get("name") or "cell", req.get("nodes") or {})
+            value = _run_cell(req.get("code", ""), name, req.get("nodes") or {})
         finally:
             _executing.clear()
+        mutated = _mutated(_last_tree[0]) if _last_tree[0] is not None else set()
+        objects = []
+        for k, v in list(_ns.items()):
+            if k.startswith("_") or k in _HIDDEN or (_last_before[0].get(k) == id(v) and k not in mutated):
+                continue
+            info = _table_info(k, v)
+            if info:
+                objects.append(info)
         tab = _tabular(value)
+        node = None
+        if any(o["name"] == name for o in objects):
+            node = {"name": name, "adopted": False}
+        elif req.get("auto") and len(objects) == 1 and objects[0]["name"].lower() not in {n.lower() for n in req.get("taken") or []}:
+            node = {"name": objects[0]["name"], "adopted": True}
+        elif tab is not None:
+            _ns[name] = value  # a última expressão vira a variável do nó: as outras células a usam pelo nome
+            info = _table_info(name, value)
+            if info and not any(o["name"] == name for o in objects):
+                objects.append(info)
+            node = {"name": name, "adopted": False}
+        if node:
+            info = next((o for o in objects if o["name"] == node["name"]), None) or _table_info(node["name"], _ns.get(node["name"]))
+            node.update({"rows": info["rows"] if info else 0, "columns": info["columns"] if info else []})
+        reply["objects"] = objects
+        reply["node"] = node
         if tab is not None:
-            reply["table"] = _to_payload(tab)
+            reply["preview"] = _to_payload(_head(tab, max(1, int(req.get("preview") or 200))))
+            reply["previewTotal"] = len(tab.rows) if isinstance(tab, Table) else int(len(tab))
         elif value is not None:
             display(value)
     except BaseException as e:  # noqa: B902 — SystemExit e KeyboardInterrupt também viram erro da célula
@@ -587,7 +701,7 @@ def _reader():
             elif kind == "interrupt":
                 if _executing.is_set():
                     _thread.interrupt_main()
-            elif kind == "execute":
+            elif kind in ("execute", "op"):
                 _requests.put(msg)
             elif kind == "shutdown":
                 break
@@ -609,9 +723,37 @@ def main():
         if req is None:
             break
         try:
-            _execute(req)
+            if req.get("type") == "op":
+                _op(req)
+            else:
+                _execute(req)
         except KeyboardInterrupt:
             continue
+
+
+def _op(req):
+    """Pedidos da extensão entre execuções: `export` (uma tabela do Python), `del` (apaga a variável), `rename` (renomeia)."""
+    reply = {"type": "opdone", "id": req.get("id")}
+    try:
+        kind, name = req.get("op"), req.get("name")
+        if kind == "export":
+            tab = _tabular(_ns.get(name)) if name in _ns else None
+            if tab is None:
+                raise KeyError("%s is not a table in the Python process" % name)
+            reply["result"] = _to_payload(tab)
+        elif kind == "del":
+            _ns.pop(name, None)
+            reply["result"] = None
+        elif kind == "rename":
+            if name not in _ns:
+                raise KeyError("%s does not exist in the Python process" % name)
+            _ns[req.get("to")] = _ns.pop(name)
+            reply["result"] = None
+        else:
+            raise ValueError("unknown request %s" % kind)
+    except Exception as e:
+        reply["error"] = str(e)
+    _send(reply)
 
 
 if __name__ == "__main__":

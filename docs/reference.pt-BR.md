@@ -9,6 +9,13 @@ Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também apa
 | Comando | ID |
 |---|---|
 | Nova conexão | `dbaser.addConnection` |
+| Nova pasta | `dbaser.newFolder` |
+| Nova conexão aqui | `dbaser.addConnectionHere` |
+| Renomear pasta | `dbaser.renameFolder` |
+| Excluir pasta | `dbaser.deleteFolder` |
+| Mover para pasta… | `dbaser.moveToFolder` |
+| Mover para cima | `dbaser.moveUp` |
+| Mover para baixo | `dbaser.moveDown` |
 | Atualizar | `dbaser.refresh` |
 | Editar conexão | `dbaser.editConnection` |
 | Copiar string de conexão | `dbaser.copyConnectionString` |
@@ -34,9 +41,10 @@ Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também apa
 | Limpar a tabela escolhida para comparar | `dbaser.compareClear` |
 | Novo notebook | `dbaser.newNotebook` |
 | Renomear nó do notebook | `dbaser.notebook.renameNode` |
+| Escolher o nó da célula do notebook | `dbaser.notebook.pickNode` |
 | Escolher onde a célula do notebook roda | `dbaser.notebook.setCellConnection` |
 | Reiniciar o Python do notebook | `dbaser.notebook.restartPython` |
-| Adicionar célula que grava um nó numa tabela | `dbaser.notebook.addWriteCell` |
+| Adicionar célula de gravação (tabela ou arquivo) | `dbaser.notebook.addWriteCell` |
 | Atualizar objetos do pipeline | `dbaser.pipelineObjects.refresh` |
 | Apagar tabelas sem célula | `dbaser.pipelineObjects.dropOrphans` |
 | Abrir | `dbaser.pipelineObjects.open` |
@@ -59,6 +67,7 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 | `dbaser.previewRows` | `200` | Linhas por página na aba de dados e na prévia de tabelas. 0 = todas as linhas numa página só, até dbaser.allRowsLimit. O botão "Por página" da aba muda este valor. |
 | `dbaser.allRowsLimit` | `100000000` | Teto de linhas quando se escolhe "Todas as linhas" (consulta ou aba de dados): todas ficam na memória do VS Code e da grade, então uma tabela enorme não pode vir inteira sem querer. |
 | `dbaser.notebookRows` | `200` | Linhas nas cópias em texto e em HTML da saída de uma célula de notebook (a grade interativa mostra todas as linhas lidas, até o limite dbaser.maxRows). |
+| `dbaser.notebookPageSize` | `10` | Linhas por página na grade de resultado das saídas de notebook (0 = sem páginas, com rolagem). As páginas correm sobre as linhas já lidas (o botão Limite diz quantas); ordenar e buscar valem para todas. Também muda pelo botão de tamanho da página na grade. |
 | `dbaser.pipeline.maxRows` | `1000000` | Notebooks como pipeline: o máximo de linhas que um nó guarda para as outras células (consulta numa conexão que outra célula usa, dbaser.sql() no Python, tabela lida pelo Python sem pyarrow). Um resultado cortado é avisado na saída da célula. |
 | `dbaser.python.path` | `""` | Interpretador Python das células Python dos notebooks. Vazio: o escolhido na extensão Python, depois py/python (Windows) ou python3/python do PATH. Com pandas instalado, as tabelas chegam como DataFrame; com pyarrow também, trafegam em Parquet (mais rápido, tipos exatos). |
 | `dbaser.ddl.triggers` | `true` | DDL do diagrama ER: inclui os triggers das tabelas (no PostgreSQL, também as funções que eles chamam). |

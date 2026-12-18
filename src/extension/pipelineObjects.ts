@@ -1,17 +1,22 @@
+import { existsSync } from 'node:fs';
+import { rename, rm } from 'node:fs/promises';
+import { basename, dirname, extname, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { ConnectionManager } from '../core/connections';
 import { num, t, tn } from '../core/i18n';
 import { NODE_NAME } from '../core/notebook';
+import { fileQuery } from '../core/fileWrite';
 import { dropTableSql, qualifiedTable, renamedTableText, renameTableSql, writeTargetFor } from '../core/tableWrite';
 import type { NodeRef } from '../core/types';
-import type { LocalObject, NotebookSupport, PipelineObjects as Objects, WrittenObject } from './notebook';
+import { FILE_TARGET, type LocalObject, type NotebookSupport, type PipelineObjects as Objects, type PythonObject, type WrittenObject } from './notebook';
 import type { PipelineView } from './pipelineView';
 import type { QueryRunner } from './runner';
 
 /** Uma linha da árvore de objetos. */
 export type ObjectItem =
-  | { type: 'section'; section: 'local' | 'written'; count: number }
+  | { type: 'section'; section: 'local' | 'python' | 'written'; count: number }
   | { type: 'local'; obj: LocalObject }
+  | { type: 'python'; obj: PythonObject }
   | { type: 'written'; obj: WrittenObject }
   | { type: 'column'; name: string; dataType: string }
   | { type: 'info'; text: string };
@@ -97,6 +102,7 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
     if (!item) {
       this.snapshot = await this.deps.notebooks.objectsOf(nb);
       const out: ObjectItem[] = [{ type: 'section', section: 'local', count: this.snapshot.local.length }];
+      if (this.snapshot.python.length > 0) out.push({ type: 'section', section: 'python', count: this.snapshot.python.length });
       if (this.snapshot.written.length > 0) out.push({ type: 'section', section: 'written', count: this.snapshot.written.length });
       return out;
     }
@@ -105,9 +111,26 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
       if (item.section === 'local') {
         return snap.local.length > 0 ? snap.local.map((obj) => ({ type: 'local', obj })) : [{ type: 'info', text: t('No tables yet: they appear when a cell runs.') }];
       }
+      if (item.section === 'python') return snap.python.map((obj) => ({ type: 'python', obj }));
       return snap.written.map((obj) => ({ type: 'written', obj }));
     }
+    if (item.type === 'python') return item.obj.columns.map((c) => ({ type: 'column', name: c, dataType: '' }));
     if (item.type === 'local') return item.obj.columns.map((c) => ({ type: 'column', name: c.name, dataType: c.type }));
+    if (item.type === 'written' && item.obj.kind === FILE_TARGET) {
+      // arquivo: as colunas lidas dele pelo DuckDB do notebook
+      const session = this.session();
+      if (!session || !existsSync(item.obj.parts[0]!)) return [{ type: 'info', text: t('The file does not exist (yet): it is created when the write runs.') }];
+      try {
+        const statements = fileQuery(item.obj.parts[0]!).split(';\n');
+        const r = await session.withEngine(async (e) => {
+          for (const st of statements.slice(0, -1)) await e.execute(st);
+          return e.execute(`${statements[statements.length - 1]} LIMIT 0`, { maxRows: 1 });
+        });
+        return r.columns.map((c) => ({ type: 'column', name: c.name, dataType: c.type }));
+      } catch (e) {
+        return [{ type: 'info', text: e instanceof Error ? e.message : String(e) }];
+      }
+    }
     if (item.type === 'written') {
       // as colunas vêm do banco, só quando a pessoa abre o item (pode ser uma conexão remota)
       try {
@@ -125,14 +148,28 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
   getTreeItem(item: ObjectItem): vscode.TreeItem {
     switch (item.type) {
       case 'section': {
-        const local = item.section === 'local';
-        const ti = new vscode.TreeItem(local ? t('Local · DuckDB of the notebook') : t('Written to connections'), vscode.TreeItemCollapsibleState.Expanded);
+        const label = { local: t('Local · DuckDB of the notebook'), python: t('Python · variables'), written: t('Written to connections') }[item.section];
+        const ti = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.Expanded);
         ti.description = tn('{0} table', '{0} tables', item.count);
-        ti.iconPath = new vscode.ThemeIcon(local ? 'layers' : 'cloud-upload');
+        ti.iconPath = new vscode.ThemeIcon({ local: 'layers', python: 'symbol-namespace', written: 'cloud-upload' }[item.section]);
         ti.contextValue = `pipelineObj.section.${item.section}`;
-        ti.tooltip = local
-          ? t('Each node keeps its result here as a table, by the node name. Local SQL cells and Python read them; they live while the notebook is open.')
-          : t('Tables this notebook writes to connections (write cells and dbaser.write).');
+        ti.tooltip = {
+          local: t('Each node keeps its result here as a table, by the node name. Local SQL cells and Python read them; they live while the notebook is open.'),
+          python: t('Tables (DataFrame, dbaser.Table, list of dicts) that live in the Python process: other Python cells use them by name; a Local SQL cell that names one gets a copy here when it runs.'),
+          written: t('Tables this notebook writes to connections (write cells and dbaser.write).'),
+        }[item.section];
+        return ti;
+      }
+      case 'python': {
+        const o = item.obj;
+        const ti = new vscode.TreeItem(o.name, o.columns.length > 0 ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+        const parts = [tn('{1} row', '{1} rows', o.rows, num(o.rows)), tn('{0} column', '{0} columns', o.columns.length)];
+        if (o.cellRef) parts.push(o.node ? t('node of cell {0}', o.cellRef.index + 1) : t('object of cell {0}', o.cellRef.index + 1));
+        if (o.copied) parts.push(t('copied to DuckDB'));
+        ti.description = parts.join(' · ');
+        ti.iconPath = new vscode.ThemeIcon(o.node ? 'symbol-variable' : 'symbol-field');
+        ti.contextValue = o.node ? 'pipelineObj.python.node' : 'pipelineObj.python';
+        ti.tooltip = `${o.name} (${o.kind})`;
         return ti;
       }
       case 'local': {
@@ -140,7 +177,13 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
         const ti = new vscode.TreeItem(o.name, vscode.TreeItemCollapsibleState.Collapsed);
         const rows = tn('{1} row', '{1} rows', o.rows, num(o.rows));
         const whose =
-          o.kind === 'node' ? t('cell {0}', o.cell!.index + 1) + (o.stale ? ` · ${t('outdated')}` : '') : o.kind === 'saved' ? 'dbaser.save' : t('no cell');
+          o.kind === 'node'
+            ? t('cell {0}', o.cell!.index + 1) + (o.stale ? ` · ${t('outdated')}` : '')
+            : o.kind === 'object'
+              ? t('object of cell {0}', o.cell!.index + 1) + (o.fromPython ? ` · ${t('copy from Python')}` : '')
+              : o.kind === 'saved'
+                ? 'dbaser.save'
+                : t('no cell');
         ti.description = `${rows} · ${whose}`;
         ti.iconPath =
           o.kind === 'orphan' ? new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground')) : new vscode.ThemeIcon(o.kind === 'saved' ? 'save' : 'table');
@@ -150,7 +193,9 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
         md.appendText(
           o.kind === 'node'
             ? t('Result of cell {0} (node {1}).', o.cell!.index + 1, o.name)
-            : o.kind === 'saved'
+            : o.kind === 'object'
+              ? t('Created by cell {0}, which has another node: the other cells still use it by name.', o.cell!.index + 1)
+              : o.kind === 'saved'
               ? t('Saved by dbaser.save in a Python cell.')
               : t('No cell has this name anymore (deleted or renamed cell, or a table created by SQL). A Local SQL cell that names it still reads this data: delete it if it is not needed.'),
         );
@@ -164,9 +209,10 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
         if (o.rows !== undefined) parts.push(`${tn('{1} row', '{1} rows', o.rows, num(o.rows))} (${ACTION(o.action)})`);
         if (o.cell) parts.push(t('cell {0}', o.cell.index + 1));
         ti.description = parts.join(' · ');
-        ti.iconPath = new vscode.ThemeIcon('database');
+        ti.iconPath = new vscode.ThemeIcon(o.kind === FILE_TARGET ? 'file' : 'database');
         ti.contextValue = o.cell ? 'pipelineObj.written.cell' : 'pipelineObj.written';
-        ti.tooltip = `${o.connectionName}: ${o.text}${o.from ? `\n${t('From node {0}', o.from)}` : ''}${o.at ? `\n${new Date(o.at).toLocaleString()}` : ''}`;
+        if (o.kind === FILE_TARGET) ti.resourceUri = vscode.Uri.file(o.parts[0]!);
+        ti.tooltip = `${o.kind === FILE_TARGET ? o.parts[0] : `${o.connectionName}: ${o.text}`}${o.from ? `\n${t('From node {0}', o.from)}` : ''}${o.at ? `\n${new Date(o.at).toLocaleString()}` : ''}`;
         return ti;
       }
       case 'column': {
@@ -201,6 +247,17 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
     if (item?.type === 'local') {
       const session = this.session();
       if (session) await this.deps.openTable(session.localId, { kind: 'table', path: ['main', item.obj.name] });
+    } else if (item?.type === 'python') {
+      const session = this.session();
+      if (!session) return;
+      await session.pull(item.obj.name); // vem para o DuckDB do notebook para abrir na aba de dados
+      await this.deps.openTable(session.localId, { kind: 'table', path: ['main', item.obj.name] });
+      this.refresh();
+    } else if (item?.type === 'written' && item.obj.kind === FILE_TARGET) {
+      const session = this.session();
+      if (!session) return;
+      if (!existsSync(item.obj.parts[0]!)) throw new Error(t('The file does not exist (yet): it is created when the write runs.'));
+      await this.deps.runner.run(session.localId, { text: fileQuery(item.obj.parts[0]!) }, `${t('file')} · ${item.obj.text}`);
     } else if (item?.type === 'written') {
       const target = writeTargetFor(item.obj.kind);
       if (!target) return;
@@ -212,7 +269,27 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
     const item = this.pick(arg);
     const nb = this.deps.graph.current;
     if (!nb || !item) return;
-    if (item.type === 'local' && item.obj.kind === 'node' && item.obj.cell) {
+    if (item.type === 'python' && item.obj.node && item.obj.cellRef) {
+      await this.deps.notebooks.renameNode(item.obj.cellRef);
+    } else if (item.type === 'python') {
+      const session = this.session()!;
+      const taken = new Set([...(await session.tables()).map((tb) => tb.name.toLowerCase()), ...session.pythonObjects().map((o) => o.name.toLowerCase())]);
+      const cells = nb.getCells().map((c) => String((c.metadata as { name?: unknown }).name ?? '').toLowerCase());
+      const next = await vscode.window.showInputBox({
+        title: t('Rename table {0}', item.obj.name),
+        value: item.obj.name,
+        validateInput: (v) => {
+          const name = v.trim();
+          if (name === item.obj.name) return undefined;
+          if (!NODE_NAME.test(name)) return t('Use letters, digits and _ (not starting with a digit), up to 63 characters.');
+          if (cells.includes(name.toLowerCase())) return t('Cell node {0} uses this name: its next run would replace this table.', name);
+          if (taken.has(name.toLowerCase())) return t('There is already a table named "{0}" in the pipeline.', name);
+          return undefined;
+        },
+      });
+      if (next === undefined || next.trim() === item.obj.name) return;
+      await session.renamePython(item.obj.name, next.trim());
+    } else if (item.type === 'local' && item.obj.kind === 'node' && item.obj.cell) {
       // é o nó de uma célula: renomear o nó (a célula, as citações nas outras células e a tabela)
       await this.deps.notebooks.renameNode(item.obj.cell);
     } else if (item.type === 'local') {
@@ -234,6 +311,34 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
       if (next === undefined || next.trim() === item.obj.name) return;
       await session.renameTable(item.obj.name, next.trim());
       this.deps.onSchemaChange(session.localId);
+    } else if (item.type === 'written' && item.obj.kind === FILE_TARGET) {
+      const o = item.obj;
+      const path = o.parts[0]!;
+      const ext = extname(path);
+      const next = await vscode.window.showInputBox({
+        title: t('Rename file {0}', basename(path)),
+        prompt: t('The file stays in the same folder. The write cells that point to it are updated.'),
+        value: basename(path),
+        valueSelection: [0, basename(path).length - ext.length],
+        validateInput: (v) => {
+          const name = v.trim();
+          if (name === '' || /[\\/:*?"<>|]/.test(name)) return t('Type a file name (without folders).');
+          if (extname(name).toLowerCase() !== ext.toLowerCase()) return t('Keep the {0} extension (the format of the file).', ext);
+          if (name !== basename(path) && existsSync(join(dirname(path), name))) return t('There is already a file named {0} in that folder.', name);
+          return undefined;
+        },
+      });
+      if (next === undefined || next.trim() === basename(path)) return;
+      const target = join(dirname(path), next.trim());
+      if (existsSync(path)) await rename(path, target);
+      const session = this.session();
+      session?.forgetWrite(FILE_TARGET, [path]);
+      if (o.rows !== undefined) session?.recordWrite({ ...o, parts: [target], text: o.text.replace(/[^/\\]*$/, next.trim()) });
+      // as células primeiro (elas acham o arquivo pela lista da conexão, que ainda tem o nome antigo), depois a conexão
+      const cells = await this.deps.notebooks.retargetWriteFiles(nb, path, next.trim());
+      await this.deps.notebooks.renameInFilesConnections(path, target);
+      this.deps.notebooks.onFilesWritten?.([path, target]);
+      void vscode.window.setStatusBarMessage(cells > 0 ? tn('File renamed; {0} write cell updated.', 'File renamed; {0} write cells updated.', cells) : t('File renamed.'), 5000);
     } else if (item.type === 'written') {
       const o = item.obj;
       const target = writeTargetFor(o.kind);
@@ -265,12 +370,24 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
   private async delete(arg?: ObjectItem): Promise<void> {
     const item = this.pick(arg);
     if (!item) return;
-    if (item.type === 'local') {
+    if (item.type === 'python') {
+      const session = this.session();
+      if (!session) return;
+      const yes = t('Delete');
+      const answer = await vscode.window.showWarningMessage(
+        t('Delete the Python variable {0}?', item.obj.name),
+        { modal: true, detail: item.obj.cellRef ? t('Running cell {0} again creates it again.', item.obj.cellRef.index + 1) : undefined },
+        yes,
+      );
+      if (answer !== yes) return;
+      await session.dropPython(item.obj.name);
+      this.deps.onSchemaChange(session.localId);
+    } else if (item.type === 'local') {
       const o = item.obj;
       const session = this.session();
       if (!session) return;
       // o resultado de uma célula volta ao executá-la; o de dbaser.save ou sem célula, não: pergunta
-      if (o.kind !== 'node') {
+      if (o.kind !== 'node' && o.kind !== 'object') {
         const yes = t('Delete');
         const answer = await vscode.window.showWarningMessage(
           t('Delete table {0} from the pipeline? No cell produces it again.', o.name),
@@ -281,6 +398,14 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
       }
       await session.dropTable(o.name);
       this.deps.onSchemaChange(session.localId);
+    } else if (item.type === 'written' && item.obj.kind === FILE_TARGET) {
+      const path = item.obj.parts[0]!;
+      const yes = t('Delete');
+      const answer = await vscode.window.showWarningMessage(t('Delete the file {0}?', basename(path)), { modal: true, detail: path }, yes);
+      if (answer !== yes) return;
+      await rm(path, { force: true });
+      this.session()?.forgetWrite(FILE_TARGET, [path]);
+      this.deps.notebooks.onFilesWritten?.([path]);
     } else if (item.type === 'written') {
       const o = item.obj;
       const target = writeTargetFor(o.kind);
@@ -322,7 +447,7 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
 
   private async goToCell(arg?: ObjectItem): Promise<void> {
     const item = this.pick(arg);
-    const cell = item?.type === 'local' || item?.type === 'written' ? item.obj.cell : undefined;
+    const cell = item?.type === 'local' || item?.type === 'written' ? item.obj.cell : item?.type === 'python' ? item.obj.cellRef : undefined;
     if (!cell) return;
     const range = new vscode.NotebookRange(cell.index, cell.index + 1);
     const editor = await vscode.window.showNotebookDocument(cell.notebook, { selections: [range] });
@@ -331,7 +456,7 @@ export class PipelineObjects implements vscode.TreeDataProvider<ObjectItem>, vsc
 
   private async copyName(arg?: ObjectItem): Promise<void> {
     const item = this.pick(arg);
-    const text = item?.type === 'local' ? item.obj.name : item?.type === 'written' ? item.obj.text : item?.type === 'column' ? item.name : undefined;
+    const text = item?.type === 'local' || item?.type === 'python' ? item.obj.name : item?.type === 'written' ? item.obj.text : item?.type === 'column' ? item.name : undefined;
     if (text) await vscode.env.clipboard.writeText(text);
   }
 }

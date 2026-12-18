@@ -71,9 +71,13 @@ describe('arquivo de notebook, versão 2 (pipeline)', () => {
     // só o nome já pede a versão 2 (uma versão antiga perderia os nomes ao salvar)
     assert.equal(JSON.parse(serializeNotebook({ cells: [{ type: 'code', language: 'sql', source: '', name: 'df_1' }] })).dbaser, 2);
   });
-  it('versão 1 com célula de linguagem desconhecida continua virando SQL; python é aceito', () => {
-    const f = parseNotebook(JSON.stringify({ dbaser: 2, cells: [{ type: 'code', language: 'python', source: 'x = 1' }] }));
-    assert.equal(f.cells[0]!.language, 'python');
+  it('versão 1 com célula de linguagem desconhecida continua virando SQL; python e a célula de gravação são aceitos', () => {
+    const f = parseNotebook(JSON.stringify({ dbaser: 2, cells: [{ type: 'code', language: 'python', source: 'x = 1' }, { type: 'code', language: 'dbaser-write', source: 'from: a\nfile: x.csv' }] }));
+    assert.deepEqual(f.cells.map((c) => c.language), ['python', 'dbaser-write']);
+    // uma célula de gravação sozinha já pede a versão 2 (uma versão antiga a transformaria em SQL)
+    const text = serializeNotebook({ cells: [{ type: 'code', language: 'dbaser-write', source: 'from: a\nfile: x.csv' }] });
+    assert.equal(JSON.parse(text).dbaser, 2);
+    assert.equal(parseNotebook(text).cells[0]!.language, 'dbaser-write');
   });
   it('nome inválido ou repetido (arquivo editado à mão) é descartado; célula Python não tem conexão', () => {
     const f = parseNotebook(

@@ -20,7 +20,7 @@ export type CellConnection = SavedConnection | 'local';
 
 export interface NotebookCell {
   type: CellType;
-  /** Linguagem da célula de código: `sql` (padrão), `javascript` (MongoDB), `dbaser-redis` ou `python`. */
+  /** Linguagem da célula de código: `sql` (padrão), `javascript` (MongoDB), `dbaser-redis`, `python` ou `dbaser-write` (gravação). */
   language: string;
   source: string;
   /** Nome do nó no pipeline: o resultado da célula fica disponível por ele nas células `local` e Python seguintes. */
@@ -41,7 +41,7 @@ export interface NotebookFile {
  * DBaser") em vez de transformar a célula Python em SQL e perder a conexão de cada célula ao salvar.
  */
 const VERSION = 2;
-const LANGUAGES = new Set(['sql', 'javascript', 'dbaser-redis', 'python']);
+const LANGUAGES = new Set(['sql', 'javascript', 'dbaser-redis', 'python', 'dbaser-write']);
 
 /** Nome de nó aceito: identificador simples, que serve sem aspas no SQL e como variável no Python. */
 export const NODE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
@@ -55,7 +55,7 @@ function parseConnection(raw: unknown): CellConnection | undefined {
 
 /** O arquivo usa algo que só a versão 2 entende? */
 export function needsV2(file: NotebookFile): boolean {
-  return file.connection === 'local' || file.cells.some((c) => c.language === 'python' || c.name !== undefined || c.connection !== undefined);
+  return file.connection === 'local' || file.cells.some((c) => c.language === 'python' || c.language === 'dbaser-write' || c.name !== undefined || c.connection !== undefined);
 }
 
 export const emptyNotebook = (): NotebookFile => ({ cells: [{ type: 'code', language: 'sql', source: '' }] });

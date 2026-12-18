@@ -49,7 +49,11 @@ async function runCells(nb: vscode.NotebookDocument, start: number, end: number,
   for (let i = start; i < end; i++) {
     const cell = nb.cellAt(i);
     if (cell.kind !== vscode.NotebookCellKind.Code) continue;
-    await waitFor(`célula ${i} terminar`, () => cell.executionSummary?.success !== undefined && (cell.executionSummary.timing?.endTime ?? 0) >= before, ms);
+    await waitFor(`célula ${i} terminar`, () => cell.executionSummary?.success !== undefined && (cell.executionSummary.timing?.endTime ?? 0) >= before, ms).catch((e: Error) => {
+      // quem falhou antes (a execução para no primeiro erro): diz qual e por quê
+      const failed = nb.getCells().filter((c) => c.executionSummary?.success === false).map((c) => `célula ${c.index}: ${JSON.stringify(errorOf(c))}`);
+      throw new Error(`${e.message}${failed.length ? ` — ${failed.join(' | ')}` : ''}`);
+    });
   }
 }
 
@@ -394,7 +398,9 @@ export async function run(): Promise<void> {
   const tree = api.pipelineObjects;
   const sections = async () => {
     const roots = await tree.getChildren();
-    return { local: await tree.getChildren(roots[0]), written: roots[1] ? await tree.getChildren(roots[1]) : [] };
+    const of = (section: string) => roots.find((r) => r.type === 'section' && r.section === section);
+    const kids = async (section: string) => (of(section) ? tree.getChildren(of(section)) : []);
+    return { local: await kids('local'), python: await kids('python'), written: await kids('written') };
   };
   const localItem = async (name: string) => (await sections()).local.find((i) => i.type === 'local' && i.obj.name === name) as Extract<ObjectItem, { type: 'local' }> | undefined;
   const writtenItem = async (text: string) => (await sections()).written.find((i) => i.type === 'written' && i.obj.text === text) as Extract<ObjectItem, { type: 'written' }> | undefined;
@@ -478,6 +484,290 @@ export async function run(): Promise<void> {
     win5.showInputBox = saved5.input;
   }
   step('tabela gravada numa conexão: colunas lidas do banco, renomear atualiza a célula de gravação, apagar pergunta e apaga no banco');
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // 5. O nó é um objeto com nome: capturado sem renderizar, escolhido entre vários, puxado do Python só quando alguém usa
+  // ---------------------------------------------------------------------------------------------------------------
+  const nb5 = await api.notebooks.create('local');
+  const s5 = api.notebooks.session(nb5);
+  const status5 = async (cell: vscode.NotebookCell) =>
+    ((await (api.notebooks as unknown as { statusItems(c: vscode.NotebookCell): Promise<vscode.NotebookCellStatusBarItem[]> }).statusItems(cell)) ?? []).map((i) => i.text);
+  const set5 = new vscode.WorkspaceEdit();
+  set5.set(nb5.uri, [
+    vscode.NotebookEdit.replaceCells(new vscode.NotebookRange(0, 1), [
+      code('clientes = [{"id": 1, "nome": "Ana"}, {"id": 2, "nome": "Bia"}]\npedidos = [{"cliente": 1, "v": 10}, {"cliente": 1, "v": 5}]', 'python'),
+    ]),
+  ]);
+  await vscode.workspace.applyEdit(set5);
+  const explora = nb5.cellAt(0);
+  await runCells(nb5, 0, 1);
+  assert.equal(explora.executionSummary?.success, true, JSON.stringify(errorOf(explora)));
+  assert.equal(explora.outputs.length, 0, 'sem última expressão: nada para mostrar');
+  assert.deepEqual(api.notebooks.objectsOfCell(explora).sort(), ['clientes', 'pedidos']);
+  assert.equal(s5.has('clientes'), false, 'explorar não copia nada para o DuckDB');
+  assert.match((await status5(explora))[0]!, /2 objects: choose the node/);
+  step('célula Python com dois DataFrames/tabelas e sem renderizar: os dois viram objetos dela, nada é copiado, a barra pede para escolher o nó');
+
+  // uma célula Local usa as variáveis do Python pelo nome: elas vêm para o DuckDB na hora
+  await addCells(nb5, [code('SELECT c.nome, sum(p.v) AS total FROM clientes c JOIN pedidos p ON p.cliente = c.id GROUP BY ALL', 'sql')]);
+  const junta5 = nb5.cellAt(1);
+  await runCells(nb5, 1, 2);
+  assert.equal(junta5.executionSummary?.success, true, JSON.stringify(errorOf(junta5)));
+  assert.deepEqual(grid(junta5).rows.map((r) => [r[0], Number(r[1])]), [['Ana', 15]]);
+  assert.ok(s5.has('clientes') && s5.has('pedidos'));
+  const g5 = api.notebooks.graphOf(nb5);
+  assert.ok(g5.edges.some((e) => e.from === explora.document.uri.toString() && e.to === junta5.document.uri.toString()));
+  step('célula Local cita as variáveis do Python pelo nome: elas vêm para o DuckDB na hora; o grafo liga as duas células');
+
+  // escolher o nó pela barra de status (lista os objetos da célula)
+  const win6 = vscode.window as unknown as Record<string, unknown>;
+  const pick6 = win6.showQuickPick;
+  win6.showQuickPick = async (list: (vscode.QuickPickItem & { value?: string })[]) => {
+    assert.ok(list.some((i) => i.value === 'pedidos' && /2 rows/.test(String(i.description))), list.map((i) => `${i.label} ${i.description}`).join(' | '));
+    return list.find((i) => i.value === 'clientes');
+  };
+  try {
+    await vscode.commands.executeCommand('dbaser.notebook.pickNode', explora.document.uri);
+  } finally {
+    win6.showQuickPick = pick6;
+  }
+  await waitFor('nó escolhido', () => explora.metadata.name === 'clientes' || undefined);
+  assert.deepEqual((await status5(explora))[0], '$(symbol-variable) clientes +1');
+  assert.equal(api.notebooks.graphOf(nb5).nodes[0]!.name, 'clientes');
+  step('a barra de status lista os objetos da célula (linhas × colunas) e a pessoa escolhe qual é o nó');
+
+  // nome automático + uma tabela só: o nó adota o nome dela (Python e CREATE TABLE numa célula Local); alteração no lugar atualiza a cópia
+  await addCells(nb5, [
+    code('vendas = [{"x": 1}, {"x": 2}, {"x": 3}]', 'python'),
+    code('CREATE OR REPLACE TABLE resumo AS SELECT sum(x) AS total FROM vendas;\nSELECT * FROM resumo', 'sql'),
+  ]);
+  const vendas5 = nb5.cellAt(2);
+  const resumo5 = nb5.cellAt(3);
+  await runCells(nb5, 2, 4);
+  assert.equal(resumo5.executionSummary?.success, true, JSON.stringify(errorOf(resumo5)));
+  assert.equal(vendas5.metadata.name, 'vendas', 'o nó adotou o nome da variável');
+  assert.equal(resumo5.metadata.name, 'resumo', 'o nó adotou o nome da tabela criada');
+  assert.deepEqual(grid(resumo5).rows.map((r) => Number(r[0])), [6]);
+  await addCells(nb5, [code('vendas[0]["x"] = 100', 'python')]);
+  await runCells(nb5, 4, 5);
+  assert.match(String(nb5.cellAt(4).metadata.name), /^df_\d+$/, 'quem só altera o nó de outra célula não vira dono dele (não adota o nome)');
+  await runCells(nb5, 3, 4);
+  assert.deepEqual(grid(resumo5).rows.map((r) => Number(r[0])), [105], 'a alteração no lugar chegou à cópia no DuckDB');
+  step('nome automático adota o objeto único (variável Python, CREATE TABLE); alterar a variável no lugar atualiza a cópia que a célula Local lê');
+
+  // a última expressão continua sendo mostrada (com páginas de 10) e vira o nó, numa variável com o nome dele
+  await addCells(nb5, [code('[{"n": i} for i in range(25)]', 'python')]);
+  const mostra = nb5.cellAt(5);
+  await runCells(nb5, 5, 6);
+  const out5 = JSON.parse(decode(mostra.outputs[0]!.items.find((i) => i.mime === RESULT_MIME)!.data)) as { pageSize: number; message: { result: { rows: unknown[] } } };
+  assert.equal(out5.pageSize, 10, 'a saída do notebook vem com páginas de 10 linhas');
+  assert.equal(out5.message.result.rows.length, 25);
+  const nodeName = String(mostra.metadata.name);
+  assert.match(nodeName, /^df_\d+$/);
+  await addCells(nb5, [code(`print(len(${nodeName}))`, 'python')]);
+  await runCells(nb5, 6, 7);
+  assert.equal(stdout(nb5.cellAt(6)), '25\n');
+  step('a última expressão é mostrada (saída com páginas de 10) e vira o nó numa variável com o nome dele, sem cópia');
+
+  // Objetos: as tabelas do Python (com a célula e se é nó); apagar uma apaga a variável no Python
+  await vscode.window.showNotebookDocument(nb5);
+  await waitFor('o painel segue o notebook novo', () => api.pipelineView.current === nb5 || undefined);
+  const roots5 = await api.pipelineObjects.getChildren();
+  const pySection = roots5.find((r) => r.type === 'section' && r.section === 'python');
+  assert.ok(pySection, 'seção do Python');
+  const pyItems = (await api.pipelineObjects.getChildren(pySection)).filter((i) => i.type === 'python') as Extract<ObjectItem, { type: 'python' }>[];
+  assert.deepEqual(
+    pyItems.map((i) => `${i.obj.name}:${i.obj.node ? 'nó' : 'objeto'}`).sort(),
+    ['clientes:nó', `${nodeName}:nó`, 'pedidos:objeto', 'vendas:nó'].sort(),
+  );
+  const localItems5 = (await api.pipelineObjects.getChildren(roots5.find((r) => r.type === 'section' && r.section === 'local'))) as Extract<ObjectItem, { type: 'local' }>[];
+  assert.deepEqual(localItems5.find((i) => i.obj.name === 'pedidos')?.obj.kind, 'object');
+  assert.equal(localItems5.find((i) => i.obj.name === 'pedidos')?.obj.fromPython, true);
+  const warn6 = win6.showWarningMessage;
+  win6.showWarningMessage = async (_m: string, _o: unknown, ...items: string[]) => items[0];
+  try {
+    await vscode.commands.executeCommand('dbaser.pipelineObjects.delete', pyItems.find((i) => i.obj.name === 'pedidos'));
+  } finally {
+    win6.showWarningMessage = warn6;
+  }
+  assert.equal(s5.pythonObject('pedidos'), undefined);
+  assert.equal(s5.has('pedidos'), false, 'a cópia no DuckDB também sai');
+  await addCells(nb5, [code('print("pedidos" in globals())', 'python')]);
+  await runCells(nb5, 7, 8);
+  assert.equal(stdout(nb5.cellAt(7)), 'False\n');
+  step('vista Objetos: tabelas do Python (nó ou objeto, cópia no DuckDB); apagar uma apaga a variável no Python e a cópia');
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // 6. Gravar em arquivo (CSV, Parquet, Excel, JSON); conexão de arquivos com arquivo que ainda não existe
+  // ---------------------------------------------------------------------------------------------------------------
+  // a conexão de arquivos aponta para um Parquet que o pipeline ainda vai gravar: conecta mesmo assim e mostra "ainda não existe"
+  const futuro = join(dir, 'saida6', 'clientes.parquet');
+  const arquivos = await api.manager.add({ name: 'saídas', kind: 'files', options: { files: [futuro] } });
+  const arqEl = api.tree.connectionElement(arquivos.id)!;
+  const before6 = (await api.tree.getChildren(arqEl)).map((e) => (e.type === 'node' ? `${e.node.label}|${e.node.description ?? ''}` : e.type));
+  assert.deepEqual(before6, ['clientes.parquet|not created yet']);
+  const file6 = join(dir, 'arquivos.dbnb');
+  writeFileSync(
+    file6,
+    JSON.stringify({
+      dbaser: 2,
+      connection: 'local',
+      cells: [
+        { type: 'code', language: 'python', name: 'clientes', source: 'clientes = [{"id": 1, "nome": "Ana", "v": 1.5}, {"id": 2, "nome": "Bia", "v": 2.5}]' },
+        { type: 'code', language: 'dbaser-write', source: 'from: clientes\nfile: saida6/clientes.parquet\n' },
+        { type: 'code', language: 'dbaser-write', source: 'from: clientes\nfile: "saida6/log diario.csv"\nmode: append\ndelimiter: ;\n' },
+        { type: 'code', language: 'dbaser-write', source: 'from: clientes\nfile: saida6/clientes.xlsx\nsheet: Clientes\n' },
+        { type: 'code', language: 'python', source: 'print(dbaser.write(clientes, file="saida6/py.json")["rows"])' },
+      ],
+    }),
+  );
+  const nb6 = await vscode.workspace.openNotebookDocument(vscode.Uri.file(file6));
+  await vscode.window.showNotebookDocument(nb6);
+  await vscode.commands.executeCommand('notebook.selectKernel', { id: api.notebooks.controllerId('local'), extension: id });
+  await waitFor('kernel Local no notebook 6', () => api.notebooks.selectedFor(nb6) === 'local');
+  await runCells(nb6, 0, nb6.cellCount, 120_000);
+  for (const c of nb6.getCells()) assert.equal(c.executionSummary?.success, true, `célula ${c.index}: ${JSON.stringify(errorOf(c))}`);
+  assert.match(plain(nb6.cellAt(1)), /clientes written to saida6\/clientes\.parquet: 2 rows \(file created/);
+  for (const f of ['clientes.parquet', 'log diario.csv', 'clientes.xlsx', 'py.json']) assert.ok(existsSync(join(dir, 'saida6', f)), f);
+  assert.equal(stdout(nb6.cellAt(4)), '2\n');
+  assert.match(readFileSync(join(dir, 'saida6', 'log diario.csv'), 'utf8'), /^id;nome;v\r?\n1;Ana;1\.5/);
+  assert.deepEqual((await status(nb6.cellAt(1)))[1], '$(file) clientes.parquet');
+  assert.deepEqual(api.notebooks.graphOf(nb6).nodes[1]!.outputs, ['saida6/clientes.parquet']);
+  step('célula de gravação com file: grava Parquet, CSV (com separador), Excel (com aba) e, pelo Python, JSON — relativo à pasta do notebook');
+
+  // a conexão de arquivos que listava o Parquet foi relida: agora ele é uma tabela dela
+  let kids6: string[] = [];
+  for (let i = 0; i < 50; i++) {
+    kids6 = (await api.tree.getChildren(arqEl)).map((e) => (e.type === 'node' ? `${e.node.label}|${e.node.description ?? ''}` : e.type));
+    if (kids6.length === 1 && !kids6[0]!.includes('not created')) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.deepEqual(kids6.map((k) => k.split('|')[0]), ['clientes']);
+  const lidas = await api.runSql(arquivos.id, 'SELECT count(*) AS n FROM clientes');
+  assert.equal(Number(lidas!.rows[0]![0]), 2);
+  step('conexão de arquivos com um arquivo que ainda não existia: mostra "ainda não existe" e, depois que o pipeline grava, o arquivo vira tabela dela');
+
+  // append no CSV acrescenta as linhas no fim
+  await runCells(nb6, 2, 3);
+  assert.equal(readFileSync(join(dir, 'saida6', 'log diario.csv'), 'utf8').trim().split(/\r?\n/).length, 5, 'cabeçalho + 2 + 2');
+  assert.match(plain(nb6.cellAt(2)), /rows appended/);
+  step('mode: append no CSV acrescenta as linhas no fim do arquivo');
+
+  // Objetos: o arquivo gravado (colunas lidas do arquivo), renomear (a célula acompanha) e apagar
+  await vscode.commands.executeCommand('dbaser.pipelineObjects.focus');
+  await waitFor('o painel segue o notebook 6', () => api.pipelineView.current === nb6 || undefined);
+  const roots6 = await api.pipelineObjects.getChildren();
+  const written6 = (await api.pipelineObjects.getChildren(roots6.find((r) => r.type === 'section' && r.section === 'written'))) as Extract<ObjectItem, { type: 'written' }>[];
+  assert.deepEqual(written6.map((w) => w.obj.text).sort(), ['saida6/clientes.parquet', 'saida6/clientes.xlsx', 'saida6/log diario.csv', 'saida6/py.json']);
+  const xlsxItem = written6.find((w) => w.obj.text === 'saida6/clientes.xlsx')!;
+  assert.deepEqual((await api.pipelineObjects.getChildren(written6.find((w) => w.obj.text === 'saida6/clientes.parquet'))).map((c) => (c.type === 'column' ? c.name : c.type)), ['id', 'nome', 'v']);
+  const win7 = vscode.window as unknown as Record<string, unknown>;
+  const saved7 = { input: win7.showInputBox, warn: win7.showWarningMessage, pick: win7.showQuickPick, save: win7.showSaveDialog };
+  try {
+    win7.showInputBox = async (o: vscode.InputBoxOptions) => {
+      assert.match(String(await o.validateInput?.('outro.csv')), /Keep the \.xlsx extension/);
+      return 'clientes final.xlsx';
+    };
+    await vscode.commands.executeCommand('dbaser.pipelineObjects.rename', xlsxItem);
+    assert.ok(existsSync(join(dir, 'saida6', 'clientes final.xlsx')) && !existsSync(join(dir, 'saida6', 'clientes.xlsx')));
+    await waitFor('célula de gravação aponta para o nome novo', () => /^file: "saida6\/clientes final\.xlsx"$/m.test(nb6.cellAt(3).document.getText()) || undefined);
+    win7.showWarningMessage = async (_m: string, _o: unknown, ...items: string[]) => items[0];
+    const json6 = written6.find((w) => w.obj.text === 'saida6/py.json')!;
+    await vscode.commands.executeCommand('dbaser.pipelineObjects.delete', json6);
+    assert.equal(existsSync(join(dir, 'saida6', 'py.json')), false);
+    step('vista Objetos: arquivos gravados (colunas lidas do arquivo), renomear mantendo a extensão (a célula acompanha) e apagar');
+
+    // o botão "gravar" oferece Arquivo: escolhe o caminho e a célula nasce com file: relativo à pasta do notebook
+    win7.showQuickPick = async (list: (vscode.QuickPickItem & { value: unknown })[]) => list.find((i) => i.value === 'file');
+    win7.showSaveDialog = async () => vscode.Uri.file(join(dir, 'saida6', 'novo.csv'));
+    const n6 = nb6.cellCount;
+    await vscode.commands.executeCommand('dbaser.notebook.addWriteCell', nb6.cellAt(0));
+    await waitFor('célula de arquivo inserida', () => nb6.cellCount === n6 + 1 || undefined);
+    assert.match(nb6.cellAt(1).document.getText(), /^from: clientes\nfile: saida6\/novo\.csv\nmode: overwrite/m);
+    assert.equal(nb6.cellAt(1).document.languageId, 'dbaser-write');
+  } finally {
+    Object.assign(win7, { showInputBox: saved7.input, showWarningMessage: saved7.warn, showQuickPick: saved7.pick, showSaveDialog: saved7.save });
+  }
+  step('o botão de gravação oferece Arquivo: a célula nasce com file: relativo à pasta do notebook');
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await api.manager.remove(arquivos.id);
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // 7. O cenário relatado: conexão de arquivos com um Parquet vazio (0 bytes) como destino da célula de gravação (`table:`)
+  // ---------------------------------------------------------------------------------------------------------------
+  const vazio = join(dir, 'clientes.parquet');
+  writeFileSync(vazio, '');
+  const conn7 = await api.manager.add({ name: 'clientes.parquet', kind: 'files', options: { files: [vazio] } });
+  const el7 = api.tree.connectionElement(conn7.id)!;
+  assert.deepEqual((await api.tree.getChildren(el7)).map((e) => (e.type === 'node' ? `${e.node.label}|${e.node.description ?? ''}` : e.type)), ['clientes.parquet|not created yet']);
+  const file7 = join(dir, 'relato.dbnb');
+  writeFileSync(
+    file7,
+    JSON.stringify({
+      dbaser: 2,
+      connection: 'local',
+      cells: [
+        {
+          type: 'code',
+          language: 'python',
+          source: [
+            'users = [{"user_name": "John", "regionid": 1}, {"user_name": "Mike", "regionid": 3}]',
+            'region = [{"id": 1, "region_name": "North"}, {"id": 3, "region_name": "Central-West"}]',
+            'users_regions = [dict(user_name=u["user_name"], region_name=r["region_name"]) for u in users for r in region if r["id"] == u["regionid"]]',
+          ].join('\n'),
+        },
+        {
+          type: 'code',
+          language: 'dbaser-write',
+          connection: { id: conn7.id, name: 'clientes.parquet' },
+          source: '# Records a node in a connection table for this cell (status bar).\nfrom: users_regions\ntable: clientes.parquet # .csv .tsv .parquet .xlsx .json .jsonl\nmode: append  # append | overwrite | create\n',
+        },
+      ],
+    }),
+  );
+  const nb7 = await vscode.workspace.openNotebookDocument(vscode.Uri.file(file7));
+  await vscode.window.showNotebookDocument(nb7);
+  await vscode.commands.executeCommand('notebook.selectKernel', { id: api.notebooks.controllerId('local'), extension: id });
+  await waitFor('kernel Local no notebook 7', () => api.notebooks.selectedFor(nb7) === 'local');
+  await runCells(nb7, 0, 2, 60_000);
+  assert.equal(nb7.cellAt(1).executionSummary?.success, true, JSON.stringify(errorOf(nb7.cellAt(1))));
+  assert.match(plain(nb7.cellAt(1)), /users_regions written to clientes\.parquet: 2 rows \(file created/);
+  let kids7: string[] = [];
+  for (let i = 0; i < 50; i++) {
+    kids7 = (await api.tree.getChildren(el7)).map((e) => (e.type === 'node' ? e.node.label : e.type));
+    if (kids7.includes('clientes')) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.deepEqual(kids7, ['clientes']);
+  assert.deepEqual((await api.runSql(conn7.id, 'SELECT user_name, region_name FROM clientes ORDER BY 1'))!.rows, [['John', 'North'], ['Mike', 'Central-West']]);
+  await runCells(nb7, 1, 2);
+  assert.match(plain(nb7.cellAt(1)), /rows appended/);
+  assert.equal(Number((await api.runSql(conn7.id, 'SELECT count(*) FROM clientes'))!.rows[0]![0]), 4, 'append num Parquet: lê, junta e regrava');
+  step('conexão de arquivos com Parquet vazio como destino (table: clientes.parquet, mode: append): grava, a conexão relê e mostra; append regrava juntando');
+
+  // renomear pelos Objetos: o arquivo, a conexão de arquivos e a célula de gravação acompanham
+  await vscode.commands.executeCommand('dbaser.pipelineObjects.focus');
+  await waitFor('o painel segue o notebook 7', () => api.pipelineView.current === nb7 || undefined);
+  const roots7 = await api.pipelineObjects.getChildren();
+  const w7 = (await api.pipelineObjects.getChildren(roots7.find((r) => r.type === 'section' && r.section === 'written'))) as Extract<ObjectItem, { type: 'written' }>[];
+  assert.deepEqual(w7.map((w) => [w.obj.kind, w.obj.text]), [['file', 'clientes.parquet']]);
+  const win8 = vscode.window as unknown as Record<string, unknown>;
+  const input8 = win8.showInputBox;
+  win8.showInputBox = async () => 'clientes_final.parquet';
+  try {
+    await vscode.commands.executeCommand('dbaser.pipelineObjects.rename', w7[0]);
+  } finally {
+    win8.showInputBox = input8;
+  }
+  assert.ok(existsSync(join(dir, 'clientes_final.parquet')));
+  await waitFor('conexão lista o nome novo', () => (api.manager.get(conn7.id)?.options.files as string[] | undefined)?.some((f) => f.endsWith('clientes_final.parquet')) || undefined);
+  await waitFor('célula aponta para o nome novo', () => /^table: clientes_final\.parquet/m.test(nb7.cellAt(1).document.getText()) || undefined);
+  await runCells(nb7, 1, 2);
+  assert.equal(nb7.cellAt(1).executionSummary?.success, true, JSON.stringify(errorOf(nb7.cellAt(1))));
+  step('renomear o arquivo pelos Objetos: a conexão de arquivos e a célula de gravação passam a usar o nome novo');
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await api.manager.remove(conn7.id);
 
   // o primeiro notebook (arquivo): o Python dele rodava na pasta do notebook; fechar também encerra
   const firstLocal = session.localId;

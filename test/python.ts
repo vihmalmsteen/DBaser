@@ -61,7 +61,12 @@ describe('Python das células (dbaser_kernel.py)', async () => {
   });
   after(async () => {
     await kernel?.kill();
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // no Windows a pasta fica presa um instante depois do processo sair
+    // no Windows a pasta fica presa um instante depois do processo sair (mais com pandas/pyarrow carregados): limpar é cortesia, não teste
+    try {
+      rmSync(tmp, { recursive: true, force: true, maxRetries: 50, retryDelay: 200 });
+    } catch (e) {
+      console.log(`  (pasta temporária ficou para trás: ${tmp} — ${e instanceof Error ? e.message : e})`);
+    }
   });
 
   it('apresenta-se com a versão e o que tem instalado', { skip }, () => {
@@ -146,21 +151,74 @@ describe('Python das células (dbaser_kernel.py)', async () => {
     else assert.equal(got.stdout, '9007199254740993 int 13.75\n');
   });
 
-  it('a última expressão tabular é o resultado do nó (tipos inferidos; NaN vira NULL)', { skip }, async () => {
+  it('a última expressão tabular: amostra para mostrar (tipos inferidos; NaN vira NULL) e vira o nó, numa variável com o nome dele', { skip }, async () => {
     const { h } = handlers();
     const code = kernel.info.pandas
-      ? 'import pandas as pd\npd.DataFrame({"n": [1, 2], "x": [1.5, float("nan")], "s": ["a", None]})'
-      : '[{"n": 1, "x": 1.5, "s": "a"}, {"n": 2, "x": None, "s": None}]';
-    const r = await run(code, h);
+      ? 'import pandas as pd\npd.DataFrame({"n": [1, 2, 3], "x": [1.5, float("nan"), 2.0], "s": ["a", None, "c"]})'
+      : '[{"n": 1, "x": 1.5, "s": "a"}, {"n": 2, "x": None, "s": None}, {"n": 3, "x": 2.0, "s": "c"}]';
+    const r = await kernel.execute({ code, name: 'df_9', auto: true, preview: 2, nodes: {} }, h);
     assert.equal(r.ok, true, JSON.stringify(r.error));
-    assert.ok(r.table);
-    if (r.table.format === 'json') {
-      assert.deepEqual(r.table.columns.map((c) => [c.name, c.type]), [['n', 'BIGINT'], ['x', 'DOUBLE'], ['s', 'VARCHAR']]);
-      assert.deepEqual(r.table.rows, [[1, 1.5, 'a'], [2, null, null]]);
+    assert.ok(r.preview);
+    assert.equal(r.previewTotal, 3);
+    if (r.preview.format === 'json') {
+      assert.deepEqual(r.preview.columns.map((c) => [c.name, c.type]), [['n', 'BIGINT'], ['x', 'DOUBLE'], ['s', 'VARCHAR']]);
+      assert.deepEqual(r.preview.rows, [[1, 1.5, 'a'], [2, null, null]], 'só a amostra pedida');
     } else {
       assert.ok(kernel.info.pyarrow);
-      assert.match(r.table.path, /\.parquet$/);
+      assert.match(r.preview.path, /\.parquet$/);
     }
+    assert.deepEqual([r.node?.name, r.node?.adopted, r.node?.rows], ['df_9', false, 3]);
+    const again = handlers();
+    await run('print(len(df_9))', again.h);
+    assert.equal(again.got.stdout, '3\n', 'a outra célula usa o nó pelo nome, sem cópia');
+  });
+
+  it('nó sem renderizar: a variável com o nome do nó; vários objetos listados; nome automático adota o objeto único', { skip }, async () => {
+    const lista = (n: number) => `[${Array.from({ length: n }, (_, i) => `{"id": ${i + 1}}`).join(', ')}]`;
+    const named = await kernel.execute({ code: `clientes = ${lista(4)}\npedidos = ${lista(2)}\nx = 1`, name: 'clientes', nodes: {} }, handlers().h);
+    assert.equal(named.ok, true, JSON.stringify(named.error));
+    assert.deepEqual(named.objects!.map((o) => [o.name, o.rows]).sort(), [['clientes', 4], ['pedidos', 2]]);
+    assert.deepEqual([named.node?.name, named.node?.adopted], ['clientes', false]);
+    assert.equal(named.preview, undefined, 'nada para mostrar');
+    const auto = await kernel.execute({ code: `vendas = ${lista(3)}`, name: 'df_4', auto: true, nodes: {} }, handlers().h);
+    assert.deepEqual([auto.node?.name, auto.node?.adopted, auto.node?.rows], ['vendas', true, 3]);
+    const owned = await kernel.execute({ code: 'vendas[0]["id"] = 9', name: 'df_7', auto: true, taken: ['vendas'], nodes: {} }, handlers().h);
+    assert.deepEqual([owned.objects!.map((o) => o.name), owned.node], [['vendas'], null], 'alterar o nó de outra célula não adota o nome dele');
+    const many = await kernel.execute({ code: `a1 = ${lista(1)}\na2 = ${lista(1)}`, name: 'df_5', auto: true, nodes: {} }, handlers().h);
+    assert.equal(many.node, null, 'vários objetos e nenhum com o nome do nó: a pessoa escolhe');
+    assert.deepEqual(many.objects!.map((o) => o.name).sort(), ['a1', 'a2']);
+    const chosen = await kernel.execute({ code: `a2 = ${lista(5)}\na1 = ${lista(1)}`, name: 'a2', nodes: {} }, handlers().h);
+    assert.deepEqual([chosen.node?.name, chosen.node?.rows], ['a2', 5]);
+    // nada novo: não reatribuiu nem alterou
+    const read = await kernel.execute({ code: 'print(len(clientes))', name: 'df_6', auto: true, nodes: {} }, handlers().h);
+    assert.deepEqual(read.objects, []);
+    assert.equal(read.node, null);
+  });
+
+  it('alteração no lugar conta como objeto da célula; nó vindo do SQL (injetado) não', { skip }, async () => {
+    const code = kernel.info.pandas ? 'import pandas as pd\nbase = pd.DataFrame({"v": [1, 2]})' : 'base = [{"v": 1}, {"v": 2}]';
+    await run(code, handlers().h);
+    const mut = await kernel.execute({ code: kernel.info.pandas ? 'base["w"] = base["v"] * 2' : 'base[0]["v"] = 10', name: 'df_7', auto: true, nodes: {} }, handlers().h);
+    assert.deepEqual(mut.objects!.map((o) => o.name), ['base']);
+    const inj = await kernel.execute({ code: 'n = len(vendas)', name: 'df_8', auto: true, nodes: { vendas: 7 } }, handlers(async () => VENDAS).h);
+    assert.equal(inj.ok, true, JSON.stringify(inj.error));
+    assert.deepEqual(inj.objects, []);
+  });
+
+  it('pedidos entre execuções: exportar uma tabela, renomear e apagar a variável; recusa com célula rodando', { skip }, async () => {
+    await run('tab_x = [{"a": 1}, {"a": 2}]', handlers().h);
+    const out = (await kernel.op('export', 'tab_x')) as TablePayload;
+    if (out.format === 'json') assert.deepEqual(out.rows, [[1], [2]]);
+    else assert.match(out.path, /\.parquet$/);
+    await kernel.op('rename', 'tab_x', { to: 'tab_y' });
+    const after = handlers();
+    await run('print("tab_x" in dir(), len(tab_y))', after.h);
+    assert.equal(after.got.stdout, 'False 2\n');
+    await kernel.op('del', 'tab_y');
+    await assert.rejects(kernel.op('export', 'tab_y'), /not a table/);
+    const pending = run('import time\ntime.sleep(0.5)', handlers().h);
+    await assert.rejects(kernel.op('export', 'df_9'), /running a cell/);
+    await pending;
   });
 
   it('dbaser.sql e dbaser.save passam pela extensão; erro da extensão vira exceção no Python', { skip }, async () => {
@@ -175,6 +233,9 @@ describe('Python das células (dbaser_kernel.py)', async () => {
     );
     assert.equal(r.ok, true, JSON.stringify(r.error));
     assert.deepEqual(got.rpcs.map(([m]) => m), ['sql', 'save', 'sql']);
+    // `vendas` é uma variável do Python (teste anterior): a consulta no DuckDB do notebook a leva junto; `v` não é citada
+    assert.deepEqual(Object.keys(got.rpcs[0]![1].tables as object), ['vendas']);
+    assert.deepEqual(Object.keys(got.rpcs[2]![1].tables as object), [], 'numa conexão do DBaser nada vai junto');
     assert.equal(got.rpcs[1]![1].name, 'copia');
     assert.equal(got.stdout, 'erro: Connection not found: nada\n');
   });
@@ -195,6 +256,10 @@ describe('Python das células (dbaser_kernel.py)', async () => {
   it('interromper o que não volta (chamada nativa): o processo é morto e a célula diz que as variáveis se perderam', { skip }, async () => {
     const k = await PythonKernel.start({ command: python!.command, script, cwd: tmp, tmpDir: tmp });
     try {
+      // o PID do Python que roda o código (num venv do Windows, o executável é um lançador e este é outro processo)
+      const pid = handlers();
+      await k.execute({ code: 'import os\nprint(os.getpid())', name: 'pid', nodes: {} }, pid.h);
+      const real = Number(pid.got.stdout.trim());
       const pending = k.execute({ code: 'import time\ntime.sleep(60)', name: 'dorme', nodes: {} }, handlers().h);
       await new Promise((res) => setTimeout(res, 300));
       const how = await k.interrupt(1000);
@@ -203,6 +268,16 @@ describe('Python das células (dbaser_kernel.py)', async () => {
       if (how === 'killed') {
         assert.equal(k.alive, false);
         assert.match(r.error!.message, /variables were lost/);
+        const alive = () => {
+          try {
+            process.kill(real, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        for (let i = 0; i < 50 && alive(); i++) await new Promise((res) => setTimeout(res, 100));
+        assert.equal(alive(), false, 'o Python que estava travado também morreu (não só o lançador)');
       } else assert.equal(r.error!.name, 'KeyboardInterrupt'); // em alguns sistemas o sleep é interrompível
     } finally {
       await k.kill();
