@@ -49,5 +49,22 @@
   "welcome.connections": "Nenhuma conexão ainda.\n[Nova conexão](command:dbaser.addConnection)\n[Descobrir nos arquivos .env do projeto](command:dbaser.discoverConnections)",
   "notebook.displayName": "Notebook DBaser",
   "notebook.rendererName": "Grade de resultados do DBaser",
-  "description": "Cliente de banco de dados para o VS Code: navegue, consulte, edite e exporte dados de PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks e arquivos, com resultados editáveis, notebooks e diagrama ER."
+  "description": "Cliente de banco de dados para o VS Code: navegue, consulte, edite e exporte dados de PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks e arquivos, com resultados editáveis, notebooks e diagrama ER.",
+  "command.notebook.renameNode.title": "Renomear nó do notebook",
+  "command.notebook.setCellConnection.title": "Escolher onde a célula do notebook roda",
+  "command.notebook.restartPython.title": "Reiniciar o Python do notebook",
+  "config.pipeline.maxRows.description": "Notebooks como pipeline: o máximo de linhas que um nó guarda para as outras células (consulta numa conexão que outra célula usa, dbaser.sql() no Python, tabela lida pelo Python sem pyarrow). Um resultado cortado é avisado na saída da célula.",
+  "config.python.path.description": "Interpretador Python das células Python dos notebooks. Vazio: o escolhido na extensão Python, depois py/python (Windows) ou python3/python do PATH. Com pandas instalado, as tabelas chegam como DataFrame; com pyarrow também, trafegam em Parquet (mais rápido, tipos exatos).",
+  "view.pipeline.name": "Grafo",
+  "command.notebook.addWriteCell.title": "Adicionar célula que grava um nó numa tabela",
+  "command.notebook.showPipeline.title": "Mostrar o grafo do pipeline do notebook",
+  "view.pipelineContainer.title": "Pipeline",
+  "view.pipelineObjects.name": "Objetos",
+  "command.pipelineObjects.refresh.title": "Atualizar objetos do pipeline",
+  "command.pipelineObjects.dropOrphans.title": "Apagar tabelas sem célula",
+  "command.pipelineObjects.open.title": "Abrir",
+  "command.pipelineObjects.rename.title": "Renomear",
+  "command.pipelineObjects.delete.title": "Apagar",
+  "command.pipelineObjects.goToCell.title": "Ir até a célula",
+  "command.pipelineObjects.copyName.title": "Copiar nome"
 }

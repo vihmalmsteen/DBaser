@@ -9,21 +9,54 @@ import { typeFamily } from './table';
 
 export type CellType = 'code' | 'markdown';
 
+/** Uma conexão salva (o id vale nesta máquina; o nome ajuda a achá-la em outra). */
+export interface SavedConnection {
+  id: string;
+  name: string;
+}
+
+/** Onde uma célula SQL roda: uma conexão salva ou `local` (o DuckDB em memória do notebook, onde os nós do pipeline viram tabelas). */
+export type CellConnection = SavedConnection | 'local';
+
 export interface NotebookCell {
   type: CellType;
-  /** Linguagem da célula de código: `sql` (padrão), `javascript` (MongoDB) ou `dbaser-redis`. */
+  /** Linguagem da célula de código: `sql` (padrão), `javascript` (MongoDB), `dbaser-redis` ou `python`. */
   language: string;
   source: string;
+  /** Nome do nó no pipeline: o resultado da célula fica disponível por ele nas células `local` e Python seguintes. */
+  name?: string;
+  /** Conexão desta célula; ausente = a do notebook. Não vale para células Python. */
+  connection?: CellConnection;
 }
 
 export interface NotebookFile {
-  /** Conexão em que as células rodam (id e nome; o id vale nesta máquina, o nome ajuda a achá-la em outra). */
-  connection?: { id: string; name: string };
+  /** Conexão padrão das células (o "kernel" escolhido); `local` = o DuckDB do notebook. */
+  connection?: CellConnection;
   cells: NotebookCell[];
 }
 
-const VERSION = 1;
-const LANGUAGES = new Set(['sql', 'javascript', 'dbaser-redis']);
+/**
+ * Versão 2: nomes de nó, conexão por célula, células Python e o kernel `local`. Um arquivo que não usa nada disso continua sendo
+ * gravado como versão 1, para as versões antigas do DBaser seguirem abrindo; um que usa sai como 2, e elas recusam ("atualize o
+ * DBaser") em vez de transformar a célula Python em SQL e perder a conexão de cada célula ao salvar.
+ */
+const VERSION = 2;
+const LANGUAGES = new Set(['sql', 'javascript', 'dbaser-redis', 'python']);
+
+/** Nome de nó aceito: identificador simples, que serve sem aspas no SQL e como variável no Python. */
+export const NODE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+
+function parseConnection(raw: unknown): CellConnection | undefined {
+  if (raw === 'local') return 'local';
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const c = raw as { id?: unknown; name?: unknown };
+  return typeof c.id === 'string' ? { id: c.id, name: typeof c.name === 'string' ? c.name : '' } : undefined;
+}
+
+/** O arquivo usa algo que só a versão 2 entende? */
+export function needsV2(file: NotebookFile): boolean {
+  return file.connection === 'local' || file.cells.some((c) => c.language === 'python' || c.name !== undefined || c.connection !== undefined);
+}
 
 export const emptyNotebook = (): NotebookFile => ({ cells: [{ type: 'code', language: 'sql', source: '' }] });
 
@@ -39,17 +72,26 @@ export function parseNotebook(text: string): NotebookFile {
   if (typeof raw !== 'object' || raw === null || (raw as { dbaser?: unknown }).dbaser === undefined) {
     throw new Error(t('This file is not a DBaser notebook (the "dbaser" field is missing).'));
   }
-  const obj = raw as { dbaser: unknown; connection?: { id?: unknown; name?: unknown }; cells?: unknown };
+  const obj = raw as { dbaser: unknown; connection?: unknown; cells?: unknown };
   if (typeof obj.dbaser !== 'number' || obj.dbaser > VERSION) throw new Error(t('Unsupported notebook version ({0}): update DBaser.', String(obj.dbaser)));
   const cells: NotebookCell[] = [];
+  const names = new Set<string>();
   for (const [i, c] of (Array.isArray(obj.cells) ? obj.cells : []).entries()) {
     if (typeof c !== 'object' || c === null) throw new Error(t('Cell {0} is invalid.', i + 1));
-    const cell = c as { type?: unknown; language?: unknown; source?: unknown };
+    const cell = c as { type?: unknown; language?: unknown; source?: unknown; name?: unknown; connection?: unknown };
     const source = Array.isArray(cell.source) ? cell.source.join('') : typeof cell.source === 'string' ? cell.source : '';
-    if (cell.type === 'markdown') cells.push({ type: 'markdown', language: 'markdown', source });
-    else cells.push({ type: 'code', language: typeof cell.language === 'string' && LANGUAGES.has(cell.language) ? cell.language : 'sql', source });
+    if (cell.type === 'markdown') {
+      cells.push({ type: 'markdown', language: 'markdown', source });
+      continue;
+    }
+    const language = typeof cell.language === 'string' && LANGUAGES.has(cell.language) ? cell.language : 'sql';
+    // nome inválido ou repetido (arquivo editado à mão) some: a célula ganha um nome novo quando executar
+    const name = typeof cell.name === 'string' && NODE_NAME.test(cell.name) && !names.has(cell.name.toLowerCase()) ? cell.name : undefined;
+    if (name) names.add(name.toLowerCase());
+    const connection = language === 'python' ? undefined : parseConnection(cell.connection);
+    cells.push({ type: 'code', language, source, ...(name ? { name } : {}), ...(connection ? { connection } : {}) });
   }
-  const connection = obj.connection && typeof obj.connection.id === 'string' ? { id: obj.connection.id, name: typeof obj.connection.name === 'string' ? obj.connection.name : '' } : undefined;
+  const connection = parseConnection(obj.connection);
   return { ...(connection ? { connection } : {}), cells: cells.length > 0 ? cells : emptyNotebook().cells };
 }
 
@@ -58,9 +100,19 @@ export function serializeNotebook(file: NotebookFile): string {
   return (
     JSON.stringify(
       {
-        dbaser: VERSION,
+        dbaser: needsV2(file) ? VERSION : 1,
         ...(file.connection ? { connection: file.connection } : {}),
-        cells: file.cells.map((c) => (c.type === 'markdown' ? { type: 'markdown', source: c.source } : { type: 'code', language: c.language, source: c.source })),
+        cells: file.cells.map((c) =>
+          c.type === 'markdown'
+            ? { type: 'markdown', source: c.source }
+            : {
+                type: 'code',
+                language: c.language,
+                ...(c.name ? { name: c.name } : {}),
+                ...(c.connection && c.language !== 'python' ? { connection: c.connection } : {}),
+                source: c.source,
+              },
+        ),
       },
       null,
       2,

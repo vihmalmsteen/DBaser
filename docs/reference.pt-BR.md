@@ -33,6 +33,18 @@ Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também apa
 | Comparar dados com a selecionada | `dbaser.compareWith` |
 | Limpar a tabela escolhida para comparar | `dbaser.compareClear` |
 | Novo notebook | `dbaser.newNotebook` |
+| Renomear nó do notebook | `dbaser.notebook.renameNode` |
+| Escolher onde a célula do notebook roda | `dbaser.notebook.setCellConnection` |
+| Reiniciar o Python do notebook | `dbaser.notebook.restartPython` |
+| Adicionar célula que grava um nó numa tabela | `dbaser.notebook.addWriteCell` |
+| Atualizar objetos do pipeline | `dbaser.pipelineObjects.refresh` |
+| Apagar tabelas sem célula | `dbaser.pipelineObjects.dropOrphans` |
+| Abrir | `dbaser.pipelineObjects.open` |
+| Renomear | `dbaser.pipelineObjects.rename` |
+| Apagar | `dbaser.pipelineObjects.delete` |
+| Ir até a célula | `dbaser.pipelineObjects.goToCell` |
+| Copiar nome | `dbaser.pipelineObjects.copyName` |
+| Mostrar o grafo do pipeline do notebook | `dbaser.notebook.showPipeline` |
 | Diagrama ER | `dbaser.openDiagram` |
 | Fazer dump do banco… | `dbaser.dump` |
 | Apagar histórico de consultas | `dbaser.clearHistory` |
@@ -47,6 +59,8 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 | `dbaser.previewRows` | `200` | Linhas por página na aba de dados e na prévia de tabelas. 0 = todas as linhas numa página só, até dbaser.allRowsLimit. O botão "Por página" da aba muda este valor. |
 | `dbaser.allRowsLimit` | `100000000` | Teto de linhas quando se escolhe "Todas as linhas" (consulta ou aba de dados): todas ficam na memória do VS Code e da grade, então uma tabela enorme não pode vir inteira sem querer. |
 | `dbaser.notebookRows` | `200` | Linhas nas cópias em texto e em HTML da saída de uma célula de notebook (a grade interativa mostra todas as linhas lidas, até o limite dbaser.maxRows). |
+| `dbaser.pipeline.maxRows` | `1000000` | Notebooks como pipeline: o máximo de linhas que um nó guarda para as outras células (consulta numa conexão que outra célula usa, dbaser.sql() no Python, tabela lida pelo Python sem pyarrow). Um resultado cortado é avisado na saída da célula. |
+| `dbaser.python.path` | `""` | Interpretador Python das células Python dos notebooks. Vazio: o escolhido na extensão Python, depois py/python (Windows) ou python3/python do PATH. Com pandas instalado, as tabelas chegam como DataFrame; com pyarrow também, trafegam em Parquet (mais rápido, tipos exatos). |
 | `dbaser.ddl.triggers` | `true` | DDL do diagrama ER: inclui os triggers das tabelas (no PostgreSQL, também as funções que eles chamam). |
 | `dbaser.ddl.permissions` | `true` | DDL do diagrama ER: inclui dono, GRANT/DENY e políticas de segurança por linha, numa seção no fim que dá para remover (o script para se o usuário/papel não existir no destino). |
 | `dbaser.erdMaxTables` | `300` | Máximo de tabelas no diagrama ER (ficam as mais ligadas por relações; o resto é cortado com um aviso). |

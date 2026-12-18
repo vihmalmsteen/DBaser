@@ -1,0 +1,19 @@
+{
+  "{0} node": "{0} nó",
+  "{0} nodes": "{0} nós",
+  "outdated": "desatualizado",
+  "with error": "com erro",
+  "Open a DBaser notebook (.dbnb) to see its pipeline here.": "Abra um notebook do DBaser (.dbnb) para ver o pipeline dele aqui.",
+  "This notebook has no code cells yet.": "Este notebook ainda não tem células de código.",
+  "connection": "conexão",
+  "write": "gravação",
+  "running…": "executando…",
+  "queued": "na fila",
+  "error": "erro",
+  "done": "concluído",
+  "not run": "não executado",
+  "Result kept in the pipeline (other cells can use it).": "Resultado guardado no pipeline (outras células podem usá-lo).",
+  "Outdated: the cell was edited, or something it uses ran again after it.": "Desatualizado: a célula foi editada, ou algo que ela usa rodou de novo depois dela.",
+  "Click: go to the cell · Double-click: run it": "Clique: vai até a célula · Duplo clique: executa",
+  "writes to {0}": "grava em {0}"
+}

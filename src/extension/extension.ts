@@ -31,6 +31,8 @@ import { buildConnectionString, hasPasswordInString } from '../core/connectionUr
 import { ConnectionForms } from './connectionForm';
 import { dumpCommand } from './dumpCommand';
 import { ResultCommit } from './resultCommit';
+import { PipelineView } from './pipelineView';
+import { PipelineObjects } from './pipelineObjects';
 
 /** O que `activate` devolve: usado pelos testes de integração, não é API pública. */
 export interface DbaserApi {
@@ -48,6 +50,10 @@ export interface DbaserApi {
   compare: DataCompare;
   notebooks: NotebookSupport;
   notebookOutputs: NotebookOutputs;
+  /** A vista do grafo do pipeline (painel Pipeline). */
+  pipelineView: PipelineView;
+  /** A vista Objetos do painel Pipeline. */
+  pipelineObjects: PipelineObjects;
   erd: ErdPanels;
   /** Último estado enviado pelos ganchos de teste do painel de resultados. */
   resultsTestState(): unknown;
@@ -112,7 +118,18 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
   results.onRelation = (m) => resultRelations.handle(m);
   // as saídas dos notebooks usam a mesma grade (renderizador de notebook) e o mesmo exportador/limite do painel
   const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered);
-  const notebooks = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id));
+  const notebooks = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id), context.extensionPath);
+  // o grafo do pipeline do notebook .dbnb em uso, numa vista do painel do DBaser
+  const pipelineView = new PipelineView(context.extensionUri, notebooks);
+  // as tabelas do notebook (DuckDB dele e as gravadas em conexões): abrir, renomear, apagar
+  const pipelineObjects = new PipelineObjects({
+    manager: mgr,
+    runner,
+    notebooks,
+    graph: pipelineView,
+    openTable: (id, ref) => tableTabs.open(id, ref),
+    onSchemaChange: (id) => completion.invalidate(id),
+  });
   bindings.notebookConnection = (doc) => notebooks.connectionOfCell(doc);
   const tableTabs = new TableTabs({
     manager: mgr,
@@ -193,6 +210,8 @@ ${out.text}
     compare,
     notebooks,
     notebookOutputs,
+    pipelineView,
+    pipelineObjects,
     erd,
     vscode.workspace.registerTextDocumentContentProvider(PlanDocs.scheme, plans),
     mgr.onDidChange(syncContext),
@@ -208,6 +227,7 @@ ${out.text}
     // o servidor pode derrubar uma sessão sem avisar: de tempos em tempos vê o que o driver já sabe e apaga o ponto verde
     { dispose: () => clearInterval(liveness) },
     vscode.window.registerWebviewViewProvider(ResultsView.viewId, results, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerWebviewViewProvider(PipelineView.viewId, pipelineView, { webviewOptions: { retainContextWhenHidden: true } }),
     // abas que voltam ao recarregar a janela ou fechar e abrir o VS Code (sem isso o VS Code deixava o grupo do editor vazio)
     vscode.window.registerWebviewPanelSerializer(ErdPanels.viewType, { deserializeWebviewPanel: async (panel, state) => void erd.restore(panel, state) }),
     vscode.window.registerWebviewPanelSerializer(TableTabs.viewType, { deserializeWebviewPanel: async (panel, state) => void tableTabs.restore(panel, state) }),
@@ -398,6 +418,8 @@ ${out.text}
     compare,
     notebooks,
     notebookOutputs,
+    pipelineView,
+    pipelineObjects,
     erd,
     resultsTestState: () => results.testState,
     resultsTest: (op, wait) => results.test(op, wait),

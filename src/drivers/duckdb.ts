@@ -21,6 +21,7 @@ import { erdFromTree } from './erdFromTree';
 import { duckdbDialect } from '../core/dialects';
 import { listSheets } from '../core/xlsx';
 import { quoteIdent, quoteLiteral } from '../core/values';
+import { loadIntoDuck, type ExportData } from '../core/exportFile';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -45,11 +46,26 @@ export const FILE_EXTENSIONS = Object.keys(FILE_READERS).map((e) => e.slice(1));
 type Mode = 'database' | 'files';
 
 /**
+ * O que o DuckDB em memória de um notebook (o motor `local` do pipeline) faz além de um driver comum: guardar o resultado de cada nó
+ * como tabela (vindo de outra conexão, em linhas; ou do Python, em Parquet) e entregar uma tabela em Parquet ao Python.
+ */
+export interface PipelineEngine {
+  importRows(table: string, data: ExportData): Promise<void>;
+  importParquet(table: string, file: string): Promise<void>;
+  exportParquet(table: string, file: string): Promise<void>;
+  dropTable(table: string): Promise<void>;
+  /** Pasta onde `read_csv('x.csv')` e afins procuram caminhos relativos (a do notebook). */
+  setBaseDir(dir: string): Promise<void>;
+}
+
+export const isPipelineEngine = (d: Driver): d is Driver & PipelineEngine => typeof (d as Partial<PipelineEngine>).importRows === 'function';
+
+/**
  * Um mesmo driver para dois usos:
  *  - `database`: arquivo .duckdb (ou memória);
  *  - `files`: memória + uma view por arquivo CSV/Parquet/Excel/JSON, para consultar arquivos com SQL.
  */
-class DuckDbDriver implements Driver {
+class DuckDbDriver implements Driver, PipelineEngine {
   readonly kind: string;
   readonly dialect = duckdbDialect;
   private instance?: DuckDBInstance;
@@ -386,6 +402,26 @@ class DuckDbDriver implements Driver {
 
   async cancel(): Promise<void> {
     this.conn?.interrupt();
+  }
+
+  importRows(table: string, data: ExportData): Promise<void> {
+    return loadIntoDuck(this.connection(), table, data);
+  }
+
+  async importParquet(table: string, file: string): Promise<void> {
+    await this.connection().run(`CREATE OR REPLACE TABLE ${quoteIdent(table)} AS SELECT * FROM read_parquet(${quoteLiteral(file.replace(/\\/g, '/'))})`);
+  }
+
+  async exportParquet(table: string, file: string): Promise<void> {
+    await this.connection().run(`COPY ${quoteIdent(table)} TO ${quoteLiteral(file.replace(/\\/g, '/'))} (FORMAT parquet)`);
+  }
+
+  async dropTable(table: string): Promise<void> {
+    await this.connection().run(`DROP TABLE IF EXISTS ${quoteIdent(table)}`);
+  }
+
+  async setBaseDir(dir: string): Promise<void> {
+    await this.connection().run(`SET file_search_path = ${quoteLiteral(dir.replace(/\\/g, '/'))}`);
   }
 }
 

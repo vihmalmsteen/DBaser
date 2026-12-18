@@ -35,6 +35,11 @@ export class ConnectionManager {
   private readonly failures = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   private readonly statusListeners = new Set<(id: string) => void>();
+  /**
+   * Conexões efêmeras: existem só enquanto alguém as usa (o DuckDB em memória de um notebook de pipeline). Não são gravadas, não
+   * aparecem em `list()` (árvore, kernels) nem avisam mudança de status; `get`/`driver`/`disconnect` funcionam como nas outras.
+   */
+  private readonly ephemeral = new Map<string, ConnectionConfig>();
 
   constructor(private readonly store: ConnectionStore, factories: DriverFactory[]) {
     for (const f of factories) this.factories.set(f.kind, f);
@@ -58,7 +63,25 @@ export class ConnectionManager {
   }
 
   private fireStatus(id: string): void {
+    if (this.ephemeral.has(id)) return;
     for (const l of this.statusListeners) l(id);
+  }
+
+  /** Registra uma conexão efêmera (ver `ephemeral`). O `kind` tem que ser de um driver conhecido; segredos não há. */
+  addEphemeral(config: ConnectionConfig): void {
+    if (!this.factories.has(config.kind)) throw new Error(t('Unknown connection type: {0}', config.kind));
+    this.ephemeral.set(config.id, config);
+  }
+
+  /** Fecha e esquece uma conexão efêmera. */
+  async removeEphemeral(id: string): Promise<void> {
+    if (!this.ephemeral.has(id)) return;
+    await this.disconnect(id);
+    this.ephemeral.delete(id);
+  }
+
+  isEphemeral(id: string): boolean {
+    return this.ephemeral.has(id);
   }
 
   /** Esta conexão tem sessão aberta? Uma sessão que o servidor derrubou conta como fechada. */
@@ -101,7 +124,7 @@ export class ConnectionManager {
 
   /** Conexão pelo id. Ids derivados (`base#escopo`) devolvem a conexão base apontando para aquele banco. */
   get(id: string): ConnectionConfig | undefined {
-    const direct = this.configs.find((c) => c.id === id);
+    const direct = this.configs.find((c) => c.id === id) ?? this.ephemeral.get(id);
     if (direct || !id.includes('#')) return direct;
     const base = this.configs.find((c) => c.id === baseId(id));
     if (!base) return undefined;
@@ -206,7 +229,7 @@ export class ConnectionManager {
     if (!config) throw new Error(t('Connection not found.'));
     const factory = this.factories.get(config.kind);
     if (!factory) throw new Error(t('No driver for "{0}".', config.kind));
-    const driver = factory.create(config, await this.store.getSecrets(baseId(id)));
+    const driver = factory.create(config, this.ephemeral.has(id) ? {} : await this.store.getSecrets(baseId(id)));
     await driver.connect();
     return driver;
   }

@@ -2,7 +2,7 @@
   "name": "dbaser",
   "displayName": "DBaser - Database Client",
   "description": "%description%",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "vitor-malmsteen",
   "license": "MIT",
   "repository": {
@@ -56,10 +56,12 @@
     "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/pipeline.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
+    "test:pipeline": "node esbuild.mjs --tests && node test/integration/runPipeline.mjs",
+    "test:python": "tsx test/python.ts",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
-    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts",
+    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts",
     "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts",
     "test:db:down": "docker compose -f test/docker/compose.yml down",
     "docs": "node scripts/docs.mjs",
@@ -70,6 +72,12 @@
     "vscode:prepublish": "npm run build",
     "package:win32-x64": "vsce package --target win32-x64",
     "package:check": "vsce ls --tree"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "DBaser connects to databases, runs SQL and runs the Python of notebook cells (dbaser.python.path is an executable)."
+    }
   },
   "activationEvents": [
     "onLanguage:sql",
@@ -93,6 +101,11 @@
           "id": "dbaserPanel",
           "title": "DBaser",
           "icon": "media/icon.svg"
+        },
+        {
+          "id": "dbaserPipeline",
+          "title": "%view.pipelineContainer.title%",
+          "icon": "media/icon.svg"
         }
       ]
     },
@@ -108,6 +121,21 @@
           "type": "webview",
           "id": "dbaser.results",
           "name": "%view.results.name%"
+        }
+      ],
+      "dbaserPipeline": [
+        {
+          "type": "webview",
+          "id": "dbaser.pipeline",
+          "name": "%view.pipeline.name%",
+          "when": "dbaser.pipelineNotebook",
+          "initialSize": 3
+        },
+        {
+          "id": "dbaser.pipelineObjects",
+          "name": "%view.pipelineObjects.name%",
+          "when": "dbaser.pipelineNotebook",
+          "initialSize": 1
         }
       ]
     },
@@ -263,6 +291,74 @@
         "icon": "$(notebook)"
       },
       {
+        "command": "dbaser.notebook.renameNode",
+        "title": "%command.notebook.renameNode.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.notebook.setCellConnection",
+        "title": "%command.notebook.setCellConnection.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.notebook.restartPython",
+        "title": "%command.notebook.restartPython.title%",
+        "category": "DBaser",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "dbaser.notebook.addWriteCell",
+        "title": "%command.notebook.addWriteCell.title%",
+        "category": "DBaser",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.refresh",
+        "title": "%command.pipelineObjects.refresh.title%",
+        "category": "DBaser",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.dropOrphans",
+        "title": "%command.pipelineObjects.dropOrphans.title%",
+        "category": "DBaser",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.open",
+        "title": "%command.pipelineObjects.open.title%",
+        "category": "DBaser",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.rename",
+        "title": "%command.pipelineObjects.rename.title%",
+        "category": "DBaser",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.delete",
+        "title": "%command.pipelineObjects.delete.title%",
+        "category": "DBaser",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.goToCell",
+        "title": "%command.pipelineObjects.goToCell.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.pipelineObjects.copyName",
+        "title": "%command.pipelineObjects.copyName.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.notebook.showPipeline",
+        "title": "%command.notebook.showPipeline.title%",
+        "category": "DBaser",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
         "command": "dbaser.openDiagram",
         "title": "%command.openDiagram.title%",
         "category": "DBaser",
@@ -306,6 +402,16 @@
           "command": "dbaser.discoverConnections",
           "when": "view == dbaser.connections",
           "group": "navigation@4"
+        },
+        {
+          "command": "dbaser.pipelineObjects.dropOrphans",
+          "when": "view == dbaser.pipelineObjects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.refresh",
+          "when": "view == dbaser.pipelineObjects",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -413,6 +519,51 @@
           "command": "dbaser.dump",
           "when": "view == dbaser.connections && viewItem =~ /\\.erd(\\.(on|off|busy))?$/",
           "group": "0_data@3"
+        },
+        {
+          "command": "dbaser.pipelineObjects.open",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written)/",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.rename",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written)/",
+          "group": "inline@2"
+        },
+        {
+          "command": "dbaser.pipelineObjects.delete",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written)/",
+          "group": "inline@3"
+        },
+        {
+          "command": "dbaser.pipelineObjects.dropOrphans",
+          "when": "view == dbaser.pipelineObjects && viewItem == pipelineObj.section.local",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.open",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written)/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.goToCell",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local\\.node|written\\.cell)/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "dbaser.pipelineObjects.rename",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written)/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.delete",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written)/",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "dbaser.pipelineObjects.copyName",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|column)/",
+          "group": "3_copy@1"
         }
       ],
       "editor/title": [
@@ -454,7 +605,47 @@
           "group": "dbaser@3"
         }
       ],
+      "notebook/toolbar": [
+        {
+          "command": "dbaser.notebook.restartPython",
+          "when": "notebookType == dbaser-notebook",
+          "group": "navigation/execute@10"
+        },
+        {
+          "command": "dbaser.notebook.addWriteCell",
+          "when": "notebookType == dbaser-notebook",
+          "group": "navigation/add@10"
+        },
+        {
+          "command": "dbaser.notebook.showPipeline",
+          "when": "notebookType == dbaser-notebook",
+          "group": "navigation@10"
+        }
+      ],
+      "notebook/cell/title": [
+        {
+          "command": "dbaser.notebook.addWriteCell",
+          "when": "notebookType == dbaser-notebook && notebookCellType == code",
+          "group": "inline/cell@10"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "dbaser.notebook.renameNode",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.notebook.setCellConnection",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.notebook.restartPython",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.notebook.addWriteCell",
+          "when": "notebookType == dbaser-notebook"
+        },
         {
           "command": "dbaser.editConnection",
           "when": "false"
@@ -522,6 +713,34 @@
         {
           "command": "dbaser.dump",
           "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.open",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.rename",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.delete",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.goToCell",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.copyName",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.refresh",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.dropOrphans",
+          "when": "false"
         }
       ]
     },
@@ -559,6 +778,18 @@
           "default": 200,
           "minimum": 1,
           "description": "%config.notebookRows.description%"
+        },
+        "dbaser.pipeline.maxRows": {
+          "type": "number",
+          "default": 1000000,
+          "minimum": 1,
+          "description": "%config.pipeline.maxRows.description%"
+        },
+        "dbaser.python.path": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%config.python.path.description%"
         },
         "dbaser.ddl.triggers": {
           "type": "boolean",
@@ -658,6 +889,20 @@
           ".redis"
         ],
         "configuration": "./media/redis-language.json"
+      },
+      {
+        "id": "dbaser-write",
+        "aliases": [
+          "DBaser Write"
+        ],
+        "configuration": "./media/write-language.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dbaser-write",
+        "scopeName": "source.dbaser-write",
+        "path": "./media/write.tmLanguage.json"
       }
     ]
   },

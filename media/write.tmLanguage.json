@@ -1,0 +1,13 @@
+{
+  "name": "DBaser Write",
+  "scopeName": "source.dbaser-write",
+  "patterns": [
+    { "match": "#.*$", "name": "comment.line.number-sign.dbaser-write" },
+    {
+      "match": "^\\s*(from|table|mode)\\s*(:)",
+      "captures": { "1": { "name": "keyword.other.dbaser-write" }, "2": { "name": "punctuation.separator.key-value.dbaser-write" } }
+    },
+    { "match": "\\b(append|overwrite|create)\\b", "name": "constant.language.dbaser-write" },
+    { "match": "\"[^\"]*\"|`[^`]*`|\\[[^\\]]*\\]", "name": "string.quoted.dbaser-write" }
+  ]
+}

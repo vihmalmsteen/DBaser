@@ -49,5 +49,22 @@
   "welcome.connections": "No connections yet.\n[New Connection](command:dbaser.addConnection)\n[Discover in the project's .env files](command:dbaser.discoverConnections)",
   "notebook.displayName": "DBaser Notebook",
   "notebook.rendererName": "DBaser result grid",
-  "description": "Database client for VS Code: browse, query, edit and export data from PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks and files, with editable results, notebooks and an ER diagram."
+  "description": "Database client for VS Code: browse, query, edit and export data from PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks and files, with editable results, notebooks and an ER diagram.",
+  "command.notebook.renameNode.title": "Rename Notebook Node",
+  "command.notebook.setCellConnection.title": "Choose Where the Notebook Cell Runs",
+  "command.notebook.restartPython.title": "Restart Notebook Python",
+  "config.pipeline.maxRows.description": "Notebooks as pipelines: the most rows a node keeps for the other cells (a query on a connection that another cell uses, dbaser.sql() in Python, a table read by Python without pyarrow). A cut result is flagged in the cell output.",
+  "config.python.path.description": "Python interpreter for the notebook Python cells. Empty: the one selected in the Python extension, then py/python (Windows) or python3/python on the PATH. With pandas installed, tables arrive as DataFrames; with pyarrow too, they travel as Parquet (faster, exact types).",
+  "view.pipeline.name": "Graph",
+  "command.notebook.addWriteCell.title": "Add Cell to Write a Node to a Table",
+  "command.notebook.showPipeline.title": "Show Notebook Pipeline Graph",
+  "view.pipelineContainer.title": "Pipeline",
+  "view.pipelineObjects.name": "Objects",
+  "command.pipelineObjects.refresh.title": "Refresh Pipeline Objects",
+  "command.pipelineObjects.dropOrphans.title": "Delete Tables Without a Cell",
+  "command.pipelineObjects.open.title": "Open",
+  "command.pipelineObjects.rename.title": "Rename",
+  "command.pipelineObjects.delete.title": "Delete",
+  "command.pipelineObjects.goToCell.title": "Go to Cell",
+  "command.pipelineObjects.copyName.title": "Copy Name"
 }
