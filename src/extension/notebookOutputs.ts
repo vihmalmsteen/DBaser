@@ -6,7 +6,7 @@ import type { RowLimit } from '../core/rowLimit';
 import type { NodeRef, QueryResult } from '../core/types';
 import type { ConnectionManager } from '../core/connections';
 import type { Exporter, ResultSurface } from './exporter';
-import { gridPrefs, parseRowsRequest, setGridPref, type FileFormat } from './gridMessages';
+import { gridPrefs, notebookPageSize, parseRowsRequest, setGridPref, type FileFormat } from './gridMessages';
 import { applyResultChanges, describeEdit } from './resultEdit';
 import type { PanelMessage } from './resultsView';
 import { GridRelations, type FilterFn } from './relations';
@@ -125,7 +125,7 @@ export class NotebookOutputs implements vscode.Disposable {
       ...(args.sql ? { sql: args.sql } : {}),
       ...(args.of && args.of > 1 ? { step: args.step, of: args.of } : {}),
     };
-    return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message }, RESULT_MIME);
+    return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message, pageSize: notebookPageSize() }, RESULT_MIME);
   }
 
   private forgetWhere(match: (s: OutputSession) => boolean): void {
@@ -154,7 +154,7 @@ export class NotebookOutputs implements vscode.Disposable {
     session.edit = args.edit;
     session.relations = args.relations;
     this.sessions.set(key, session);
-    return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message }, RESULT_MIME);
+    return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message, pageSize: notebookPageSize() }, RESULT_MIME);
   }
 
   /** As preferências da grade (linhas zebradas, limites) mudaram na configuração: todas as saídas abertas recebem de novo. */

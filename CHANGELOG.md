@@ -2,6 +2,42 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
+## [0.1.6] - 2026-12-18
+
+### Added
+
+- **Folders and order in the connection tree**: group connections in folders (nested), reorder them by dragging (onto a folder: inside it; onto a connection: before it; empty space: top level) or with *Move to Folder…* / *Move Up* / *Move Down*; *New Connection Here* on a folder; deleting a folder never deletes connections (they move up).
+- **Notebooks as pipelines** (prototype): each code cell is a named node; a cell can run on its own connection, on **Local** (a DuckDB inside the notebook where every node's result is a table, so one SQL query joins sources) or in **Python** (nodes arrive as pandas DataFrames, or `dbaser.Table` without pandas; a table as the last expression becomes the node; `dbaser.sql()` queries any saved connection). `COPY node TO 'file'` exports relative to the notebook's folder. Cell status bar shows the node name, where it runs and what it uses. New settings `dbaser.python.path` and `dbaser.pipeline.maxRows`. Notebooks that use this are saved as version 2 of the `.dbnb` format; plain SQL notebooks stay version 1.
+- **Pipeline graph** in its own *Pipeline* tab of the panel (*Graph* view): one node per cell, arrows for "uses the result of" (dashed for Python variables), where each node runs, rows, state and *outdated* nodes; click goes to the cell, double-click runs it, and the bar runs a cell with everything upstream or downstream of it. Running several cells stops at the first failure.
+- **Write a node to a table**: a write cell (`from:`, `table:`, `mode: append | overwrite | create`) loads a node into a table of the cell's connection — PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Databricks — creating it with types from the node, in one transaction that is undone on failure. Also `dbaser.write()` in Python.
+- Renaming a node also renames it in the cells that use it.
+- **The node is a named object**: each run notes the tables a cell created or changed (Python variables, `CREATE TABLE/VIEW` in a Local cell); the node is the one named like it, so nothing has to be displayed to enter the pipeline. An automatic name adopts a cell's single table; with several, the status bar lists them to pick from. Python tables reach the notebook's DuckDB only when a Local or write cell names them.
+- **Write a node to a file**: `file:` in a write cell (CSV/TSV, Parquet, Excel, JSON/JSONL by extension, relative to the notebook folder), with `overwrite`, `create` and `append` (CSV appends at the end; Parquet, Excel and JSON are read, joined by column name and written again), CSV delimiter/header and Excel sheet options, written atomically. Also `dbaser.write(..., file=...)`.
+- **Files connections can list a file that does not exist yet, or is empty** ("New file…"): shown as *not created yet*, and read again when the pipeline writes it; an unreadable file is shown with the reason instead of failing the whole connection. A write cell whose connection is a Files connection writes one of its files (`table: name`).
+- **Pages in notebook outputs**: 10 rows per page by default (`dbaser.notebookPageSize`), over the rows already fetched.
+- Restarting or force-stopping Python now kills the whole process tree (a venv's `python.exe` on Windows is a launcher that left the real interpreter running).
+- **Pipeline objects** (*Objects* view of the Pipeline tab): the tables of the notebook's DuckDB — a cell's node, `dbaser.save`, or left without a cell — and the tables it writes to connections; open, rename and delete them, or delete every table without a cell. New node names skip the names of existing tables.
+
+### Fixed
+
+- **Databricks**: a failing query no longer closes the connection. Any error whose text mentioned "session" (the server's Java trace always does, `SparkSession`) or "expired" was taken for a lost session; now only network errors, HTTP 401/403 and invalid/expired session handles reconnect. Error messages also come without the Java exception prefix and stack trace.
+
+
+## [0.1.5] - 2026-12-17
+
+### Added
+
+- **Notebooks as pipelines** (prototype): each code cell is a named node; a cell can run on its own connection, on **Local** (a DuckDB inside the notebook where every node's result is a table, so one SQL query joins sources) or in **Python** (nodes arrive as pandas DataFrames, or `dbaser.Table` without pandas; a table as the last expression becomes the node; `dbaser.sql()` queries any saved connection). `COPY node TO 'file'` exports relative to the notebook's folder. Cell status bar shows the node name, where it runs and what it uses. New settings `dbaser.python.path` and `dbaser.pipeline.maxRows`. Notebooks that use this are saved as version 2 of the `.dbnb` format; plain SQL notebooks stay version 1.
+- **Pipeline graph** in its own *Pipeline* tab of the panel (*Graph* view): one node per cell, arrows for "uses the result of" (dashed for Python variables), where each node runs, rows, state and *outdated* nodes; click goes to the cell, double-click runs it, and the bar runs a cell with everything upstream or downstream of it. Running several cells stops at the first failure.
+- **Write a node to a table**: a write cell (`from:`, `table:`, `mode: append | overwrite | create`) loads a node into a table of the cell's connection — PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Databricks — creating it with types from the node, in one transaction that is undone on failure. Also `dbaser.write()` in Python.
+- Renaming a node also renames it in the cells that use it.
+- **The node is a named object**: each run notes the tables a cell created or changed (Python variables, `CREATE TABLE/VIEW` in a Local cell); the node is the one named like it, so nothing has to be displayed to enter the pipeline. An automatic name adopts a cell's single table; with several, the status bar lists them to pick from. Python tables reach the notebook's DuckDB only when a Local or write cell names them.
+- **Write a node to a file**: `file:` in a write cell (CSV/TSV, Parquet, Excel, JSON/JSONL by extension, relative to the notebook folder), with `overwrite`, `create` and `append` (CSV appends at the end; Parquet, Excel and JSON are read, joined by column name and written again), CSV delimiter/header and Excel sheet options, written atomically. Also `dbaser.write(..., file=...)`.
+- **Files connections can list a file that does not exist yet, or is empty** ("New file…"): shown as *not created yet*, and read again when the pipeline writes it; an unreadable file is shown with the reason instead of failing the whole connection. A write cell whose connection is a Files connection writes one of its files (`table: name`).
+- **Pages in notebook outputs**: 10 rows per page by default (`dbaser.notebookPageSize`), over the rows already fetched.
+- Restarting or force-stopping Python now kills the whole process tree (a venv's `python.exe` on Windows is a launcher that left the real interpreter running).
+- **Pipeline objects** (*Objects* view of the Pipeline tab): the tables of the notebook's DuckDB — a cell's node, `dbaser.save`, or left without a cell — and the tables it writes to connections; open, rename and delete them, or delete every table without a cell. New node names skip the names of existing tables.
+
 ## [0.1.4] - 2026-12-15
 
 ### Added

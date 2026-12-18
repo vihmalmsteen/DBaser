@@ -1,11 +1,12 @@
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
-import { scopedId, type ConnectionManager, type ConnectionStatus } from '../core/connections';
+import { scopedId, type ConnectionManager, type ConnectionStatus, type MoveTarget } from '../core/connections';
 import { groupOf, GROUPS } from '../core/browse';
-import { t } from '../core/i18n';
-import type { ConnectionConfig, NodeKind, TreeNode } from '../core/types';
+import { t, tn } from '../core/i18n';
+import type { ConnectionConfig, ConnectionFolder, NodeKind, TreeNode } from '../core/types';
 
 export type TreeElement =
+  | { type: 'folder'; folder: ConnectionFolder }
   | { type: 'connection'; config: ConnectionConfig }
   | { type: 'node'; connectionId: string; node: TreeNode }
   | { type: 'error'; message: string };
@@ -75,7 +76,17 @@ export function targetOf(config: ConnectionConfig): string | undefined {
   return file;
 }
 
-export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vscode.Disposable {
+/** O tipo dos itens arrastados dentro da árvore de conexões (o VS Code exige `application/vnd.code.tree.<id da vista>`). */
+const DRAG_MIME = 'application/vnd.code.tree.dbaser.connections';
+
+/** O que se arrasta: conexões e pastas (pelo id). */
+type Dragged = { connection: string } | { folder: string };
+
+export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vscode.TreeDragAndDropController<TreeElement>, vscode.Disposable {
+  readonly dragMimeTypes = [DRAG_MIME];
+  readonly dropMimeTypes = [DRAG_MIME];
+  /** As pastas também são sempre os mesmos objetos (para `reveal` e para atualizar uma linha só). */
+  private readonly folderEls = new Map<string, TreeElement>();
   private readonly emitter = new vscode.EventEmitter<TreeElement | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   readonly decorations: ConnectionDecorations;
@@ -108,6 +119,7 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vs
   refresh(element?: TreeElement): void {
     if (!element) {
       this.connections.clear();
+      this.folderEls.clear();
       this.cache.clear();
     } else {
       this.cache.delete(this.keyOf(element));
@@ -132,9 +144,93 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vs
     this.refresh();
   }
 
+  /** Relê uma conexão (fecha a sessão para a próxima abrir de novo) mantendo a árvore dela aberta como estava. */
+  async reloadConnection(id: string): Promise<void> {
+    this.reloading = true;
+    try {
+      await this.manager.disconnect(id);
+    } finally {
+      this.reloading = false;
+    }
+    const el = this.connectionElement(id);
+    if (el) this.refresh(el);
+  }
+
   /** O elemento da conexão `id` (o mesmo objeto de sempre), se ela existe. */
   connectionElement(id: string): TreeElement | undefined {
     return this.connections.get(id) ?? this.mapConnections().find((e) => e.type === 'connection' && e.config.id === id);
+  }
+
+  /** O elemento da pasta `id` (o mesmo objeto enquanto ela não muda). */
+  folderElement(id: string): TreeElement | undefined {
+    const folder = this.manager.folder(id);
+    if (!folder) return undefined;
+    const known = this.folderEls.get(id);
+    if (known?.type === 'folder' && known.folder === folder) return known;
+    const el: TreeElement = { type: 'folder', folder };
+    this.folderEls.set(id, el);
+    return el;
+  }
+
+  /** A pasta válida de uma conexão (uma pasta que sumiu vale como raiz). */
+  private folderOf(config: ConnectionConfig): string | undefined {
+    return config.folder && this.manager.folder(config.folder) ? config.folder : undefined;
+  }
+
+  /** O que fica dentro de uma pasta (ou da raiz): as subpastas, na ordem delas, e depois as conexões, na ordem delas. */
+  private contentsOf(folder: string | undefined): TreeElement[] {
+    const known = new Set(this.manager.folders().map((f) => f.id));
+    const subfolders = this.manager
+      .folders()
+      .filter((f) => (f.parent && known.has(f.parent) ? f.parent : undefined) === folder)
+      .map((f) => this.folderElement(f.id)!);
+    const connections = this.mapConnections().filter((e) => e.type === 'connection' && this.folderOf(e.config) === folder);
+    return [...subfolders, ...connections];
+  }
+
+  /** Quantas conexões há dentro da pasta (em qualquer nível). */
+  private countIn(folder: string): number {
+    const inside = (id: string | undefined): boolean => {
+      for (let f = id, guard = 0; f && guard < 50; f = this.manager.folder(f)?.parent, guard++) if (f === folder) return true;
+      return false;
+    };
+    return this.manager.list().filter((c) => inside(this.folderOf(c))).length;
+  }
+
+  // ---- arrastar e soltar: organizar conexões e pastas ------------------------------------------------------------------------
+
+  handleDrag(source: readonly TreeElement[], data: vscode.DataTransfer): void {
+    const items: Dragged[] = source.flatMap((e): Dragged[] => (e.type === 'connection' ? [{ connection: e.config.id }] : e.type === 'folder' ? [{ folder: e.folder.id }] : []));
+    if (items.length > 0) data.set(DRAG_MIME, new vscode.DataTransferItem(items));
+  }
+
+  /**
+   * Soltar sobre uma pasta: vai para dentro dela. Sobre uma conexão (ou algo dentro dela): para a pasta dela, antes dela. No vazio:
+   * para a raiz, no fim. Pastas vão para o fim das pastas do destino.
+   */
+  async handleDrop(target: TreeElement | undefined, data: vscode.DataTransfer): Promise<void> {
+    const raw = data.get(DRAG_MIME)?.value as Dragged[] | string | undefined;
+    const items: Dragged[] = typeof raw === 'string' ? (JSON.parse(raw) as Dragged[]) : (raw ?? []);
+    if (items.length === 0) return;
+    let to: MoveTarget = {};
+    if (target?.type === 'folder') to = { folder: target.folder.id };
+    else if (target?.type === 'connection') to = { folder: this.folderOf(target.config), before: target.config.id };
+    else if (target?.type === 'node') {
+      const base = this.manager.get(target.connectionId.split('#')[0]!);
+      if (base) to = { folder: this.folderOf(base), before: base.id };
+    }
+    try {
+      for (const item of items) {
+        if ('connection' in item) {
+          if (item.connection === to.before) continue; // soltar sobre ela mesma
+          await this.manager.moveConnection(item.connection, to);
+        } else if (item.folder !== to.folder) {
+          await this.manager.moveFolder(item.folder, { folder: to.folder });
+        }
+      }
+    } catch (e) {
+      void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+    }
   }
 
   private mapConnections(): TreeElement[] {
@@ -185,6 +281,7 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vs
   }
 
   private keyOf(element: TreeElement): string {
+    if (element.type === 'folder') return `folder\u0001${element.folder.id}`;
     if (element.type === 'connection') return `${element.config.id}\u0001`;
     if (element.type === 'error') return '';
     const { node } = element;
@@ -192,11 +289,30 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vs
   }
 
   getParent(element: TreeElement): TreeElement | undefined {
+    if (element.type === 'connection') {
+      const folder = this.folderOf(element.config);
+      return folder ? this.folderElement(folder) : undefined;
+    }
+    if (element.type === 'folder') {
+      const parent = element.folder.parent;
+      return parent && this.manager.folder(parent) ? this.folderElement(parent) : undefined;
+    }
     return this.parents.get(element);
   }
 
   getTreeItem(element: TreeElement): vscode.TreeItem {
     switch (element.type) {
+      case 'folder': {
+        const { folder } = element;
+        const item = new vscode.TreeItem(folder.name, vscode.TreeItemCollapsibleState.Expanded);
+        item.id = `folder:${folder.id}`;
+        item.iconPath = vscode.ThemeIcon.Folder;
+        item.contextValue = 'dbaserFolder';
+        const n = this.countIn(folder.id);
+        item.description = n > 0 ? String(n) : undefined;
+        item.tooltip = `${this.manager.folderPath(folder.id)}\n${tn('{0} connection', '{0} connections', n)}`;
+        return item;
+      }
       case 'connection': {
         const { config } = element;
         const factory = this.manager.factoryFor(config.kind);
@@ -249,7 +365,8 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vs
   }
 
   async getChildren(element?: TreeElement): Promise<TreeElement[]> {
-    if (!element) return this.mapConnections();
+    if (!element) return this.contentsOf(undefined);
+    if (element.type === 'folder') return this.contentsOf(element.folder.id);
     if (element.type === 'error') return [];
     const key = this.keyOf(element);
     let pending = this.cache.get(key);

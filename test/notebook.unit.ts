@@ -49,6 +49,56 @@ describe('arquivo de notebook', () => {
   });
 });
 
+describe('arquivo de notebook, versão 2 (pipeline)', () => {
+  it('sem nada novo continua gravando a versão 1 (versões antigas do DBaser abrem)', () => {
+    const text = serializeNotebook({ connection: { id: 'a', name: 'PG' }, cells: [{ type: 'code', language: 'sql', source: 'SELECT 1' }] });
+    assert.equal(JSON.parse(text).dbaser, 1);
+  });
+  it('nome de nó, conexão por célula, célula Python e kernel local: versão 2, e voltam iguais', () => {
+    const file: NotebookFile = {
+      connection: 'local',
+      cells: [
+        { type: 'code', language: 'sql', source: 'SELECT * FROM users', name: 'users', connection: { id: 'pg', name: 'PG prod' } },
+        { type: 'code', language: 'sql', source: 'SELECT * FROM orders', name: 'orders', connection: { id: 'my', name: 'MySQL' } },
+        { type: 'code', language: 'sql', source: 'SELECT * FROM users JOIN orders USING (id)', name: 'joined', connection: 'local' },
+        { type: 'code', language: 'python', source: 'joined.head()', name: 'clean' },
+        { type: 'markdown', language: 'markdown', source: '# fim' },
+      ],
+    };
+    const text = serializeNotebook(file);
+    assert.equal(JSON.parse(text).dbaser, 2);
+    assert.deepEqual(parseNotebook(text), file);
+    // só o nome já pede a versão 2 (uma versão antiga perderia os nomes ao salvar)
+    assert.equal(JSON.parse(serializeNotebook({ cells: [{ type: 'code', language: 'sql', source: '', name: 'df_1' }] })).dbaser, 2);
+  });
+  it('versão 1 com célula de linguagem desconhecida continua virando SQL; python e a célula de gravação são aceitos', () => {
+    const f = parseNotebook(JSON.stringify({ dbaser: 2, cells: [{ type: 'code', language: 'python', source: 'x = 1' }, { type: 'code', language: 'dbaser-write', source: 'from: a\nfile: x.csv' }] }));
+    assert.deepEqual(f.cells.map((c) => c.language), ['python', 'dbaser-write']);
+    // uma célula de gravação sozinha já pede a versão 2 (uma versão antiga a transformaria em SQL)
+    const text = serializeNotebook({ cells: [{ type: 'code', language: 'dbaser-write', source: 'from: a\nfile: x.csv' }] });
+    assert.equal(JSON.parse(text).dbaser, 2);
+    assert.equal(parseNotebook(text).cells[0]!.language, 'dbaser-write');
+  });
+  it('nome inválido ou repetido (arquivo editado à mão) é descartado; célula Python não tem conexão', () => {
+    const f = parseNotebook(
+      JSON.stringify({
+        dbaser: 2,
+        cells: [
+          { type: 'code', language: 'sql', name: '1abc', source: '' },
+          { type: 'code', language: 'sql', name: 'Vendas', source: '' },
+          { type: 'code', language: 'sql', name: 'vendas', source: '' },
+          { type: 'code', language: 'python', name: 'p', connection: { id: 'x', name: 'X' }, source: '' },
+          { type: 'code', language: 'sql', connection: { name: 'sem id' }, source: '' },
+        ],
+      }),
+    );
+    assert.deepEqual(
+      f.cells.map((c) => [c.name, c.connection]),
+      [[undefined, undefined], ['Vendas', undefined], [undefined, undefined], ['p', undefined], [undefined, undefined]],
+    );
+  });
+});
+
 describe('saída de uma célula', () => {
   it('tabela HTML: cabeçalho com tipo no title, números à direita, NULL destacado, tudo escapado', () => {
     const html = resultToHtml(result({ rows: [[1, '<b>"x"</b> & \'y\''], [2, null]] }));

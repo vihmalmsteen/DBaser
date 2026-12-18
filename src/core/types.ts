@@ -248,6 +248,16 @@ export interface ConnectionConfig {
   /** Chave do DriverFactory. */
   kind: string;
   options: Record<string, string | string[]>;
+  /** A pasta da árvore em que a conexão fica (id de `ConnectionFolder`); ausente = na raiz. */
+  folder?: string;
+}
+
+/** Uma pasta da árvore de conexões (organização da pessoa; pode ter subpastas). */
+export interface ConnectionFolder {
+  id: string;
+  name: string;
+  /** A pasta de dentro da qual esta fica; ausente = na raiz. */
+  parent?: string;
 }
 
 export type Secrets = Record<string, string>;

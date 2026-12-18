@@ -90,7 +90,10 @@ export const activate = (ctx) => {
     element.append(box, grip);
 
     let rowsNow = rows;
-    let base = heights.get(key) ?? (kind === 'grid' ? heightFor(rows) : 90);
+    // páginas: a saída tem a altura de uma página (o resto das linhas está nas outras páginas)
+    let pageSize = typeof data.pageSize === 'number' ? Math.max(0, data.pageSize) : 10;
+    const visible = (n) => (pageSize > 0 ? Math.min(n, pageSize) : n);
+    let base = heights.get(key) ?? (kind === 'grid' ? heightFor(visible(rows)) : 90);
     let menuNeed = 0;
     const apply = () => { box.style.height = Math.max(base, menuNeed) + 'px'; };
     apply();
@@ -100,10 +103,15 @@ export const activate = (ctx) => {
     const handle = Grid.mount({
       container,
       host: {
-        post: (m) => { if (m) post(key, m); }, // o `ready` também vai: é por ele que a extensão manda as preferências da grade
+        post: (m) => {
+          if (!m) return;
+          if (m.type === 'pref' && m.key === 'notebookPageSize' && typeof m.value === 'number') { pageSize = m.value; fit(); }
+          post(key, m); // o `ready` também vai: é por ele que a extensão manda as preferências da grade
+        },
         onMessage: (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
       },
       i18n: I18n,
+      features: { page: pageSize },
       onMenu: (open, needed) => { menuNeed = open ? Math.ceil(needed) + 6 : 0; apply(); },
     });
 
@@ -127,7 +135,7 @@ export const activate = (ctx) => {
     const high = (el) => el?.offsetHeight ?? 0;
     const fit = () => {
       if (heights.has(key)) return;
-      base = kind === 'grid' ? heightFor(rowsNow, high(toolbar) + high(note)) : high(toolbar) + high(part('run')) + high(note) + high(part('cmd')) + 12;
+      base = kind === 'grid' ? heightFor(visible(rowsNow), high(toolbar) + high(note)) : high(toolbar) + high(part('run')) + high(note) + high(part('cmd')) + 12;
       apply();
     };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : undefined;
@@ -135,6 +143,7 @@ export const activate = (ctx) => {
 
     const send = (message) => {
       if (message.type === 'result' || message.type === 'running') { kind = kindOf(message); rowsNow = message.result?.rows?.length ?? 0; fit(); }
+      if (message.type === 'prefs' && typeof message.notebookPageSize === 'number') { pageSize = message.notebookPageSize; fit(); }
       for (const cb of [...listeners]) cb(message);
     };
     outputs.set(key, {

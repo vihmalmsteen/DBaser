@@ -45,6 +45,10 @@
       el(doc, 'div', { id: 'toolbar' }, [
         sp('title'), sp('stats'),
         b('limit', t('Limit: 200 ▾'), t('How many rows to fetch'), { hidden: true }),
+        // páginas sobre as linhas já lidas (saídas de notebook: `features.page`)
+        el(doc, 'span', { id: 'pager', class: 'group', hidden: true }, [
+          b('pgprev', '‹', t('Previous page')), sp('pgtext'), b('pgnext', '›', t('Next page')), b('pgsize', '10 ▾', t('Rows per page')),
+        ]),
         spacer(),
         b('findbtn', t('Find'), t('Find in cells (Ctrl+F)'), { hidden: true }),
         b('sidetoggle', t('Value'), t('Value panel: long text and JSON (Alt+Enter)'), { hidden: true }),
@@ -118,7 +122,7 @@
    *   pode estar dentro de um ShadowRoot.
    * - `host`: `{ post(msg), onMessage(cb) → desliga }` — as mensagens de sempre (para a extensão / da extensão).
    * - `i18n` (padrão: window.I18n), `test` (liga os ganchos `__test`), `features` ({ limit, cancel, export, copy, zebra, find, side }:
-   *   false esconde o controle; padrão: todos) e `onMenu(open, neededHeight)` (um menu abriu, com a altura em px a partir do topo do
+   *   false esconde o controle; padrão: todos; `page: N` liga páginas de N linhas sobre o resultado já lido, 0 = rolagem) e `onMenu(open, neededHeight)` (um menu abriu, com a altura em px a partir do topo do
    *   container de que ele precisa para caber inteiro, ou fechou).
    */
   function mount(options) {
@@ -144,6 +148,7 @@
     const ui = {
       title: $('title'), stats: $('stats'), copy: $('copy'), exp: $('export'), cancel: $('cancel'), findbtn: $('findbtn'), sidetoggle: $('sidetoggle'), zebra: $('zebra'), limit: $('limit'),
       toolbar: $('toolbar'), main: $('main'), scroll: $('scroll'), sizer: $('sizer'), header: $('header'), rows: $('rows'), note: $('note'),
+      pager: $('pager'), pgprev: $('pgprev'), pgtext: $('pgtext'), pgnext: $('pgnext'), pgsize: $('pgsize'),
       tbar: $('tbar'), filter: $('filter'), refresh: $('refresh'), prev: $('prev'), next: $('next'), pageinfo: $('pageinfo'), editbtns: $('editbtns'),
       add: $('add'), del: $('del'), save: $('save'), discard: $('discard'), menu: $('menu'), selbar: $('selbar'),
       find: $('find'), findq: $('findq'), findcase: $('findcase'), findre: $('findre'), findcount: $('findcount'),
@@ -203,12 +208,23 @@
     let resLimit = null, lastLimitMsg = null;
     let subs = [], subTimer = 0; // menus em cascata abertos (a caixa principal é #menu) e o prazo para fechá-los
 
+    // Páginas (saída de notebook): uma janela de `pageSize` linhas sobre as linhas na ordem da tela; os índices continuam globais
+    // (seleção, edição, busca), e levar a seleção para uma linha de outra página troca a página.
+    let pageSize = features.page ? Math.max(0, Number(features.page) || 0) : 0;
+    let page = 0;
+
     function fresh() { return { edits: new Map(), inserts: [], deletes: new Set() }; }
     const setOrder = (o) => { order = o; posArr = []; o.forEach((c, p) => { posArr[c] = p; }); };
 
     // ---- acesso aos dados (linhas carregadas + alterações pendentes + linhas novas) ----
     const total = () => rows.length + pend.inserts.length;
     const isNew = (r) => r >= rows.length;
+    const paging = () => pageSize > 0 && mode === 'grid';
+    const pageCount = () => (paging() ? Math.max(1, Math.ceil(total() / pageSize)) : 1);
+    const pageFirst = () => (paging() ? page * pageSize : 0);
+    const pageEnd = () => (paging() ? Math.min(total(), (page + 1) * pageSize) : total());
+    /** A posição vertical da linha `r` dentro da área das linhas (na página atual). */
+    const rowY = (r) => (r - pageFirst()) * ROW_H;
     function getVal(r, c) {
       if (isNew(r)) return pend.inserts[r - rows.length][c];
       const e = pend.edits.get(r);
@@ -368,7 +384,40 @@
 
     function updateSizer() {
       ui.sizer.style.width = totalW + 'px';
-      ui.sizer.style.height = HEAD_H + total() * ROW_H + 'px';
+      if (paging()) page = clamp(page, 0, pageCount() - 1);
+      ui.sizer.style.height = HEAD_H + (pageEnd() - pageFirst()) * ROW_H + 'px';
+      updatePager();
+    }
+
+    function updatePager() {
+      const on = paging() && total() > 0;
+      ui.pager.hidden = !on;
+      ui.pgsize.textContent = (pageSize > 0 ? num(pageSize) : t('all')) + ' \u25BE';
+      if (!on) return;
+      ui.pgtext.textContent = t('{0}–{1} of {2}', num(pageFirst() + 1), num(pageEnd()), num(total()));
+      ui.pgprev.disabled = page === 0;
+      ui.pgnext.disabled = page >= pageCount() - 1;
+    }
+    /** Vai para a página `p` (limitada às que existem). */
+    function setPage(p) {
+      const next = clamp(p, 0, pageCount() - 1);
+      if (next === page) return;
+      commitEditor();
+      page = next;
+      ui.scroll.scrollTop = 0;
+      updateSizer();
+      render();
+      peeks.closeAll();
+      if (TEST) post(snapshot());
+    }
+    /** Muda o tamanho da página (0 = sem páginas), mantendo à vista a linha que estava no topo. */
+    function setPageSize(n) {
+      const firstRow = pageFirst();
+      pageSize = Math.max(0, n);
+      page = pageSize > 0 ? Math.floor(firstRow / pageSize) : 0;
+      ui.scroll.scrollTop = pageSize > 0 ? 0 : firstRow * ROW_H;
+      updateSizer();
+      render();
     }
 
     // ---- marcas das células: seleção, intervalo e achados da busca ----
@@ -414,10 +463,11 @@
       const top = ui.scroll.scrollTop;
       const viewH = Math.max(0, ui.scroll.clientHeight - HEAD_H);
       const n = total();
-      const first = Math.max(0, Math.floor(top / ROW_H) - BUFFER);
-      const last = Math.min(n, Math.ceil((top + viewH) / ROW_H) + BUFFER);
+      const from = pageFirst();
+      const first = Math.max(from, from + Math.floor(top / ROW_H) - BUFFER);
+      const last = Math.min(paging() ? pageEnd() : n, from + Math.ceil((top + viewH) / ROW_H) + BUFFER);
       ui.rows.style.top = HEAD_H + 'px';
-      ui.rows.style.transform = 'translateY(' + first * ROW_H + 'px)';
+      ui.rows.style.transform = 'translateY(' + rowY(first) + 'px)';
       ui.rows.style.width = totalW + 'px';
       const R = rect();
       const frag = doc.createDocumentFragment();
@@ -492,6 +542,7 @@
     /** Ordena o resultado de consulta (só no modo resultado; a aba de dados ordena no servidor). */
     function applySort() {
       if (tbl) return;
+      page = 0; // a ordem mudou: volta à primeira página
       if (custom.sort.length === 0) { rows = origRows; perm = null; }
       else { perm = G.sortPermutation(origRows, cols, custom.sort); rows = perm.map((i) => origRows[i]); }
     }
@@ -547,8 +598,10 @@
         post({ type: 'rendered', mode: 'note', visibleRows: 0, columns: 0 });
         return;
       }
+      const keptPage = keep ? page : 0;
       adoptView();
       applySort();
+      page = keptPage;
       setMode('grid', msg.title);
       measure();
       buildHeader();
@@ -656,7 +709,8 @@
     function ensureVisible(cell) {
       const target = cell || sel;
       if (!target) return;
-      const top = target.r * ROW_H, viewH = ui.scroll.clientHeight - HEAD_H;
+      if (paging() && (target.r < pageFirst() || target.r >= pageEnd())) setPage(Math.floor(target.r / pageSize));
+      const top = rowY(target.r), viewH = ui.scroll.clientHeight - HEAD_H;
       if (top < ui.scroll.scrollTop) ui.scroll.scrollTop = top;
       else if (top + ROW_H > ui.scroll.scrollTop + viewH) ui.scroll.scrollTop = top + ROW_H - viewH;
       const left = colLeft(target.c), right = left + widths[target.c];
@@ -830,7 +884,7 @@
       const text = initial !== undefined ? initial : G.editText(getVal(r, c));
       input.value = text;
       input.style.left = colLeft(c) + 'px';
-      input.style.top = HEAD_H + r * ROW_H + 'px';
+      input.style.top = HEAD_H + rowY(r) + 'px';
       input.style.width = widths[c] + 'px';
       autosize(input);
       const btn = doc.createElement('button');
@@ -838,7 +892,7 @@
       btn.textContent = '⤢';
       btn.title = t('Edit in the value panel (long text, multiple lines, JSON)');
       btn.style.left = colLeft(c) + widths[c] + 2 + 'px';
-      btn.style.top = HEAD_H + r * ROW_H + 'px';
+      btn.style.top = HEAD_H + rowY(r) + 'px';
       btn.addEventListener('mousedown', (e) => e.preventDefault()); // não tira o foco do editor
       btn.addEventListener('click', () => {
         const typed = input.value;
@@ -1117,7 +1171,7 @@
     /** Onde a linha `r` está na janela (a grade é virtualizada: calcula pela posição, não pelo elemento). */
     function rowRect(r) {
       const s = ui.scroll.getBoundingClientRect();
-      const top = s.top + HEAD_H + r * ROW_H - ui.scroll.scrollTop;
+      const top = s.top + HEAD_H + rowY(r) - ui.scroll.scrollTop;
       return { top, bottom: top + ROW_H, left: s.left, right: s.right };
     }
     /** Qual ícone abriu o painel do registro: linha + chave estrangeira (o mesmo ícone, clicado de novo, fecha). */
@@ -1857,7 +1911,8 @@
       const b = ui.scroll.getBoundingClientRect();
       const y = clientY - b.top + ui.scroll.scrollTop - HEAD_H;
       const x = clientX - b.left + ui.scroll.scrollLeft - RN_W;
-      return { r: clamp(Math.floor(y / ROW_H), 0, Math.max(0, total() - 1)), c: order[G.positionAtX(widths, order, Math.max(0, x))] };
+      const from = pageFirst();
+      return { r: clamp(from + Math.floor(y / ROW_H), from, Math.max(from, pageEnd() - 1)), c: order[G.positionAtX(widths, order, Math.max(0, x))] };
     };
     function moveRangeDrag(e) {
       if (!rd) return;
@@ -1909,6 +1964,7 @@
         post({ type: 'rendered', mode: 'error', visibleRows: 0, columns: 0 });
       } else if (msg.type === 'prefs') {
         setZebra(!!msg.zebraRows);
+        if (features.page && typeof msg.notebookPageSize === 'number' && msg.notebookPageSize !== pageSize) setPageSize(msg.notebookPageSize);
         if (msg.maxRows && msg.previewRows) prefLimits = { maxRows: msg.maxRows, previewRows: msg.previewRows, allRowsLimit: msg.allRowsLimit || prefLimits.allRowsLimit };
         refreshLimit();
       } else if (msg.type === '__test' && TEST) {
@@ -1953,6 +2009,19 @@
     /** Linhas zebradas: só uma classe na raiz da grade (as linhas ímpares já nascem com `alt`). */
     function setZebra(on) { zebra = on; rootEl.classList.toggle('zebra', on); ui.zebra.classList.toggle('on', on); }
     ui.zebra.addEventListener('click', () => { setZebra(!zebra); post({ type: 'pref', key: 'zebraRows', value: zebra }); });
+    ui.pgprev.addEventListener('click', () => setPage(page - 1));
+    ui.pgnext.addEventListener('click', () => setPage(page + 1));
+    ui.pgsize.addEventListener('click', () => {
+      const items = [10, 25, 50, 100].map((n) => ({ label: num(n), checked: pageSize === n, run: () => choosePageSize(n) }));
+      items.push('-', { label: t('No pages (scroll)'), checked: pageSize === 0, run: () => choosePageSize(0) });
+      const b = ui.pgsize.getBoundingClientRect();
+      showMenu(items, b.left, b.bottom + 2);
+    });
+    /** Escolha da pessoa: vale aqui já e vira a configuração (as outras saídas recebem pelas preferências). */
+    function choosePageSize(n) {
+      setPageSize(n);
+      post({ type: 'pref', key: 'notebookPageSize', value: n });
+    }
 
     // Rolar a grade fecha o menu, menos a rolagem que o próprio navegador faz quando o container muda de tamanho (ex.: o dono
     // aumentou a saída do notebook para o menu caber).
@@ -2126,6 +2195,7 @@
         menu: ui.menu.hidden ? [] : [...ui.menu.querySelectorAll('.item')].map((i) => i.textContent + (i.classList.contains('disabled') ? ' (off)' : '') + (i.classList.contains('checked') ? ' (on)' : '')),
         subs: subs.map((b) => [...b.querySelectorAll('.item')].map((i) => i.textContent + (i.classList.contains('disabled') ? ' (off)' : ''))),
         peeks: peeks.state(),
+        paging: { on: paging(), page, pageSize, pages: pageCount(), text: ui.pager.hidden ? '' : ui.pgtext.textContent, drawn: [...ui.rows.querySelectorAll('.cell.rn')].map((d) => Number(d.dataset.rn)) },
         fkIcons: [...ui.rows.querySelectorAll('.cell .fkgo')].map((b) => [Number(b.parentElement.dataset.r), cols[Number(b.parentElement.dataset.c)].name, b.title]),
       };
     }

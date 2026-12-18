@@ -1,8 +1,9 @@
 import type * as vscode from 'vscode';
 import type { ConnectionStore } from '../core/connections';
-import type { ConnectionConfig, Secrets } from '../core/types';
+import type { ConnectionConfig, ConnectionFolder, Secrets } from '../core/types';
 
 const CONFIGS_KEY = 'dbaser.connections';
+const FOLDERS_KEY = 'dbaser.connectionFolders';
 const secretKey = (id: string) => `dbaser.secrets.${id}`;
 
 /** Configuração em globalState (sem segredos); senhas e afins no SecretStorage do VS Code (cofre do sistema). */
@@ -15,6 +16,14 @@ export class VsCodeConnectionStore implements ConnectionStore {
 
   async save(configs: ConnectionConfig[]): Promise<void> {
     await this.context.globalState.update(CONFIGS_KEY, configs);
+  }
+
+  loadFolders(): ConnectionFolder[] {
+    return this.context.globalState.get<ConnectionFolder[]>(FOLDERS_KEY, []);
+  }
+
+  async saveFolders(folders: ConnectionFolder[]): Promise<void> {
+    await this.context.globalState.update(FOLDERS_KEY, folders);
   }
 
   async getSecrets(id: string): Promise<Secrets> {

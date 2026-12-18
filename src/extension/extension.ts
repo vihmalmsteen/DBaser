@@ -1,7 +1,8 @@
 import './i18nSetup'; // first: plugs the translator in before the other modules run
+import { resolve as resolvePath } from 'node:path';
 import * as vscode from 'vscode';
 import { ConnectionManager, scopedId } from '../core/connections';
-import { t } from '../core/i18n';
+import { t, tn } from '../core/i18n';
 import { splitStatements, statementAt } from '../core/sql';
 import type { NodeRef, QueryResult } from '../core/types';
 import { tokenOptionsFor } from '../core/completion';
@@ -31,6 +32,8 @@ import { buildConnectionString, hasPasswordInString } from '../core/connectionUr
 import { ConnectionForms } from './connectionForm';
 import { dumpCommand } from './dumpCommand';
 import { ResultCommit } from './resultCommit';
+import { PipelineView } from './pipelineView';
+import { PipelineObjects } from './pipelineObjects';
 
 /** O que `activate` devolve: usado pelos testes de integração, não é API pública. */
 export interface DbaserApi {
@@ -48,6 +51,10 @@ export interface DbaserApi {
   compare: DataCompare;
   notebooks: NotebookSupport;
   notebookOutputs: NotebookOutputs;
+  /** A vista do grafo do pipeline (painel Pipeline). */
+  pipelineView: PipelineView;
+  /** A vista Objetos do painel Pipeline. */
+  pipelineObjects: PipelineObjects;
   erd: ErdPanels;
   /** Último estado enviado pelos ganchos de teste do painel de resultados. */
   resultsTestState(): unknown;
@@ -112,7 +119,28 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
   results.onRelation = (m) => resultRelations.handle(m);
   // as saídas dos notebooks usam a mesma grade (renderizador de notebook) e o mesmo exportador/limite do painel
   const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered);
-  const notebooks = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id));
+  const notebooks = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id), context.extensionPath);
+  // um arquivo que o pipeline gravou: as conexões de arquivos que o listam o mostram (relidas, sem fechar a árvore)
+  notebooks.onFilesWritten = (paths) => {
+    const norm = (p: string) => (process.platform === 'win32' ? resolvePath(p).toLowerCase() : resolvePath(p));
+    const written = new Set(paths.map(norm));
+    for (const c of mgr.list()) {
+      if (c.kind !== 'files') continue;
+      const files = Array.isArray(c.options.files) ? c.options.files : c.options.files ? [c.options.files] : [];
+      if (files.some((f) => written.has(norm(f)))) void tree.reloadConnection(c.id);
+    }
+  };
+  // o grafo do pipeline do notebook .dbnb em uso, numa vista do painel do DBaser
+  const pipelineView = new PipelineView(context.extensionUri, notebooks);
+  // as tabelas do notebook (DuckDB dele e as gravadas em conexões): abrir, renomear, apagar
+  const pipelineObjects = new PipelineObjects({
+    manager: mgr,
+    runner,
+    notebooks,
+    graph: pipelineView,
+    openTable: (id, ref) => tableTabs.open(id, ref),
+    onSchemaChange: (id) => completion.invalidate(id),
+  });
   bindings.notebookConnection = (doc) => notebooks.connectionOfCell(doc);
   const tableTabs = new TableTabs({
     manager: mgr,
@@ -122,7 +150,8 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
     onRows: (tab, request) => exporter.tabRows(tab, request),
   });
 
-  const treeView = vscode.window.createTreeView('dbaser.connections', { treeDataProvider: tree, showCollapseAll: true });
+  // arrastar e soltar organiza conexões e pastas; várias de uma vez (Ctrl/Shift+clique)
+  const treeView = vscode.window.createTreeView('dbaser.connections', { treeDataProvider: tree, showCollapseAll: true, dragAndDropController: tree, canSelectMany: true });
   const liveness = setInterval(() => mgr.checkLiveness(), 5000);
 
   // Nova conexão / editar: um formulário numa aba do editor (não fecha ao trocar de janela). Ao salvar, a árvore mostra a conexão.
@@ -193,6 +222,8 @@ ${out.text}
     compare,
     notebooks,
     notebookOutputs,
+    pipelineView,
+    pipelineObjects,
     erd,
     vscode.workspace.registerTextDocumentContentProvider(PlanDocs.scheme, plans),
     mgr.onDidChange(syncContext),
@@ -208,6 +239,7 @@ ${out.text}
     // o servidor pode derrubar uma sessão sem avisar: de tempos em tempos vê o que o driver já sabe e apaga o ponto verde
     { dispose: () => clearInterval(liveness) },
     vscode.window.registerWebviewViewProvider(ResultsView.viewId, results, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.window.registerWebviewViewProvider(PipelineView.viewId, pipelineView, { webviewOptions: { retainContextWhenHidden: true } }),
     // abas que voltam ao recarregar a janela ou fechar e abrir o VS Code (sem isso o VS Code deixava o grupo do editor vazio)
     vscode.window.registerWebviewPanelSerializer(ErdPanels.viewType, { deserializeWebviewPanel: async (panel, state) => void erd.restore(panel, state) }),
     vscode.window.registerWebviewPanelSerializer(TableTabs.viewType, { deserializeWebviewPanel: async (panel, state) => void tableTabs.restore(panel, state) }),
@@ -219,6 +251,79 @@ ${out.text}
 
     forms,
     cmd('dbaser.addConnection', () => void forms.openNew()),
+    // ---- organizar: pastas, mover, ordem ----
+    cmd('dbaser.addConnectionHere', (el?: TreeElement) => void forms.openNew(el?.type === 'folder' ? { folder: el.folder.id } : {})),
+    cmd('dbaser.newFolder', async (el?: TreeElement) => {
+      const parent = el?.type === 'folder' ? el.folder.id : el?.type === 'connection' ? el.config.folder : undefined;
+      const name = await vscode.window.showInputBox({
+        title: parent ? t('New folder in {0}', mgr.folderPath(parent)) : t('New folder'),
+        prompt: t('Folders only organize the tree: connections inside keep working the same.'),
+        validateInput: (v) => mgr.folderNameProblem(v, parent),
+      });
+      if (name === undefined) return;
+      const folder = await mgr.addFolder(name, parent);
+      const created = tree.folderElement(folder.id);
+      if (created) await treeView.reveal(created, { select: true, focus: true, expand: true });
+    }),
+    cmd('dbaser.renameFolder', async (el?: TreeElement) => {
+      if (el?.type !== 'folder') return;
+      const name = await vscode.window.showInputBox({
+        title: t('Rename folder {0}', el.folder.name),
+        value: el.folder.name,
+        validateInput: (v) => (v.trim() === el.folder.name ? undefined : mgr.folderNameProblem(v, el.folder.parent, el.folder.id)),
+      });
+      if (name !== undefined && name.trim() !== el.folder.name) await mgr.renameFolder(el.folder.id, name);
+    }),
+    cmd('dbaser.deleteFolder', async (el?: TreeElement) => {
+      if (el?.type !== 'folder') return;
+      const inside = mgr.list().filter((c) => c.folder === el.folder.id).length + mgr.folders().filter((f) => f.parent === el.folder.id).length;
+      if (inside > 0) {
+        const yes = t('Delete folder');
+        const where = el.folder.parent ? mgr.folderPath(el.folder.parent) : t('the top of the tree');
+        const answer = await vscode.window.showWarningMessage(
+          t('Delete the folder {0}?', el.folder.name),
+          { modal: true, detail: t('No connection is deleted: what is inside goes to {0}.', where) },
+          yes,
+        );
+        if (answer !== yes) return;
+      }
+      await mgr.removeFolder(el.folder.id);
+    }),
+    cmd('dbaser.moveToFolder', async (el?: TreeElement, selected?: readonly TreeElement[]) => {
+      const items = (selected && selected.length > 0 ? selected : el ? [el] : []).filter((e) => e.type === 'connection' || e.type === 'folder');
+      if (items.length === 0) return;
+      // uma pasta não vai para dentro dela mesma nem de uma filha
+      const moving = new Set(items.flatMap((e) => (e.type === 'folder' ? [e.folder.id] : [])));
+      const blocked = (id: string) => {
+        for (let f: string | undefined = id, guard = 0; f && guard < 50; f = mgr.folder(f)?.parent, guard++) if (moving.has(f)) return true;
+        return false;
+      };
+      type Pick = vscode.QuickPickItem & { folder?: string; create?: boolean };
+      const picks: Pick[] = [
+        { label: `$(root-folder) ${t('Top of the tree')}` },
+        ...mgr.folders().filter((f) => !blocked(f.id)).map((f) => ({ label: `$(folder) ${mgr.folderPath(f.id)}`, folder: f.id })),
+        { label: '', kind: vscode.QuickPickItemKind.Separator },
+        { label: `$(new-folder) ${t('New folder…')}`, create: true },
+      ];
+      const pick = await vscode.window.showQuickPick(picks, { title: tn('Move {0} item to…', 'Move {0} items to…', items.length) });
+      if (!pick) return;
+      let folder = pick.folder;
+      if (pick.create) {
+        const name = await vscode.window.showInputBox({ title: t('New folder'), validateInput: (v) => mgr.folderNameProblem(v, undefined) });
+        if (name === undefined) return;
+        folder = (await mgr.addFolder(name)).id;
+      }
+      try {
+        for (const e of items) {
+          if (e.type === 'connection') await mgr.moveConnection(e.config.id, { folder });
+          else if (e.type === 'folder') await mgr.moveFolder(e.folder.id, { folder });
+        }
+      } catch (err) {
+        void vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+      }
+    }),
+    cmd('dbaser.moveUp', (el?: TreeElement) => (el?.type === 'connection' ? mgr.shift(el.config.id, -1) : el?.type === 'folder' ? mgr.shift(el.folder.id, -1) : undefined)),
+    cmd('dbaser.moveDown', (el?: TreeElement) => (el?.type === 'connection' ? mgr.shift(el.config.id, 1) : el?.type === 'folder' ? mgr.shift(el.folder.id, 1) : undefined)),
     cmd('dbaser.discoverConnections', () => void forms.openNew({ focus: 'discover' })),
     cmd('dbaser.refresh', async () => {
       // Derruba conexões vivas para que o refresh enxergue mudanças feitas fora (arquivos recriados, schema alterado).
@@ -398,6 +503,8 @@ ${out.text}
     compare,
     notebooks,
     notebookOutputs,
+    pipelineView,
+    pipelineObjects,
     erd,
     resultsTestState: () => results.testState,
     resultsTest: (op, wait) => results.test(op, wait),

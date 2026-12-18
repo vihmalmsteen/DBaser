@@ -119,17 +119,23 @@ export function duckType(type: string): string | null {
   return null;
 }
 
-/** Parquet e Excel: carrega as linhas num DuckDB em memória e o COPY escreve o arquivo. */
-async function writeWithDuck(data: ExportData, format: 'xlsx' | 'parquet', path: string): Promise<void> {
-  const duck = require('@duckdb/node-api') as typeof import('@duckdb/node-api');
-  const instance = await duck.DuckDBInstance.create(':memory:');
-  const conn = await instance.connect();
+/**
+ * Carrega linhas numa tabela do DuckDB (`CREATE OR REPLACE`): tudo entra como texto e cada coluna vai para o tipo do banco de
+ * origem — só se TODOS os valores couberem nele; senão fica como texto. Serve à exportação e aos nós do pipeline do notebook.
+ */
+export async function loadIntoDuck(conn: import('@duckdb/node-api').DuckDBConnection, table: string, data: ExportData): Promise<void> {
+  const names = uniqueNames(data.columns);
+  const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
+  const stage = `__dbaser_stage_${Math.random().toString(36).slice(2, 10)}`;
+  // tabela sem colunas (o DuckDB não aceita): uma coluna vazia para o nó existir
+  if (names.length === 0) {
+    await conn.run(`CREATE OR REPLACE TABLE ${q(table)}(empty VARCHAR)`);
+    return;
+  }
+  await conn.run(`CREATE TEMP TABLE ${stage}(${names.map((_, i) => `c${i} VARCHAR`).join(', ')})`);
   try {
-    const names = uniqueNames(data.columns);
-    const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
-    await conn.run(`CREATE TABLE t(${names.map((_, i) => `c${i} VARCHAR`).join(', ')})`);
-    if (data.rows.length > 0 && names.length > 0) {
-      const appender = await conn.createAppender('t');
+    if (data.rows.length > 0) {
+      const appender = await conn.createAppender(stage, 'main', 'temp');
       for (const row of data.rows) {
         for (let i = 0; i < names.length; i++) {
           const v = row[i] ?? null;
@@ -140,17 +146,29 @@ async function writeWithDuck(data: ExportData, format: 'xlsx' | 'parquet', path:
       }
       appender.closeSync();
     }
-    // Cada coluna vai para o tipo do banco de origem — só se TODOS os valores couberem nele; senão fica como texto.
     const select: string[] = [];
     for (const [i, name] of names.entries()) {
       const target = duckType(data.columns[i]!.type);
       let usable = target !== null;
       if (target) {
-        const bad = await conn.runAndReadAll(`SELECT count(*) FROM t WHERE c${i} IS NOT NULL AND TRY_CAST(c${i} AS ${target}) IS NULL`);
+        const bad = await conn.runAndReadAll(`SELECT count(*) FROM ${stage} WHERE c${i} IS NOT NULL AND TRY_CAST(c${i} AS ${target}) IS NULL`);
         usable = Number(bad.getRowsJson()[0]![0]) === 0;
       }
       select.push(usable ? `CAST(c${i} AS ${target}) AS ${q(name)}` : `c${i} AS ${q(name)}`);
     }
+    await conn.run(`CREATE OR REPLACE TABLE ${q(table)} AS SELECT ${select.join(', ')} FROM ${stage}`);
+  } finally {
+    await conn.run(`DROP TABLE IF EXISTS ${stage}`);
+  }
+}
+
+/** Parquet e Excel: carrega as linhas num DuckDB em memória e o COPY escreve o arquivo. */
+async function writeWithDuck(data: ExportData, format: 'xlsx' | 'parquet', path: string): Promise<void> {
+  const duck = require('@duckdb/node-api') as typeof import('@duckdb/node-api');
+  const instance = await duck.DuckDBInstance.create(':memory:');
+  const conn = await instance.connect();
+  try {
+    await loadIntoDuck(conn, 't', data);
     const file = quoteLiteral(path.replace(/\\/g, '/'));
     if (format === 'xlsx') {
       try {
@@ -159,9 +177,9 @@ async function writeWithDuck(data: ExportData, format: 'xlsx' | 'parquet', path:
       } catch (e) {
         throw new Error(t('Could not load the DuckDB "excel" extension (the first time needs internet): {0}', e instanceof Error ? e.message : e));
       }
-      await conn.run(`COPY (SELECT ${select.join(', ')} FROM t) TO ${file} (FORMAT xlsx, HEADER true)`);
+      await conn.run(`COPY t TO ${file} (FORMAT xlsx, HEADER true)`);
     } else {
-      await conn.run(`COPY (SELECT ${select.join(', ')} FROM t) TO ${file} (FORMAT parquet)`);
+      await conn.run(`COPY t TO ${file} (FORMAT parquet)`);
     }
   } finally {
     conn.closeSync();

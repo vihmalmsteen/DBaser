@@ -1,0 +1,78 @@
+html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+body {
+  display: flex; flex-direction: column;
+  color: var(--vscode-foreground);
+  background: var(--vscode-panel-background, var(--vscode-editor-background));
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+#bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+#bar .spacer { flex: 1; }
+#title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+#info, #zoom { opacity: .75; white-space: nowrap; }
+.legend { display: inline-flex; align-items: center; gap: 4px; opacity: .75; white-space: nowrap; margin-right: 6px; }
+.legend .lg { display: inline-block; width: 4px; height: 12px; border-radius: 1px; margin-left: 6px; background: var(--vscode-charts-blue, #3794ff); }
+.legend .lg.local { background: var(--vscode-charts-purple, #b180d7); }
+.legend .lg.python { background: var(--vscode-charts-yellow, #cca700); }
+.legend .lg.write { background: var(--vscode-charts-orange, #d18616); }
+#bar button {
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+  border: 1px solid transparent; border-radius: 2px; padding: 2px 9px; cursor: pointer; font: inherit;
+}
+#bar button:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+#bar button:disabled { opacity: .45; cursor: default; }
+#bar button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+#bar button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+
+#stage { position: relative; flex: 1; min-height: 0; }
+#canvas { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+#canvas.panning { cursor: grabbing; }
+#empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  opacity: .7; pointer-events: none; padding: 0 20px; text-align: center;
+}
+#empty[hidden] { display: none; }
+
+/* nós */
+.node { cursor: pointer; }
+.node .box {
+  fill: var(--vscode-editorWidget-background, #252526);
+  stroke: var(--vscode-panel-border, #80808059);
+  stroke-width: 1;
+}
+.node:hover .box { stroke: var(--vscode-focusBorder, #007fd4); }
+.node.selected .box { stroke: var(--vscode-focusBorder, #007fd4); stroke-width: 2; }
+.node.stale .box { stroke-dasharray: 5 3; stroke: var(--vscode-editorWarning-foreground, #cca700); }
+.node.stale.selected .box { stroke: var(--vscode-focusBorder, #007fd4); }
+.node .stripe { fill: var(--vscode-charts-blue, #3794ff); }
+.node.engine-local .stripe { fill: var(--vscode-charts-purple, #b180d7); }
+.node.engine-python .stripe { fill: var(--vscode-charts-yellow, #cca700); }
+.node.engine-write .stripe { fill: var(--vscode-charts-orange, #d18616); }
+.node text { fill: var(--vscode-foreground, #ccc); font-family: var(--vscode-font-family); font-size: 11px; }
+.node .name { font-weight: 600; font-size: 12px; }
+.node .where { opacity: .75; }
+.node .status { opacity: .9; }
+.node .output { fill: var(--vscode-textLink-foreground, #3794ff); }
+.node.stale .status { fill: var(--vscode-editorWarning-foreground, #cca700); }
+.node.state-error .status { fill: var(--vscode-errorForeground, #f48771); }
+
+/* bolinha de estado */
+.node .dot { fill: none; stroke: var(--vscode-disabledForeground, #888); stroke-width: 1.4; }
+.node.state-ok .dot { fill: var(--vscode-testing-iconPassed, #73c991); stroke: none; }
+.node.state-error .dot { fill: var(--vscode-testing-iconFailed, #f14c4c); stroke: none; }
+.node.state-queued .dot { stroke: var(--vscode-charts-blue, #3794ff); stroke-dasharray: 2 2; }
+.node.state-running .dot { fill: var(--vscode-charts-blue, #3794ff); stroke: none; animation: pulse 1s ease-in-out infinite; }
+.node.stale.state-ok .dot { fill: var(--vscode-editorWarning-foreground, #cca700); }
+@keyframes pulse { 50% { opacity: .25; } }
+
+/* arestas */
+.edge { fill: none; stroke: var(--vscode-editorLineNumber-foreground, #858585); stroke-width: 1.4; }
+.edge.via-variable { stroke-dasharray: 4 3; opacity: .7; }
+.edge.selected { stroke: var(--vscode-focusBorder, #007fd4); stroke-width: 2; opacity: 1; }
+#arrow path { fill: var(--vscode-editorLineNumber-foreground, #858585); }
