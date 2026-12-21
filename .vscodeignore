@@ -28,3 +28,8 @@ node_modules/**/examples/**
 !node_modules/**/LICENCE*
 !node_modules/**/NOTICE*
 .gitignore
+# fora do código: ambiente Python local, notas pessoais e saídas de testes manuais
+.venv/**
+*.kanban.md
+saidas/**
+*.vsix
