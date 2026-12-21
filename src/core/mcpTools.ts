@@ -1,4 +1,7 @@
+import { tokenOptionsFor } from './completion';
+import { transactionOpenAfter } from './readOnly';
 import { splitStatements } from './sql';
+import { tokenize } from './sqlContext';
 import type { ConnectionConfig, Driver, DriverFactory, JsonValue, NodeKind, NodeRef, QueryResult, TableDdl } from './types';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -45,8 +48,11 @@ export interface McpHost {
   connected(id: string): boolean;
   /** Usa a sessão do MCP desta conexão: abre na primeira vez; uma operação por vez. */
   session<T>(id: string, fn: (driver: Driver) => Promise<T>): Promise<T>;
-  /** Pergunta à pessoa se estes comandos podem rodar (não são só leitura). `true` = executar. */
-  confirm(connection: ConnectionConfig, statements: string[]): Promise<boolean>;
+  /**
+   * Pergunta à pessoa se estes comandos podem rodar (não são só leitura, ou há uma transação do agente aberta na sessão: ver
+   * `openTransactions`). `true` = executar.
+   */
+  confirm(connection: ConnectionConfig, statements: string[], context?: { openTransaction?: boolean }): Promise<boolean>;
   /** Teto de linhas por comando: o `max_rows` pedido pelo agente não passa disto. */
   maxRows(): number;
   onRun?(info: McpRunInfo): void;
@@ -56,6 +62,15 @@ export interface McpHost {
 export class McpToolError extends Error {}
 
 const DEFAULT_ROWS = 100;
+/**
+ * Sessões (drivers) do MCP com uma transação aberta por um script que a pessoa aprovou (`BEGIN; UPDATE…` sem COMMIT). O modo só
+ * leitura de sessão não vale para uma transação que já começou, então enquanto ela estiver aberta TUDO pede confirmação. Ligado ao
+ * driver: se a sessão cai ou é reaberta, a transação acabou junto e a marca some.
+ */
+const openTransactions = new WeakSet<Driver>();
+const isSql = (factory: DriverFactory) => (factory.language ?? 'sql') === 'sql';
+/** Palavras que, no começo do comando, seriam opções do `EXPLAIN` que o driver põe na frente (ver `explain`). */
+const EXPLAIN_OPTIONS = new Set(['EXPLAIN', 'ANALYZE', 'ANALYSE', 'VERBOSE', 'FORMAT', 'EXTENDED', 'CODEGEN', 'COST', 'FORMATTED', 'QUERY', 'PLAN', 'BUFFERS', 'SETTINGS', 'WAL', 'COSTS', 'TIMING', 'SUMMARY', 'GENERIC_PLAN', 'MEMORY', 'SERIALIZE']);
 /** Texto de célula maior que isto é cortado (o agente pode pedir o pedaço que quer com SQL). */
 const MAX_CELL_CHARS = 4000;
 /** Resposta maior que isto perde linhas do fim (e avisa). */
@@ -138,7 +153,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'explain',
     title: 'Explain a query',
-    description: 'Estimated execution plan of ONE SQL command. The command is not executed.',
+    description: 'Estimated execution plan of ONE SQL command, given without the EXPLAIN keyword or its options. The command is not executed; one that is not a read needs the user\'s approval first.',
     inputSchema: {
       type: 'object',
       properties: { connection: connectionProp, query: { type: 'string', description: 'A single SQL command.' } },
@@ -336,15 +351,17 @@ async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: A
   return host.session(config.id, async (driver) => {
     const statements = splitStatements(query, driver.splitOptions).map((s) => s.text);
     if (statements.length === 0) throw new McpToolError('There is no command to run.');
-    const reads = !!factory.isReadOnly && statements.every((s) => factory.isReadOnly!(s));
+    const inTransaction = openTransactions.has(driver);
+    const reads = !inTransaction && !!factory.isReadOnly && statements.every((s) => factory.isReadOnly!(s));
     if (!reads) {
-      const ok = await host.confirm(config, statements);
+      const ok = await host.confirm(config, statements, inTransaction ? { openTransaction: true } : undefined);
       if (!ok) throw new McpToolError(`The user did not approve running this on "${config.name}". Nothing was executed.`);
       canceled(signal);
     }
     const guard = factory.readOnlySession;
     const started = Date.now();
     const results: ResultOut[] = [];
+    let attempted = 0;
     const record = (ok: boolean, error?: string) => {
       const last = results[results.length - 1];
       host.onRun?.({ connectionId: config.id, text: query, ok, durationMs: Date.now() - started, write: !reads, ...(last?.rowCount !== undefined ? { rows: last.rowCount } : {}), ...(error ? { error } : {}) });
@@ -353,6 +370,7 @@ async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: A
       if (guard) await driver.execute(reads ? guard.on : guard.off);
       for (const [i, statement] of statements.entries()) {
         canceled(signal);
+        attempted = i + 1;
         const stop = () => void driver.cancel?.().catch(() => undefined);
         signal?.addEventListener('abort', stop);
         try {
@@ -369,6 +387,11 @@ async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: A
     } finally {
       // depois de uma escrita aprovada a sessão volta a só ler (se falhar aqui, a próxima leitura liga de novo antes de rodar)
       if (guard && !reads) await driver.execute(guard.on).catch(() => undefined);
+      // o script aprovado deixou uma transação aberta (ou fechou a que havia)? Conta só o que chegou a rodar.
+      if (!reads && isSql(factory)) {
+        if (transactionOpenAfter(config.kind, statements.slice(0, attempted), inTransaction)) openTransactions.add(driver);
+        else openTransactions.delete(driver);
+      }
     }
     record(true);
     return fitResponse({ ...(reads ? {} : { approvedByUser: true }), results });
@@ -383,7 +406,19 @@ async function explain(host: McpHost, args: Record<string, unknown>): Promise<st
     if (!driver.explain) throw new McpToolError(`${factory.label} has no execution plan.`);
     const statements = splitStatements(query, driver.splitOptions);
     if (statements.length !== 1) throw new McpToolError('Send exactly one command.');
+    const statement = statements[0]!.text;
+    // os drivers montam `EXPLAIN <comando>`: um comando que comece com opções do EXPLAIN (`ANALYZE DELETE…`, `(ANALYZE) …`) viraria
+    // um EXPLAIN ANALYZE, que EXECUTA (no DuckDB, sem modo só leitura de sessão, apagaria de verdade)
+    const first = tokenize(statement, tokenOptionsFor(config.kind)).find((t) => t.kind !== 'comment');
+    if (!first || first.value === '(' || (first.kind === 'word' && EXPLAIN_OPTIONS.has(first.value.toUpperCase()))) {
+      throw new McpToolError('Send the bare command, without EXPLAIN or its options: the plan is always estimated, nothing runs.');
+    }
+    // mesma regra do run_query: o que não é leitura (ou roda dentro de uma transação do agente) pede a pessoa antes
+    const inTransaction = openTransactions.has(driver);
+    if ((inTransaction || !factory.isReadOnly?.(statement)) && !(await host.confirm(config, [statement], inTransaction ? { openTransaction: true } : undefined))) {
+      throw new McpToolError(`The user did not approve explaining this on "${config.name}".`);
+    }
     if (factory.readOnlySession) await driver.execute(factory.readOnlySession.on);
-    return driver.explain(statements[0]!.text, { analyze: false });
+    return driver.explain(statement, { analyze: false });
   });
 }

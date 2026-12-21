@@ -11,7 +11,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { ConnectionManager } from '../src/core/connections';
 import { startMcpHttpServer, type RunningMcpServer } from '../src/core/mcpServer';
 import { callMcpTool, fitResponse, MCP_INSTRUCTIONS, MCP_TOOLS, type McpHost, type McpRunInfo } from '../src/core/mcpTools';
-import { redisOnlyReads, sqlOnlyReads } from '../src/core/readOnly';
+import { redisOnlyReads, sqlOnlyReads, transactionOpenAfter } from '../src/core/readOnly';
 import type { ConnectionConfig, Driver, DriverFactory } from '../src/core/types';
 import { builtinFactories } from '../src/drivers';
 import { mongoOnlyReads } from '../src/drivers/mongoReadOnly';
@@ -64,11 +64,40 @@ describe('sqlOnlyReads', () => {
     // fora do DuckDB, nomes como "query" e textos com barra não mudam nada
     assert.ok(reads("select * from t where path = 'a/b.csv'", 'postgres'));
   });
+  it('SQL Server: comando T-SQL colado num SELECT sem ";" não é leitura', () => {
+    for (const sql of ['SELECT 1 KILL 52', 'select 1 shutdown', "select 1 backup database x to disk = 'c:\\x.bak'", "SELECT 1 WAITFOR DELAY '00:01:00'", 'select 1 use master', 'select 1 dbcc freeproccache', 'select 1 deny select on t to x', 'select 1 begin tran', 'select 1 set implicit_transactions on'])
+      assert.ok(!reads(sql, 'mssql'), sql);
+    for (const sql of ['select [open], [close], [set] from precos', 'select * from t order by id offset 0 rows fetch next 5 rows only', "select case when a = 1 then 'x' else 'y' end from t", 'with c as (select 1 as n) select n from c'])
+      assert.ok(reads(sql, 'mssql'), sql);
+  });
   it('palavra de escrita dentro de texto ou identificador entre aspas não conta', () => {
     assert.ok(reads(`select 'delete from t' as "update"`));
     assert.ok(reads('select [delete] from t', 'mssql'));
   });
   it('vazio não é leitura', () => assert.ok(!reads('  -- nada  ')));
+});
+
+describe('transactionOpenAfter', () => {
+  const after = (kind: string, statements: string[], open = false) => transactionOpenAfter(kind, statements, open);
+  it('abre e fecha pelos comandos de transação de cada banco', () => {
+    assert.equal(after('postgres', ['BEGIN', 'update t set a = 1']), true);
+    assert.equal(after('postgres', ['begin', 'update t set a = 1', 'commit']), false);
+    assert.equal(after('postgres', ['update t set a = 1'], true), true);
+    assert.equal(after('postgres', ['END'], true), false);
+    assert.equal(after('postgres', ['ROLLBACK TO SAVEPOINT s'], true), true);
+    assert.equal(after('postgres', ['rollback'], true), false);
+    assert.equal(after('mysql', ['START TRANSACTION', 'delete from t']), true);
+    assert.equal(after('mysql', ['SET autocommit = 0']), true);
+    assert.equal(after('mysql', ['set autocommit=1'], true), false);
+    assert.equal(after('mssql', ['BEGIN TRAN', 'delete from t']), true);
+    assert.equal(after('mssql', ['BEGIN TRANSACTION', 'delete from t', 'COMMIT']), false);
+    assert.equal(after('mssql', ['BEGIN TRAN delete from t COMMIT']), false); // um lote só, sem ;
+    assert.equal(after('mssql', ['BEGIN TRAN SAVE TRAN p delete from t ROLLBACK TRAN p']), true); // volta ao ponto: continua aberta
+    assert.equal(after('mssql', ['ROLLBACK TRANSACTION'], true), false);
+    assert.equal(after('mssql', ['BEGIN print 1 END']), false); // bloco T-SQL, não transação
+    assert.equal(after('mssql', ['SET IMPLICIT_TRANSACTIONS ON']), true);
+    assert.equal(after('sqlite', ['begin immediate', 'insert into t values (1)']), true);
+  });
 });
 
 describe('redisOnlyReads', () => {
@@ -151,18 +180,20 @@ const manager = new ConnectionManager(store, [...builtinFactories, leaky]);
 let shop: ConnectionConfig;
 let hidden: ConnectionConfig;
 let leakyConn: ConnectionConfig;
+let duck: ConnectionConfig;
 const runs: McpRunInfo[] = [];
 let answer = false;
 const asked: string[][] = [];
 const locks = new Map<string, Promise<unknown>>();
 
 const host: McpHost = {
-  shared: () => [shop, leakyConn],
+  shared: () => [shop, leakyConn, duck],
   get: (id) => manager.get(id),
   factoryFor: (kind) => manager.factoryFor(kind),
   connected: (id) => manager.status(id) === 'connected',
   session<T>(id: string, fn: (driver: Driver) => Promise<T>) {
-    const run = (locks.get(id) ?? Promise.resolve()).catch(() => undefined).then(async () => fn(await manager.driver(id, 'mcp')));
+    // como na extensão: o DuckDB (sessão única) usa a sessão principal
+    const run = (locks.get(id) ?? Promise.resolve()).catch(() => undefined).then(async () => fn(await manager.driver(id, manager.singleSession(id) ? undefined : 'mcp')));
     locks.set(id, run.catch(() => undefined));
     return run;
   },
@@ -181,6 +212,10 @@ before(async () => {
   shop = await manager.add({ name: 'Loja', kind: 'sqlite', options: { path: dbFile } });
   hidden = await manager.add({ name: 'Secreta', kind: 'sqlite', options: { path: join(dir, 'secreta.db') } });
   leakyConn = await manager.add({ name: 'Vazada', kind: 'sqlite-leaky', options: { path: dbFile } });
+  duck = await manager.add({ name: 'Pato', kind: 'duckdb', options: { path: ':memory:' } });
+  const dd = await manager.driver(duck.id);
+  await dd.execute('create table t (id int)');
+  await dd.execute('insert into t values (1), (2)');
   const d = await manager.driver(shop.id);
   await d.execute('create table produtos (id integer primary key, nome text not null, preco real)');
   await d.execute("insert into produtos (nome, preco) values ('caneta', 2.5), ('caderno', 12)");
@@ -262,7 +297,7 @@ describe('servidor HTTP', () => {
   it('list_connections mostra só as conexões liberadas', async () => {
     const client = await connectClient();
     const out = JSON.parse(textOf(await client.callTool({ name: 'list_connections', arguments: {} }))) as { connections: Array<{ name: string; language: string }> };
-    assert.deepEqual(out.connections.map((c) => c.name), ['Loja', 'Vazada']);
+    assert.deepEqual(out.connections.map((c) => c.name), ['Loja', 'Vazada', 'Pato']);
     assert.equal(out.connections[0]!.language, 'SQL');
     const denied = await client.callTool({ name: 'run_query', arguments: { connection: hidden.id, query: 'select 1' } });
     assert.equal(denied.isError, true);
@@ -344,6 +379,51 @@ describe('servidor HTTP', () => {
     assert.equal(ok.isError, undefined, textOf(ok));
     const two = await client.callTool({ name: 'explain', arguments: { connection: 'Loja', query: 'select 1; select 2' } });
     assert.equal(two.isError, true);
+    await client.close();
+  });
+
+  it('com uma transação do agente aberta, até leitura pergunta, até ela terminar', async () => {
+    const client = await connectClient();
+    const q = (query: string) => client.callTool({ name: 'run_query', arguments: { connection: 'Loja', query } });
+    asked.length = 0;
+    answer = true;
+    const begin = await q("begin; insert into produtos (nome) values ('pendente')");
+    assert.equal(begin.isError, undefined, textOf(begin));
+    asked.length = 0;
+    answer = false;
+    const read = await q('select count(*) from produtos');
+    assert.ok(read.isError && /did not approve/.test(textOf(read)), textOf(read));
+    assert.deepEqual(asked, [['select count(*) from produtos']]);
+    answer = true;
+    const rollback = await q('rollback');
+    assert.equal(rollback.isError, undefined, textOf(rollback));
+    asked.length = 0;
+    const after = await q("select count(*) from produtos where nome = 'pendente'");
+    assert.equal(after.isError, undefined, textOf(after));
+    assert.deepEqual((JSON.parse(textOf(after)) as { results: Array<{ rows: unknown[][] }> }).results[0]!.rows, [[0]]);
+    assert.deepEqual(asked, []); // fechada a transação, leitura volta a rodar sem perguntar
+    answer = false;
+    await client.close();
+  });
+
+  it('explain não vira EXPLAIN ANALYZE (que executa) e, para o que não é leitura, pergunta', async () => {
+    asked.length = 0;
+    answer = false;
+    const client = await connectClient();
+    const count = async () => (await manager.driver(duck.id)).execute('select count(*) from t').then((r) => Number(r.rows[0]![0]));
+    // no DuckDB não há modo só leitura de sessão: sem a recusa, "EXPLAIN ANALYZE DELETE" apagaria as linhas
+    for (const query of ['analyze delete from t', '/* x */ ANALYZE delete from t', '(analyze) delete from t', 'explain analyze delete from t']) {
+      const r = await client.callTool({ name: 'explain', arguments: { connection: 'Pato', query } });
+      assert.ok(r.isError && /without EXPLAIN/.test(textOf(r)), `${query}: ${textOf(r)}`);
+    }
+    assert.equal(await count(), 2);
+    assert.deepEqual(asked, []);
+    const write = await client.callTool({ name: 'explain', arguments: { connection: 'Pato', query: 'delete from t' } });
+    assert.ok(write.isError && /did not approve/.test(textOf(write)), textOf(write));
+    assert.deepEqual(asked, [['delete from t']]);
+    const read = await client.callTool({ name: 'explain', arguments: { connection: 'Pato', query: 'select * from t where id = 1' } });
+    assert.equal(read.isError, undefined, textOf(read));
+    assert.equal(await count(), 2);
     await client.close();
   });
 

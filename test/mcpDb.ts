@@ -167,6 +167,36 @@ for (const spec of SQL) {
       });
     }
 
+    it('transação aberta pelo agente: até leitura pergunta, até COMMIT/ROLLBACK', async () => {
+      state.answer = true;
+      const open = await call(conn, `${spec.begin}; INSERT INTO ${spec.table}(nome) VALUES ('pendente')`);
+      assert.equal(open.isError, undefined, open.text);
+      state.asked = [];
+      state.answer = false;
+      const read = await call(conn, `SELECT count(*) FROM ${spec.table}`);
+      assert.ok(read.isError && /did not approve/.test(read.text), read.text);
+      assert.equal(state.asked.length, 1);
+      state.answer = true;
+      const end = await call(conn, spec.rollback);
+      assert.equal(end.isError, undefined, end.text);
+      state.asked = [];
+      state.answer = false;
+      const again = await call(conn, `SELECT count(*) FROM ${spec.table}`);
+      assert.equal(again.isError, undefined, again.text);
+      assert.equal(Number(again.rows![0]![0]), 3); // o INSERT pendente foi desfeito
+      assert.deepEqual(state.asked, []);
+    });
+
+    if (spec.kind === 'mssql') {
+      it('lote T-SQL sem ";" (SELECT 1 WAITFOR…) não passa por leitura', async () => {
+        state.asked = [];
+        state.answer = false;
+        const r = await call(conn, "SELECT 1 WAITFOR DELAY '00:00:05'");
+        assert.ok(r.isError && /did not approve/.test(r.text), r.text);
+        assert.equal(state.asked.length, 1);
+      });
+    }
+
     it('a sessão do MCP é outra: não vê nem desfaz a transação aberta no editor', async () => {
       const main = await manager.driver(conn.id);
       await main.execute(spec.begin);

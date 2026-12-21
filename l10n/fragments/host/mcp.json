@@ -34,5 +34,6 @@
   "Could not run the \"claude\" command ({0}). Copy the command and run it in a terminal where Claude Code is installed.": "Não deu para executar o comando \"claude\" ({0}). Copie o comando e rode num terminal onde o Claude Code está instalado.",
   "Generate": "Gerar",
   "Generate a new token? Clients set up with the current one (Claude Code) stop connecting until they are set up again. Copilot picks it up by itself.": "Gerar um novo token? Clientes configurados com o atual (Claude Code) deixam de conectar até serem configurados de novo. O Copilot se ajusta sozinho.",
-  "New token generated.": "Novo token gerado."
+  "New token generated.": "Novo token gerado.",
+  "A transaction the agent opened is still open on this connection, so every command asks until it is committed or rolled back.": "Uma transação que o agente abriu continua aberta nesta conexão, então todo comando pergunta até ela ser confirmada (COMMIT) ou desfeita (ROLLBACK)."
 }

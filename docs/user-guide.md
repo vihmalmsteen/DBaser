@@ -435,12 +435,12 @@ DBaser can share the connections you choose with AI agents you already use, **Cl
 | `list_objects` | Databases, schemas, tables, views, columns, collections and keys, one level at a time |
 | `describe_table` | Columns, primary key, foreign keys in both directions and, on request, the DDL |
 | `run_query` | Runs SQL, Redis commands or MongoDB shell code; up to `dbaser.mcp.maxRows` rows per command (500) |
-| `explain` | Estimated plan of one SQL command (it is not executed) |
+| `explain` | Estimated plan of one SQL command (it is not executed; one that is not a read asks first) |
 
 **Reads run, everything else asks you.**
 
 - A command runs right away only when DBaser recognizes it as a read. SQL: `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE` and `EXPLAIN` with no writes, no `EXPLAIN ANALYZE` and no functions with side effects (`nextval`, `set_config`, `pg_terminate_backend`, `dblink`, `GET_LOCK`…). Redis: read commands (`GET`, `HGETALL`, `SCAN`…). MongoDB: `find`, `findOne`, `aggregate`, `countDocuments`, `distinct` and the like, with arguments that are plain data (no JavaScript functions, no `$where`, `$function`, `$accumulator`, `$out` or `$merge`). DuckDB and file connections run inside VS Code, with access to your disk and network, so reading a file, a URL or another database directly (`read_csv('…')`, `FROM 'x.csv'`, `glob`, `getenv`, `postgres_scan`…) also asks; the agent queries the connection's tables and views by name.
-- **Anything else waits for you**: a modal dialog in VS Code shows the whole command (a long script opens in an editor beside it) with **Run** and **Cancel**. If you cancel, nothing runs and the agent is told so. A script with any write in it asks once, for the whole script.
+- **Anything else waits for you**: a modal dialog in VS Code shows the whole command (a long script opens in an editor beside it) with **Run** and **Cancel**. If you cancel, nothing runs and the agent is told so. A script with any write in it asks once, for the whole script. If a script you approved leaves a transaction open (`BEGIN` without `COMMIT`), every command asks, reads included, until the transaction is committed or rolled back.
 - In **PostgreSQL, MySQL/MariaDB and SQLite** the MCP session is also put in the database's own read-only mode before every read (`default_transaction_read_only`, `SET SESSION TRANSACTION READ ONLY`, `PRAGMA query_only`), so a write that slipped past the check is refused by the database itself. SQL Server, DuckDB, Databricks, MongoDB and Redis rely on the check alone.
 
 **A session of its own.** The MCP uses a separate session of each connection, opened on first use: it never runs inside a transaction you left open in an editor, and your `SET`s and temporary tables do not affect it. DuckDB cannot open the same file twice, so there the MCP shares your session and waits for its turn.

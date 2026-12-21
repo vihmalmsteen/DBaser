@@ -63,7 +63,7 @@ export class McpSupport implements vscode.Disposable {
     factoryFor: (kind) => this.deps.manager.factoryFor(kind),
     connected: (id) => this.deps.manager.status(id) === 'connected',
     session: (id, fn) => this.session(id, fn),
-    confirm: (connection, statements) => this.confirm(connection, statements),
+    confirm: (connection, statements, context) => this.confirm(connection, statements, context?.openTransaction === true),
     maxRows: () => {
       const n = config().get<number>('maxRows', DEFAULT_MAX_ROWS);
       return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_ROWS;
@@ -280,7 +280,7 @@ export class McpSupport implements vscode.Disposable {
   }
 
   /** Pergunta à pessoa, num diálogo modal com o comando inteiro, se o agente pode executar algo que não é só leitura. */
-  private async confirm(connection: ConnectionConfig, statements: string[]): Promise<boolean> {
+  private async confirm(connection: ConnectionConfig, statements: string[], openTransaction = false): Promise<boolean> {
     const language = this.deps.manager.factoryFor(connection.kind)?.language ?? 'sql';
     const script = language === 'sql' ? statements.map((s) => `${s.replace(/;\s*$/, '')};`).join('\n') : statements.join(language === 'javascript' ? '\n\n' : '\n');
     const long = script.length > DIALOG_MAX_CHARS || script.split('\n').length > DIALOG_MAX_LINES;
@@ -289,13 +289,17 @@ export class McpSupport implements vscode.Disposable {
       await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
     }
     const run = t('Run');
+    // dentro de uma transação que o agente deixou aberta até uma leitura pergunta: diz o porquê antes do comando
+    const why = openTransaction ? `${t('A transaction the agent opened is still open on this connection, so every command asks until it is committed or rolled back.')}\n\n` : '';
     const choice = await vscode.window.showWarningMessage(
       t('An AI agent (MCP) wants to run this on "{0}". It may change data or the schema.', connection.name),
       {
         modal: true,
-        detail: long
-          ? tn('The full script ({0} command) is open in the editor beside: read it before running.', 'The full script ({0} commands) is open in the editor beside: read it before running.', statements.length)
-          : script,
+        detail:
+          why +
+          (long
+            ? tn('The full script ({0} command) is open in the editor beside: read it before running.', 'The full script ({0} commands) is open in the editor beside: read it before running.', statements.length)
+            : script),
       },
       run,
     );

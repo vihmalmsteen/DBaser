@@ -51,12 +51,24 @@ const DUCKDB_KINDS = new Set(['duckdb', 'files']);
  */
 const PATH_LIKE = /:\/\/|[\\/]|^['"`$]*~|\.(csv|tsv|txt|parquet|json|jsonl|ndjson|xlsx|xls|arrow|ipc|avro|db|duckdb|sqlite|sqlite3)(\.(gz|zst))?['"`$]*$/i;
 
+/**
+ * SQL Server: um lote aceita vários comandos SEM separador (`SELECT 1 KILL 52`), e o splitter só separa por `;`/GO. Estas palavras
+ * começam comandos T-SQL e não aparecem soltas dentro de um SELECT (como nome de coluna precisam de colchetes): achar uma = não é só
+ * leitura. (FETCH, ELSE e END ficam de fora: aparecem em `OFFSET … FETCH` e `CASE … ELSE … END`.)
+ */
+const MSSQL_STATEMENTS = new Set([
+  'KILL', 'SHUTDOWN', 'BACKUP', 'RESTORE', 'DBCC', 'DENY', 'DISABLE', 'ENABLE', 'RECONFIGURE', 'USE', 'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVE',
+  'CHECKPOINT', 'WAITFOR', 'RAISERROR', 'THROW', 'PRINT', 'DECLARE', 'OPEN', 'CLOSE', 'DEALLOCATE', 'SET', 'GOTO', 'RETURN', 'WHILE', 'BREAK',
+  'CONTINUE', 'IF', 'RECEIVE', 'SEND', 'MOVE', 'GET', 'SETUSER', 'REVERT', 'BULK', 'READTEXT', 'WRITETEXT', 'UPDATETEXT',
+]);
+
 /** Um comando SQL (já separado) só lê? Para os bancos SQL; `kind` decide como o texto é lido (colchetes, barra invertida). */
 export function sqlOnlyReads(kind: string, statement: string): boolean {
   const options = tokenOptionsFor(kind);
   const tokens = tokenize(statement, options).filter((t) => t.kind !== 'comment');
   const words = tokens.filter((t) => t.kind === 'word').map((t) => t.value.toUpperCase());
   if (words.length === 0) return false;
+  if (kind === 'mssql' && words.some((w) => MSSQL_STATEMENTS.has(w))) return false;
   const duck = DUCKDB_KINDS.has(kind);
   // chamadas de função, com o nome solto ou entre aspas (`"set_config"(…)` também chama a função)
   for (const [i, tok] of tokens.entries()) {
@@ -67,6 +79,51 @@ export function sqlOnlyReads(kind: string, statement: string): boolean {
   if (duck && tokens.some((t) => (t.kind === 'string' || t.kind === 'quoted') && PATH_LIKE.test(t.kind === 'string' ? t.text : t.value))) return false;
   if (isReadOnlyStatement(statement, options)) return true;
   return METADATA.has(words[0]!) && !words.some((w) => NOT_READ.has(w));
+}
+
+/**
+ * Depois destes comandos (em ordem), a sessão fica com uma transação aberta? `open` = como estava antes. Pela leitura do texto: abre
+ * com BEGIN [TRAN] / START TRANSACTION / SET autocommit = 0 / SET IMPLICIT_TRANSACTIONS ON; fecha com COMMIT / ROLLBACK (sem TO) / END /
+ * ABORT / SET autocommit = 1. Serve para o servidor MCP: com uma transação aberta pelo agente, o modo só leitura de sessão não vale
+ * para ela, então tudo passa a pedir confirmação até ela terminar. Na dúvida, conta como aberta.
+ */
+export function transactionOpenAfter(kind: string, statements: string[], open: boolean): boolean {
+  const options = tokenOptionsFor(kind);
+  for (const statement of statements) {
+    const tokens = tokenize(statement, options).filter((t) => t.kind !== 'comment');
+    const w = tokens.filter((t) => t.kind === 'word').map((t) => t.value.toUpperCase());
+    const text = tokens.map((t) => t.value.toUpperCase()).join(' ');
+    if (kind === 'mssql') {
+      // T-SQL: um lote junta vários comandos sem separador (`BEGIN TRAN … COMMIT`): percorre as palavras em ordem
+      open = mssqlTransactionAfter(w, open);
+      if (/\bIMPLICIT_TRANSACTIONS ON\b/.test(text)) open = true;
+      continue;
+    }
+    if (w[0] === 'BEGIN' || (w[0] === 'START' && w[1] === 'TRANSACTION')) open = true;
+    else if (w[0] === 'COMMIT' || w[0] === 'END' || w[0] === 'ABORT') open = false;
+    else if (w[0] === 'ROLLBACK' && !w.includes('TO')) open = false;
+    else if (w[0] === 'SET' && /\bAUTOCOMMIT\s*(=|TO)\s*(0|OFF|FALSE)\b/.test(text)) open = true;
+    else if (w[0] === 'SET' && /\bAUTOCOMMIT\s*(=|TO)\s*(1|ON|TRUE)\b/.test(text)) open = false;
+  }
+  return open;
+}
+
+const TSQL_TRAN = new Set(['TRAN', 'TRANSACTION', 'WORK']);
+/** Palavras que começam outro comando T-SQL (o que vem depois de `ROLLBACK [TRAN]` sem nome de ponto de salvamento). */
+const TSQL_STARTS = new Set([...MSSQL_STATEMENTS, 'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'WITH', 'EXEC', 'EXECUTE', 'CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'GRANT', 'REVOKE']);
+
+function mssqlTransactionAfter(words: string[], open: boolean): boolean {
+  for (const [i, w] of words.entries()) {
+    if (w === 'BEGIN' && ['TRAN', 'TRANSACTION', 'DISTRIBUTED'].includes(words[i + 1] ?? '')) open = true; // `BEGIN … END` sem TRAN é só um bloco
+    else if (w === 'COMMIT') open = false;
+    else if (w === 'ROLLBACK') {
+      // `ROLLBACK TRAN ponto` volta a um ponto de salvamento e a transação continua aberta
+      let j = i + 1;
+      if (TSQL_TRAN.has(words[j] ?? '')) j++;
+      if (words[j] === undefined || TSQL_STARTS.has(words[j]!)) open = false;
+    }
+  }
+  return open;
 }
 
 /** `isReadOnly` de uma fábrica SQL. */

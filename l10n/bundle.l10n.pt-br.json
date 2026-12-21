@@ -37,6 +37,7 @@
   "A query is running on this connection. Disconnecting will interrupt it.": "Há uma consulta em execução nesta conexão. Desconectar vai interrompê-la.",
   "A space must follow the closing quote.": "Depois de fechar as aspas deve vir um espaço.",
   "A string key has a single row: edit the value.": "Uma chave string tem uma linha só: edite o valor.",
+  "A transaction the agent opened is still open on this connection, so every command asks until it is committed or rolled back.": "Uma transação que o agente abriu continua aberta nesta conexão, então todo comando pergunta até ela ser confirmada (COMMIT) ou desfeita (ROLLBACK).",
   "AI agents only see the connections you check. Reads run right away; anything else asks you first.": "Os agentes de IA só enxergam as conexões marcadas. Leituras rodam na hora; o resto pergunta a você antes.",
   "After {0} on {1}": "After {0} em {1}",
   "All databases": "Todos os bancos",
