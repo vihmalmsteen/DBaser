@@ -35,5 +35,7 @@
   "Generate": "Gerar",
   "Generate a new token? Clients set up with the current one (Claude Code) stop connecting until they are set up again. Copilot picks it up by itself.": "Gerar um novo token? Clientes configurados com o atual (Claude Code) deixam de conectar até serem configurados de novo. O Copilot se ajusta sozinho.",
   "New token generated.": "Novo token gerado.",
-  "A transaction the agent opened is still open on this connection, so every command asks until it is committed or rolled back.": "Uma transação que o agente abriu continua aberta nesta conexão, então todo comando pergunta até ela ser confirmada (COMMIT) ou desfeita (ROLLBACK)."
+  "A transaction the agent opened is still open on this connection, so every command asks until it is committed or rolled back.": "Uma transação que o agente abriu continua aberta nesta conexão, então todo comando pergunta até ela ser confirmada (COMMIT) ou desfeita (ROLLBACK).",
+  "An AI agent (MCP) wants to save a query result outside the workspace.": "Um agente de IA (MCP) quer salvar o resultado de uma consulta fora do workspace.",
+  "The file already exists and will be replaced.": "O arquivo já existe e será substituído."
 }

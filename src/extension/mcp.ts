@@ -69,6 +69,15 @@ export class McpSupport implements vscode.Disposable {
       return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_ROWS;
     },
     onRun: (info) => this.deps.onRun(info),
+    export: {
+      // só pastas locais: o arquivo é gravado pelo processo da extensão, no disco desta máquina
+      roots: () => (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath),
+      maxRows: () => {
+        const n = vscode.workspace.getConfiguration('dbaser').get<number>('exportMaxRows', 1_000_000);
+        return Number.isInteger(n) && n >= 1 ? n : 1_000_000;
+      },
+      confirmOutside: (path, exists) => this.confirmOutside(path, exists),
+    },
   };
 
   constructor(private readonly deps: McpDeps) {
@@ -256,7 +265,7 @@ export class McpSupport implements vscode.Disposable {
   private async call(name: string, args: Record<string, unknown>, signal: AbortSignal) {
     const started = Date.now();
     const out = await callMcpTool(this.host, name, args, signal);
-    const target = typeof args.connection === 'string' ? ` [${args.connection}]` : '';
+    const target = `${typeof args.connection === 'string' ? ` [${args.connection}]` : ''}${typeof args.path === 'string' ? ` → ${args.path}` : ''}`;
     const query = typeof args.query === 'string' ? `\n${args.query.length > 2000 ? `${args.query.slice(0, 2000)}…` : args.query}` : '';
     const line = `${name}${target} ${Date.now() - started} ms${out.isError ? ` — ${out.text}` : ''}${query}`;
     if (out.isError) this.log.warn(line);
@@ -305,6 +314,19 @@ export class McpSupport implements vscode.Disposable {
     );
     const ok = choice === run;
     this.log.info(`${ok ? 'Approved' : 'Refused'} by the user [${connection.name}]`);
+    return ok;
+  }
+
+  /** Gravar fora das pastas do workspace: a pessoa vê o caminho e decide. */
+  private async confirmOutside(path: string, exists: boolean): Promise<boolean> {
+    const save = t('Save');
+    const choice = await vscode.window.showWarningMessage(
+      t('An AI agent (MCP) wants to save a query result outside the workspace.'),
+      { modal: true, detail: exists ? `${path}\n\n${t('The file already exists and will be replaced.')}` : path },
+      save,
+    );
+    const ok = choice === save;
+    this.log.info(`${ok ? 'Approved' : 'Refused'} saving outside the workspace: ${path}`);
     return ok;
   }
 

@@ -167,7 +167,7 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 
 ### Agentes de IA (MCP)
 
-- **Servidor MCP opcional**, desligado por padrão, para o **Claude Code** e o **GitHub Copilot**: listar conexões e objetos, descrever tabelas, executar consultas e ver planos, só nas conexões que você liberar.
+- **Servidor MCP opcional**, desligado por padrão, para o **Claude Code** e o **GitHub Copilot**: listar conexões e objetos, descrever tabelas, executar consultas e ver planos, só nas conexões que você liberar. Resultados grandes vão **direto para um arquivo** (CSV, Excel, Parquet…) em vez de passar pelo contexto do agente.
 - **Leitura roda, escrita pergunta**: um comando que pode mudar dados ou schema abre um diálogo com o comando inteiro e só roda se você aprovar. No PostgreSQL, MySQL e SQLite o próprio banco também fica em modo só leitura.
 - Escuta só em `127.0.0.1`, com token, numa sessão separada da sua; cada chamada vai para o log e para o histórico de consultas.
 - Veja [Servidor MCP](docs/user-guide.pt-BR.md#servidor-mcp-agentes-de-ia).

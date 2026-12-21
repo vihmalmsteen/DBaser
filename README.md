@@ -166,7 +166,7 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 
 ### AI agents (MCP)
 
-- **Optional MCP server**, off by default, for **Claude Code** and **GitHub Copilot**: list connections and objects, describe tables, run queries and get plans, only on the connections you share.
+- **Optional MCP server**, off by default, for **Claude Code** and **GitHub Copilot**: list connections and objects, describe tables, run queries and get plans, only on the connections you share. Big results go **straight to a file** (CSV, Excel, Parquet…) instead of through the agent's context.
 - **Reads run, writes ask**: a command that may change data or schema opens a dialog with the whole command and runs only if you approve. PostgreSQL, MySQL and SQLite also enforce read-only mode in the database itself.
 - Listens only on `127.0.0.1`, with a token, in a session separate from yours; every call is logged and goes into the query history.
 - See [MCP server](docs/user-guide.md#mcp-server-ai-agents).

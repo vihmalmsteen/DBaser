@@ -95,6 +95,7 @@ src/core        no `vscode` — runs in plain Node (tests, the MCP server, a fut
   explain.ts      execution plan text, "read-only?" for ANALYZE
   readOnly.ts     "does this command only read?" for SQL and Redis, and each database's session read-only mode (used by the MCP server)
   mcpTools.ts · mcpServer.ts   MCP tools over a host interface (shared connections, MCP session, approval) and the HTTP server (127.0.0.1, token, Host check)
+  mcpExport.ts    export_query: where a file may be written (inside the workspace, data extensions only) and the atomic write in each format
   compare.ts      compare data across databases, diff text, sync script
   tunnel.ts       SSH tunnel (ssh2): server key, destination probe, local port · mongoUri.ts · fields.ts (conditional fields)
   connectionDraft.ts  the form as pure logic: validates, splits configuration from secrets, suggests the name · connectionUrl.ts: reading and building connection strings · envDiscovery.ts: finding connections in environment variables (.env)

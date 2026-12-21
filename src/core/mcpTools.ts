@@ -1,4 +1,5 @@
 import { tokenOptionsFor } from './completion';
+import { EXPORT_EXTENSIONS, resolveExportTarget, writeResultFile } from './mcpExport';
 import { transactionOpenAfter } from './readOnly';
 import { splitStatements } from './sql';
 import { tokenize } from './sqlContext';
@@ -55,6 +56,15 @@ export interface McpHost {
   confirm(connection: ConnectionConfig, statements: string[], context?: { openTransaction?: boolean }): Promise<boolean>;
   /** Teto de linhas por comando: o `max_rows` pedido pelo agente não passa disto. */
   maxRows(): number;
+  /** Gravar resultados em arquivo (export_query). Ausente: a ferramenta responde que não está disponível. */
+  export?: {
+    /** Pastas abertas no VS Code: um caminho relativo parte da primeira; gravar fora delas pergunta à pessoa. */
+    roots(): string[];
+    /** Teto de linhas de uma exportação (`dbaser.exportMaxRows`). */
+    maxRows(): number;
+    /** Pergunta à pessoa se o agente pode gravar este arquivo fora do workspace (`exists`: vai substituir um que já existe). */
+    confirmOutside(path: string, exists: boolean): Promise<boolean>;
+  };
   onRun?(info: McpRunInfo): void;
 }
 
@@ -151,6 +161,31 @@ export const MCP_TOOLS: McpToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
+    name: 'export_query',
+    title: 'Export a query to a file',
+    description:
+      'Run a query and save its WHOLE result to a file on the user\'s machine, without sending the rows back: returns only the path, ' +
+      'row count, columns and a 3-row preview. Use it when the result is too big to read here (run_query cuts at max_rows) or when ' +
+      'the user wants a file, then work with the file. Formats by extension: ' + EXPORT_EXTENSIONS.join(', ') + ' (.xlsx and .parquet keep ' +
+      'column types; text stays text, so leading zeros survive). A relative path is relative to the VS Code workspace folder; a path ' +
+      'outside it asks the user. An existing file is only replaced with overwrite: true. Same rules as run_query: reads run, ' +
+      'anything that may write asks the user first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        connection: connectionProp,
+        query: { type: 'string', description: 'The query. With several commands, the last one that returns a table is exported.' },
+        path: { type: 'string', description: 'Destination file, e.g. reports/sales.csv (relative to the workspace folder) or an absolute path.' },
+        overwrite: { type: 'boolean', description: 'Replace the file if it exists (default false).' },
+        delimiter: { type: 'string', description: 'CSV only: field separator, one of "," (default), ";", "|" or "\\t" (tab; a .tsv path does the same).' },
+        max_rows: { type: 'integer', minimum: 1, description: 'Rows to write at most (default and maximum: the user\'s export limit).' },
+      },
+      required: ['connection', 'query', 'path'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
     name: 'explain',
     title: 'Explain a query',
     description: 'Estimated execution plan of ONE SQL command, given without the EXPLAIN keyword or its options. The command is not executed; one that is not a read needs the user\'s approval first.',
@@ -166,7 +201,8 @@ export const MCP_TOOLS: McpToolDef[] = [
 
 export const MCP_INSTRUCTIONS =
   'DBaser gives access to the database connections the user chose to share from VS Code. Start with list_connections, explore ' +
-  'with list_objects and describe_table, then query with run_query. Reads run immediately; every command that may write asks the ' +
+  'with list_objects and describe_table, then query with run_query, or save big results to a file with export_query instead of ' +
+  'reading them here. Reads run immediately; every command that may write asks the ' +
   'user in VS Code first, so send writes only when the user asked for them and explain what they do.';
 
 // ---- conexões ---------------------------------------------------------------------------------------------------------------
@@ -266,6 +302,8 @@ export async function callMcpTool(host: McpHost, name: string, args: Record<stri
         return { text: JSON.stringify(await describeTable(host, args)) };
       case 'run_query':
         return { text: await runQuery(host, args, signal) };
+      case 'export_query':
+        return { text: await exportQuery(host, args, signal) };
       case 'explain':
         return { text: await explain(host, args) };
       default:
@@ -340,13 +378,11 @@ async function describeTable(host: McpHost, args: Record<string, unknown>) {
   });
 }
 
-async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
-  const { config, factory } = resolve(host, args.connection);
-  if (typeof args.query !== 'string' || args.query.trim() === '') throw new McpToolError('Missing `query`.');
-  const query = args.query;
-  const ceiling = Math.max(1, host.maxRows());
-  const requested = typeof args.max_rows === 'number' && Number.isFinite(args.max_rows) ? Math.floor(args.max_rows) : DEFAULT_ROWS;
-  const maxRows = Math.min(Math.max(1, requested), ceiling);
+/**
+ * Executa um script do agente na sessão do MCP com as regras de sempre: o que não é leitura (ou roda dentro de uma transação que o
+ * agente deixou aberta) espera a pessoa aprovar; leituras rodam com o modo só leitura de sessão ligado; tudo vai para o histórico.
+ */
+async function executeScript(host: McpHost, config: ConnectionConfig, factory: DriverFactory, query: string, maxRows: number, signal?: AbortSignal): Promise<{ reads: boolean; results: QueryResult[] }> {
   canceled(signal);
   return host.session(config.id, async (driver) => {
     const statements = splitStatements(query, driver.splitOptions).map((s) => s.text);
@@ -360,11 +396,11 @@ async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: A
     }
     const guard = factory.readOnlySession;
     const started = Date.now();
-    const results: ResultOut[] = [];
+    const results: QueryResult[] = [];
     let attempted = 0;
     const record = (ok: boolean, error?: string) => {
       const last = results[results.length - 1];
-      host.onRun?.({ connectionId: config.id, text: query, ok, durationMs: Date.now() - started, write: !reads, ...(last?.rowCount !== undefined ? { rows: last.rowCount } : {}), ...(error ? { error } : {}) });
+      host.onRun?.({ connectionId: config.id, text: query, ok, durationMs: Date.now() - started, write: !reads, ...(last && last.columns.length > 0 ? { rows: last.rowCount } : {}), ...(error ? { error } : {}) });
     };
     try {
       if (guard) await driver.execute(reads ? guard.on : guard.off);
@@ -374,7 +410,7 @@ async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: A
         const stop = () => void driver.cancel?.().catch(() => undefined);
         signal?.addEventListener('abort', stop);
         try {
-          results.push(resultOut(await driver.execute(statement, { maxRows })));
+          results.push(await driver.execute(statement, { maxRows }));
         } catch (e) {
           throw new McpToolError(statements.length > 1 ? `Command ${i + 1} of ${statements.length}: ${errorText(e)}` : errorText(e));
         } finally {
@@ -394,7 +430,70 @@ async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: A
       }
     }
     record(true);
-    return fitResponse({ ...(reads ? {} : { approvedByUser: true }), results });
+    return { reads, results };
+  });
+}
+
+const intArg = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : undefined);
+
+async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  const { config, factory } = resolve(host, args.connection);
+  if (typeof args.query !== 'string' || args.query.trim() === '') throw new McpToolError('Missing `query`.');
+  const ceiling = Math.max(1, host.maxRows());
+  const maxRows = Math.min(Math.max(1, intArg(args.max_rows) ?? DEFAULT_ROWS), ceiling);
+  const { reads, results } = await executeScript(host, config, factory, args.query, maxRows, signal);
+  const cut = results.some((r) => r.truncated);
+  return fitResponse({
+    ...(reads ? {} : { approvedByUser: true }),
+    results: results.map(resultOut),
+    ...(cut && host.export ? { hint: 'A result was cut at max_rows. To get every row without reading it here, save it with export_query and work with the file.' } : {}),
+  });
+}
+
+async function exportQuery(host: McpHost, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  const files = host.export;
+  if (!files) throw new McpToolError('Exporting to files is not available here.');
+  const { config, factory } = resolve(host, args.connection);
+  if (typeof args.query !== 'string' || args.query.trim() === '') throw new McpToolError('Missing `query`.');
+  if (typeof args.path !== 'string') throw new McpToolError('Missing `path`.');
+  const delimiter = args.delimiter === undefined ? ',' : args.delimiter === '\\t' ? '\t' : args.delimiter;
+  if (typeof delimiter !== 'string' || ![',', ';', '|', '\t'].includes(delimiter)) throw new McpToolError('`delimiter` must be one of , ; | \\t');
+  let target;
+  try {
+    target = resolveExportTarget(args.path, files.roots());
+  } catch (e) {
+    throw new McpToolError(errorText(e));
+  }
+  if (target.exists && args.overwrite !== true) throw new McpToolError(`${target.path} already exists. Pass overwrite: true to replace it, or choose another path.`);
+  // fora do workspace a pessoa confirma antes de a consulta rodar
+  if (!target.inside && !(await files.confirmOutside(target.path, target.exists))) {
+    throw new McpToolError(`The user did not approve saving ${target.path} (outside the workspace). Nothing was executed.`);
+  }
+  const ceiling = Math.max(1, files.maxRows());
+  const maxRows = Math.min(Math.max(1, intArg(args.max_rows) ?? ceiling), ceiling);
+  const started = Date.now();
+  const { reads, results } = await executeScript(host, config, factory, args.query, maxRows, signal);
+  const table = [...results].reverse().find((r) => r.columns.length > 0);
+  if (!table) throw new McpToolError('The query returned no table to export.');
+  canceled(signal);
+  let bytes: number;
+  try {
+    bytes = await writeResultFile({ columns: table.columns, rows: table.rows }, target.format, target.path, { delimiter });
+  } catch (e) {
+    throw new McpToolError(`Could not write ${target.path}: ${errorText(e)}`);
+  }
+  return JSON.stringify({
+    ...(reads ? {} : { approvedByUser: true }),
+    path: target.path,
+    format: target.format,
+    ...(target.format === 'csv' ? { delimiter } : {}),
+    rows: table.rowCount,
+    truncated: table.truncated,
+    ...(table.truncated ? { note: `The query has more than ${maxRows} rows; only the first ${maxRows} were written (max_rows, or the user's limit dbaser.exportMaxRows).` } : {}),
+    columns: table.columns.map((c) => ({ name: c.name, type: c.type })),
+    preview: table.rows.slice(0, 3).map((row) => row.map(cell)),
+    bytes,
+    durationMs: Date.now() - started,
   });
 }
 
