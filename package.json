@@ -72,6 +72,8 @@
     "test:locale": "node scripts/i18n.mjs merge && node esbuild.mjs --tests && node test/integration/runLocale.mjs",
     "vscode:prepublish": "npm run build",
     "package:win32-x64": "vsce package --target win32-x64",
+    "package:linux-x64": "docker build -f scripts/linux/Dockerfile --target out --output type=local,dest=. .",
+    "test:linux": "docker build --progress=plain -f scripts/linux/Dockerfile --target integration .",
     "package:check": "vsce ls --tree"
   },
   "capabilities": {

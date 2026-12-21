@@ -89,7 +89,15 @@ describe('vsce ls', () => {
     assert.ok(files.includes('out/third-party-notices.txt'));
     // nada dos SDKs embutidos sobra em node_modules; o kernel nativo do Databricks (não usado) também não vai
     assert.deepEqual(files.filter((f) => /^node_modules\/(@databricks|@duckdb\/node-api\/|apache-arrow|lodash)/.test(f)), []);
-    assert.ok(files.some((f) => f.startsWith('node_modules/@duckdb/node-bindings-win32-x64/')) || process.platform !== 'win32');
+    // os binários nativos da plataforma em que o pacote é montado (Windows aqui; Linux no build de scripts/linux/Dockerfile)
+    const native = { win32: { duck: 'win32-x64', lz4: 'win32-x64-msvc' }, linux: { duck: 'linux-x64', lz4: 'linux-x64-gnu' } }[process.platform as 'win32' | 'linux'];
+    if (native && process.arch === 'x64') {
+      assert.ok(files.some((f) => f.startsWith(`node_modules/@duckdb/node-bindings-${native.duck}/`)), `falta o DuckDB de ${native.duck}`);
+      assert.ok(files.some((f) => f.startsWith(`node_modules/@antoniomuso/lz4-napi-${native.lz4}/`)), `falta o lz4 de ${native.lz4}`);
+    }
     assert.ok(files.some((f) => f.startsWith('node_modules/lz4-napi/')));
+    // os opcionais do ssh2 que o npm instala em Linux só como fonte (sem compilar não servem): não vão no pacote, fora os LICENSE
+    // (o .vscodeignore mantém todo LICENSE de node_modules, e no vsce essa regra ganha da exclusão)
+    assert.deepEqual(files.filter((f) => /^node_modules\/(cpu-features|buildcheck)\//.test(f) && !/(^|\/)LICENSE[^/]*$/.test(f)), []);
   });
 });

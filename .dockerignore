@@ -1,0 +1,9 @@
+# Contexto do build do pacote Linux (scripts/linux/Dockerfile): o node_modules e o out/ daqui são de Windows e são refeitos lá dentro.
+node_modules
+out
+.git
+.venv
+.vscode-test
+saidas
+*.vsix
+*.kanban.md

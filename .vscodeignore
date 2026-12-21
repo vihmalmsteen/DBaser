@@ -33,3 +33,7 @@ node_modules/**/examples/**
 *.kanban.md
 saidas/**
 *.vsix
+.dockerignore
+# opcionais do ssh2 que o npm só instala em Linux, como fonte: sem os scripts de instalação não são compilados e o ssh2 segue sem eles
+node_modules/cpu-features/**
+node_modules/buildcheck/**

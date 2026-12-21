@@ -2,10 +2,11 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
-## [0.1.7] - 2026-12-20
+## [0.1.7] - 2026-12-21
 
 ### Added
 
+- **Linux x64 package** (`dbaser-linux-x64-<version>.vsix`, glibc): built and tested on Linux (unit tests, and the integration, pipeline and folder suites in a real VS Code for Linux), published alongside the Windows one. `npm run package:linux-x64` builds it from Windows through Docker.
 - **MCP server for AI agents** (off by default; **DBaser: MCP Server…**): Claude Code and GitHub Copilot can list the connections you share, browse their objects, describe tables, run queries and get execution plans. Reads run right away; a command that may change data or schema opens a dialog with the whole command and runs only if you approve. In PostgreSQL, MySQL and SQLite the agent's session is also in the database's own read-only mode for reads. The server listens only on `127.0.0.1` with a token, uses a session separate from yours, logs every call to the **DBaser MCP** output and puts what it runs in the query history marked `MCP`. Copilot finds it by itself; **Connect Claude Code to the MCP Server** runs `claude mcp add` for you. Settings: `dbaser.mcp.enabled`, `dbaser.mcp.port`, `dbaser.mcp.maxRows`.
 
 ### Fixed

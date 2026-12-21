@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     name: build
-    # the package is win32-x64 only (DuckDB ships a native binary per platform), so it is built and tested where it runs
+    # DuckDB ships a native binary per platform, so each package is built and tested where it runs (linux: build-linux below)
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -52,6 +52,58 @@ jobs:
           path: dbaser-win32-x64.vsix
           if-no-files-found: error
           retention-days: 14
+
+  build-linux:
+    name: build (linux)
+    # the linux-x64 package: npm on Ubuntu installs the Linux DuckDB/lz4 binaries. No install scripts, as on Windows: ssh2 runs on its
+    # own JavaScript and the package does not carry the compiled optional parts (cpu-features, sshcrypto)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Unit tests
+        run: npm test
+      - name: Package
+        run: npx vsce package --target linux-x64 --out dbaser-linux-x64.vsix
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vsix-linux
+          path: dbaser-linux-x64.vsix
+          if-no-files-found: error
+          retention-days: 14
+
+  integration-linux:
+    name: integration (VS Code, linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Package
+        run: npx vsce package --target linux-x64 --out dbaser.vsix
+      - name: Unpack the package
+        run: unzip -q dbaser.vsix -d "$RUNNER_TEMP/vsix"
+      - name: Virtual display
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: Integration tests (isolated VS Code, temporary profile, virtual display)
+        run: xvfb-run -a npm run test:integration
+        env:
+          DBASER_EXTENSION_PATH: ${{ runner.temp }}/vsix/extension
+          # Ubuntu 24.04 blocks the unprivileged namespaces Chrome's sandbox needs
+          DBASER_VSCODE_ARGS: --no-sandbox --disable-gpu
 
   integration:
     name: integration (VS Code)

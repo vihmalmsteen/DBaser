@@ -84,9 +84,9 @@ PostgreSQL, MySQL, SQL Server, Redis e MongoDB são testados contra servidores d
 
 **Pelo Marketplace:** abra a visão de Extensões no VS Code (`Ctrl+Shift+X`), procure por **DBaser** e instale. É preciso o VS Code 1.149 ou mais novo.
 
-> A primeira versão é feita só para **Windows x64** (o DuckDB traz um binário nativo por plataforma). As versões para macOS e Linux virão quando tiverem sido testadas.
+> Os pacotes são feitos para **Windows x64** e **Linux x64** (glibc; o DuckDB traz um binário nativo por plataforma). O macOS virá quando tiver sido testado.
 
-**Por um arquivo `.vsix`:** `Extensões: Instalar do VSIX…` na Paleta de Comandos, ou `code --install-extension dbaser-win32-x64-<versão>.vsix`.
+**Por um arquivo `.vsix`:** `Extensões: Instalar do VSIX…` na Paleta de Comandos, ou `code --install-extension dbaser-win32-x64-<versão>.vsix` (no Linux, `dbaser-linux-x64-<versão>.vsix`).
 
 **Pelo código** (para mexer nele; precisa também do Node.js 20+):
 
@@ -191,8 +191,8 @@ Algumas das mais úteis; a lista completa, todos os comandos e os atalhos de tec
 O DBaser é jovem. Estas são as coisas que vale saber antes de confiar nele; a lista completa, por área, está no [guia do usuário](docs/user-guide.pt-BR.md#limitações-conhecidas).
 
 **Escopo**
-- Desenvolvido e testado no **Windows** com o VS Code 1.149 apenas; macOS e Linux não foram experimentados. A interface foi conferida visualmente com temas escuros.
-- Só o pacote para **Windows x64** é gerado (o DuckDB traz um binário nativo por plataforma); os pacotes para macOS e Linux precisam ser gerados e testados nesses sistemas (veja [Instalação](#instalação)).
+- Desenvolvido no **Windows** com o VS Code 1.149. No **Linux** x64 rodam os mesmos testes unitários e as suítes de integração, pipeline e pastas num VS Code de verdade, dentro de um contêiner (sem sessão de desktop); o macOS não foi experimentado. A interface foi conferida visualmente com temas escuros, no Windows.
+- Só os pacotes para **Windows x64** e **Linux x64** (glibc) são gerados (o DuckDB traz um binário nativo por plataforma); os pacotes para macOS, ARM e Alpine (musl) precisam ser gerados e testados nesses sistemas (veja [Instalação](#instalação)).
 - Sem recursos de IA embutidos e sem gráficos, por decisão. O servidor MCP opcional decide o que um agente pode executar sem perguntar lendo o comando (mais o modo só leitura do banco no PostgreSQL, MySQL e SQLite); só o Claude Code e o Copilot são configurados automaticamente.
 
 **Edição**
@@ -223,7 +223,7 @@ Ideias que ainda não foram feitas, sem ordem especial:
 - Editar junções (e espiar chave estrangeira no resultado delas).
 - Exportar/importar entre bancos.
 - Diagrama ER: salvar a disposição num arquivo, ocultar schemas ou tabelas, comparar dois diagramas, DDL de rotinas, tipos e eventos.
-- Pacotes para macOS e Linux (cada um precisa do próprio binário do DuckDB).
+- Pacotes para macOS e ARM (cada um precisa do próprio binário do DuckDB).
 - MCP: configurar também clientes do Gemini e da OpenAI (Codex, ChatGPT).
 
 ## Contribuindo

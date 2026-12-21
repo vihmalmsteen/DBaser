@@ -83,9 +83,9 @@ PostgreSQL, MySQL, SQL Server, Redis and MongoDB are tested against real servers
 
 **From the Marketplace:** open the Extensions view in VS Code (`Ctrl+Shift+X`), search for **DBaser** and install it. VS Code 1.149 or newer is required.
 
-> The first release is built for **Windows x64** only (DuckDB ships a native binary per platform). macOS and Linux builds will follow once they have been tested.
+> Packages are built for **Windows x64** and **Linux x64** (glibc; DuckDB ships a native binary per platform). macOS will follow once it has been tested.
 
-**From a `.vsix` file:** `Extensions: Install from VSIX…` in the Command Palette, or `code --install-extension dbaser-win32-x64-<version>.vsix`.
+**From a `.vsix` file:** `Extensions: Install from VSIX…` in the Command Palette, or `code --install-extension dbaser-win32-x64-<version>.vsix` (on Linux, `dbaser-linux-x64-<version>.vsix`).
 
 **From source** (to hack on it; Node.js 20+ is also needed):
 
@@ -190,8 +190,8 @@ A few of the most useful ones; the full list, every command and the keyboard sho
 These are the things worth knowing before you rely on it; the complete list, by area, is in the [user guide](docs/user-guide.md#known-limitations).
 
 **Scope**
-- Developed and tested on **Windows** with VS Code 1.149 only; macOS and Linux have not been tried. The interface was checked visually with dark themes.
-- Only the **Windows x64** package is built (DuckDB ships a native binary per platform); macOS and Linux packages have to be built and tested on those systems (see [Installation](#installation)).
+- Developed on **Windows** with VS Code 1.149. **Linux** x64 runs the same unit tests and the integration, pipeline and folder suites in a real VS Code, in a container (no desktop session); macOS has not been tried. The interface was checked visually with dark themes, on Windows.
+- Packages are built for **Windows x64** and **Linux x64** (glibc) only (DuckDB ships a native binary per platform); macOS, ARM and Alpine (musl) packages have to be built and tested on those systems (see [Installation](#installation)).
 - No AI features built in and no charts, by design. The optional MCP server decides what an agent may run without asking by reading the command (plus the database's read-only mode in PostgreSQL, MySQL and SQLite); only Claude Code and Copilot are set up for you.
 
 **Editing**
@@ -222,7 +222,7 @@ Ideas that have not been done yet, in no particular order:
 - Editing joins (and foreign-key peek on their results).
 - Export/import between databases.
 - ER diagram: save the layout to a file, hide schemas or tables, compare two diagrams, DDL for routines, types and events.
-- macOS and Linux packages (each needs its own DuckDB binary).
+- macOS and ARM packages (each needs its own DuckDB binary).
 - MCP: set up Gemini and OpenAI (Codex, ChatGPT) clients too.
 
 ## Contributing
