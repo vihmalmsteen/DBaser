@@ -23,6 +23,14 @@ describe('out/vendor', () => {
     assert.doesNotMatch(read('out/vendor/databricks-sql.js'), /require\("(node:)?punycode"\)/);
   });
 
+  it('MCP: o SDK fica em out/vendor/mcp-sdk.js (carregado só quando o servidor sobe) e tem o que o servidor usa', () => {
+    const ext = read('out/extension.js');
+    assert.match(ext, /require\("\.\/vendor\/mcp-sdk\.js"\)/);
+    assert.doesNotMatch(ext, /require\("@modelcontextprotocol\/sdk/);
+    const sdk = require(join(vendor, 'mcp-sdk.js')) as Record<string, unknown>;
+    for (const name of ['Server', 'StreamableHTTPServerTransport', 'CallToolRequestSchema', 'ListToolsRequestSchema']) assert.ok(sdk[name], name);
+  });
+
   it('DuckDB: a API de out/vendor roda uma consulta com o binário de node_modules', async () => {
     const duck = require(join(vendor, 'duckdb-node-api.js')) as typeof import('@duckdb/node-api');
     const instance = await duck.DuckDBInstance.create(':memory:');

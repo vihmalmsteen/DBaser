@@ -16,6 +16,7 @@ import type { RecordStore } from '../core/records';
 import { runShell } from './mongoShell';
 import { isSystemCollection, mongoRecords, SYSTEM_DATABASES } from './mongoRecords';
 import { docsToResult, typeOfValue, valueToResult } from './mongoValues';
+import { mongoOnlyReads } from './mongoReadOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 /** Documentos lidos para deduzir os campos de uma coleção (o Mongo não tem schema). */
@@ -205,6 +206,7 @@ class MongoDriver implements Driver {
 
 export const mongoFactory: DriverFactory = {
   kind: 'mongodb',
+  isReadOnly: mongoOnlyReads,
   label: 'MongoDB',
   icon: 'database',
   language: 'javascript',

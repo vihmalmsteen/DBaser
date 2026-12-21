@@ -12,6 +12,7 @@ import { builtinFactories } from '../../src/drivers';
 import { gunzipSync } from 'node:zlib';
 import { ConnectionsTree, type TreeElement } from '../../src/extension/tree';
 import { reachable } from '../helpers';
+import { mcpTests } from './mcp';
 import { resultEditTests } from './resultEdit';
 import { tableTabTests } from './tableTab';
 
@@ -2185,6 +2186,9 @@ export async function run(): Promise<void> {
     }
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   }
+
+  // 10. Servidor MCP (liga, atende as conexões liberadas, pede aprovação para escrever, desliga)
+  await mcpTests(api, dir);
 
   // 10. Remover conexão limpa tudo (e encerra o processo filho do SQLite e as conexões de rede)
   for (const id of created) await api.manager.remove(id);

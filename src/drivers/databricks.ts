@@ -15,6 +15,7 @@ import { planText } from '../core/explain';
 import { t } from '../core/i18n';
 import { toJsonValue } from '../core/values';
 import { describeError } from './serverFields';
+import { sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 /** Linhas pedidas por lote ao servidor. */
@@ -440,6 +441,7 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensiti
 
 export const databricksFactory: DriverFactory = {
   kind: 'databricks',
+  isReadOnly: sqlReadOnly('databricks'),
   label: 'Databricks',
   icon: 'cloud',
   fields: [

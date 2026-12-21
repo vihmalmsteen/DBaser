@@ -26,6 +26,7 @@ Open the folder in VS Code and press **F5** (the "Run Extension" configuration):
 
 - `out/extension.js`, with pg, mysql2, tedious, ioredis, mongodb, pg-cursor and acorn bundled in;
 - `out/vendor/duckdb-node-api.js` and `out/vendor/databricks-sql.js`, the DuckDB API and the Databricks SDK, each in its own file loaded only on the first connection of that type. The code's `require('@duckdb/node-api')` and `require('@databricks/sql')` point to them, and both packages live in `devDependencies`. When you update `@duckdb/node-api`, update `@duckdb/node-bindings` with it, to the exact version it asks for (`test/bundle.unit.ts` checks this);
+- `out/vendor/mcp-sdk.js`, the three modules of `@modelcontextprotocol/sdk` the MCP server uses (server, Streamable HTTP transport, schemas), loaded only when the server starts;
 - `out/third-party-notices.txt`, with the license notices of the bundled packages (the ones that stay in `node_modules` carry their own).
 
 The Databricks SDK's native "kernel" is not packaged: the SDK only loads it with the internal `useKernel` option, which DBaser does not use. `.vscodeignore` also trims documentation and tests out of `node_modules` (license files stay). The Windows package is about 23 MB and 132 files, most of it the DuckDB binary. Above 100 `.js` files `vsce` warns "you should bundle your extension"; `test/bundle.unit.ts` fails before that.
@@ -76,11 +77,11 @@ node scripts/i18n.mjs residual   # lists Portuguese literals that are not yet in
 ## Architecture
 
 ```
-src/core        no `vscode` — runs in plain Node (tests, and in the future CLI/MCP)
+src/core        no `vscode` — runs in plain Node (tests, the MCP server, a future CLI)
   dump.ts · dumper.ts  SQL dump: each database's rules for reading the data back identical (dump.ts, pure) and the orchestrator over the `Driver` (dumper.ts)
   types.ts        Driver, DriverFactory, QueryResult, FieldSpec, NodeRef, TableInfo, SqlDialect…
   browse.ts       the tree in detail: folders by object type, sizes and counts such as `~246 rows, 80KB` (each driver has its own `*Browse.ts` with the catalog queries)
-  connections.ts  ConnectionManager (lazy connection, dedupe, reconnection, connected/connecting/disconnected state with notices, derived connections "base#database", pluggable storage)
+  connections.ts  ConnectionManager (lazy connection, dedupe, reconnection, connected/connecting/disconnected state with notices, derived connections "base#database", parallel sessions ("lanes", the MCP's), pluggable storage)
   sql.ts          script splitter (SQL by ';', GO, lines, blocks); isDml
   values.ts       values → safe JSON; quoteIdent/quoteLiteral
   dialects.ts     each SQL database's dialect: quoting, literals by type, pagination, transaction
@@ -90,6 +91,8 @@ src/core        no `vscode` — runs in plain Node (tests, and in the future CLI
   sqlContext.ts   where the cursor is in a SQL (tokenizer, named tables, context) · catalog.ts: schema read from the tree, with expiry
   completion.ts · completionNosql.ts   suggestions for SQL, Mongo fields and Redis commands
   explain.ts      execution plan text, "read-only?" for ANALYZE
+  readOnly.ts     "does this command only read?" for SQL and Redis, and each database's session read-only mode (used by the MCP server)
+  mcpTools.ts · mcpServer.ts   MCP tools over a host interface (shared connections, MCP session, approval) and the HTTP server (127.0.0.1, token, Host check)
   compare.ts      compare data across databases, diff text, sync script
   tunnel.ts       SSH tunnel (ssh2): server key, destination probe, local port · mongoUri.ts · fields.ts (conditional fields)
   connectionDraft.ts  the form as pure logic: validates, splits configuration from secrets, suggests the name · connectionUrl.ts: reading and building connection strings · envDiscovery.ts: finding connections in environment variables (.env)
@@ -102,10 +105,12 @@ src/drivers     one file per database; `index.ts` registers the factories
   duckdb.ts · sqlite*.ts                       DuckDB (+files) and SQLite (child process)
   redis.ts · redisCommands.ts                  ioredis; tokenizer, reply format (pure)
   mongo.ts · mongoShell.ts · mongoValues.ts    driver; mongosh-style shell; BSON values → grid
+  mongoReadOnly.ts                             the closed set of shell scripts the MCP runs without asking (AST checked with acorn)
   databricks.ts                                injectable SDK (for the tests)
 src/extension   glue with VS Code: tree, dump (dumpCommand.ts), connection form (connectionForm.ts + connectionHtml.ts; create/edit/discover/copy string), executor, editor↔connection binding, results panel,
                 data tabs (tableView.ts), export, history, autocomplete, plan (planView.ts), comparison (compareView.ts),
-                notebooks (notebook.ts; the output grid in notebookOutputs.ts), editable results (resultEdit.ts, resultCommit.ts), SSH server keys (sshHosts.ts), ER diagram (erdView.ts)
+                notebooks (notebook.ts; the output grid in notebookOutputs.ts), editable results (resultEdit.ts, resultCommit.ts), SSH server keys (sshHosts.ts), ER diagram (erdView.ts),
+                MCP server (mcp.ts: on/off, token, Copilot provider, `claude mcp add`, approval dialog)
 renderer        the notebook output renderer (index.mjs): bundled by esbuild into out/notebookRenderer.js and mounts the same grid (media/results.js) in a ShadowRoot per output
 media           connection form (connection.js/css: it only draws the `fields` and talks to the extension), grid webview (plain JS, virtualized; gridlogic.js is the DOM-free logic, tested in Node; peek.js = the panels for the record a foreign key points to), ER diagram webview
                 (erd.js = DOM, gestures, side panel; erdlogic.js = layered/grouped layout, routes, hover, relation geometry and SVG, DOM-free, tested in Node), icon, Redis language
@@ -138,6 +143,7 @@ The "New Connection"/"Edit Connection" form is generated from the `fields`, so t
 - **Differences in VS Code's diff editor**, not on a screen of its own: it already aligns, highlights and navigates. Both sides are read into memory (configurable limit).
 - **SSH tunnel in `ssh2`** (outside the bundle, in `node_modules`, like the DuckDB binary): each connection opens its own tunnel; the driver only sees `127.0.0.1:local-port`.
 - **History in memory first**: the list lives in `QueryHistory` and `globalState` only stores it — the echo of the previous write lost entries in quick successive executions.
+- **MCP server inside the extension host**, over HTTP on 127.0.0.1 with a token, not a separate stdio process: passwords live in VS Code's `SecretStorage`, which only the extension can read, and this way the server reuses the drivers, tunnels and catalog. Each shared connection gets its own session (`manager.driver(id, 'mcp')`), so the agent never runs inside a transaction the person left open, and the database's read-only mode can be switched on without touching the person's session (DuckDB, which cannot open a file twice, shares the session through the `QueryRunner`). What runs without asking is what `DriverFactory.isReadOnly` accepts; everything else waits for a modal dialog.
 
 ## Documentation
 

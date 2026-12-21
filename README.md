@@ -31,7 +31,7 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 
 - **Built for the way you already work.** Everything runs inside VS Code: no external app, no `pg_dump`, `mysqldump` or `redis-cli` to install. DBaser talks to each database over its own network protocol.
 - **Careful with your data.** Edits are applied in a single transaction (all or nothing), rows are identified by primary key, and a write that does not hit exactly one row is rolled back. Passwords and connection strings go to VS Code's secret storage, never to settings files.
-- **Focused on data.** There are no AI features and no charts, on purpose, and DBaser sends no telemetry: it only connects to the databases you configure.
+- **Focused on data.** There are no AI features built in and no charts, on purpose, and DBaser sends no telemetry: it only connects to the databases you configure. If you use an AI agent, an optional MCP server (off by default) lets it query the connections you choose, on your machine.
 
 ## Highlights
 
@@ -44,6 +44,7 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 - **ER diagram.** Automatic layout, hover that lights up both ends of a relation, neighborhood focus, and export to Mermaid, full DDL, SVG or PNG.
 - **Move data around.** SQL dump and restore without external tools, and a cross-database data comparison that produces a script to make one side match the other.
 - **Connect your way.** Paste a connection string, discover connections from `.env` files, go through an SSH tunnel.
+- **AI agents on your terms.** An optional MCP server lets Claude Code and Copilot explore and query the connections you share; reads run, anything that may write shows you the command and waits for your approval.
 - **English and Portuguese (pt-BR)** interface, following VS Code's display language.
 
 ## Screenshots
@@ -163,6 +164,13 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - **Compare data** between any two tables, even across databases, and get a script to make one side match the other (nothing runs on its own).
 - See [ER diagram](docs/user-guide.md#er-diagram), [Database dump](docs/user-guide.md#database-dump) and [Compare data](docs/user-guide.md#compare-data).
 
+### AI agents (MCP)
+
+- **Optional MCP server**, off by default, for **Claude Code** and **GitHub Copilot**: list connections and objects, describe tables, run queries and get plans, only on the connections you share.
+- **Reads run, writes ask**: a command that may change data or schema opens a dialog with the whole command and runs only if you approve. PostgreSQL, MySQL and SQLite also enforce read-only mode in the database itself.
+- Listens only on `127.0.0.1`, with a token, in a session separate from yours; every call is logged and goes into the query history.
+- See [MCP server](docs/user-guide.md#mcp-server-ai-agents).
+
 ## Settings
 
 A few of the most useful ones; the full list, every command and the keyboard shortcuts are in the [reference](docs/reference.md).
@@ -175,6 +183,7 @@ A few of the most useful ones; the full list, every command and the keyboard sho
 | `dbaser.csv.delimiter` | `","` | CSV separator: `,` `;` or tab |
 | `dbaser.zebraRows` | `false` | Striped rows in every grid |
 | `dbaser.keepUnsavedQueries` | `true` | Keep untitled queries across reloads |
+| `dbaser.mcp.enabled` | `false` | Run the MCP server for AI agents |
 
 ## Known limitations
 
@@ -183,7 +192,7 @@ These are the things worth knowing before you rely on it; the complete list, by 
 **Scope**
 - Developed and tested on **Windows** with VS Code 1.149 only; macOS and Linux have not been tried. The interface was checked visually with dark themes.
 - Only the **Windows x64** package is built (DuckDB ships a native binary per platform); macOS and Linux packages have to be built and tested on those systems (see [Installation](#installation)).
-- No AI features and no charts, by design.
+- No AI features built in and no charts, by design. The optional MCP server decides what an agent may run without asking by reading the command (plus the database's read-only mode in PostgreSQL, MySQL and SQLite); only Claude Code and Copilot are set up for you.
 
 **Editing**
 - Data tabs need a **primary key**: tables without one, views and files are read-only.
@@ -214,6 +223,7 @@ Ideas that have not been done yet, in no particular order:
 - Export/import between databases.
 - ER diagram: save the layout to a file, hide schemas or tables, compare two diagrams, DDL for routines, types and events.
 - macOS and Linux packages (each needs its own DuckDB binary).
+- MCP: set up Gemini and OpenAI (Codex, ChatGPT) clients too.
 
 ## Contributing
 

@@ -26,6 +26,7 @@ Abra a pasta no VS Code e aperte **F5** (a configuração "Run Extension"): uma 
 
 - `out/extension.js`, com pg, mysql2, tedious, ioredis, mongodb, pg-cursor e acorn embutidos;
 - `out/vendor/duckdb-node-api.js` e `out/vendor/databricks-sql.js`, a API do DuckDB e o SDK do Databricks, cada um num arquivo próprio carregado só na 1ª conexão do tipo. O `require('@duckdb/node-api')` e o `require('@databricks/sql')` do código apontam para eles, e os dois pacotes ficam em `devDependencies`. Ao atualizar a `@duckdb/node-api`, atualize junto a `@duckdb/node-bindings` na versão exata que ela pede (o `test/bundle.unit.ts` confere);
+- `out/vendor/mcp-sdk.js`, os três módulos do `@modelcontextprotocol/sdk` que o servidor MCP usa (servidor, transporte Streamable HTTP, esquemas), carregado só quando o servidor sobe;
 - `out/third-party-notices.txt`, com os avisos de licença dos pacotes embutidos (os que ficam em `node_modules` levam os próprios).
 
 O "kernel" nativo do SDK do Databricks não vai no pacote: o SDK só o carrega com a opção interna `useKernel`, que o DBaser não usa. O `.vscodeignore` também tira documentação e testes de dentro do `node_modules` (os arquivos de licença ficam). O pacote do Windows tem uns 23 MB e 132 arquivos, quase tudo o binário do DuckDB. Acima de 100 arquivos `.js` o `vsce` avisa "you should bundle your extension"; o `test/bundle.unit.ts` falha antes disso.
@@ -74,11 +75,11 @@ npm run test:browser      # a grade (também montada num ShadowRoot, várias por
 ## Arquitetura
 
 ```
-src/core        sem `vscode` — roda em Node puro (testes, e no futuro CLI/MCP)
+src/core        sem `vscode` — roda em Node puro (testes, o servidor MCP, uma futura CLI)
   dump.ts · dumper.ts  dump em SQL: as regras de cada banco para ler os dados de volta idênticos (dump.ts, puro) e o orquestrador sobre o `Driver` (dumper.ts)
   types.ts        Driver, DriverFactory, QueryResult, FieldSpec, NodeRef, TableInfo, SqlDialect…
   browse.ts       a árvore em detalhe: pastas por tipo de objeto, tamanhos e contagens como `~246 linhas, 80KB` (cada driver tem o seu `*Browse.ts` com as consultas de catálogo)
-  connections.ts  ConnectionManager (conexão preguiçosa, dedupe, reconexão, estado conectada/conectando/desconectada com avisos, conexões derivadas "base#banco", armazenamento plugável)
+  connections.ts  ConnectionManager (conexão preguiçosa, dedupe, reconexão, estado conectada/conectando/desconectada com avisos, conexões derivadas "base#banco", sessões paralelas ("lanes", as do MCP), armazenamento plugável)
   sql.ts          divisor de scripts (SQL por ';', GO, linhas, blocos); isDml
   values.ts       valores → JSON seguro; quoteIdent/quoteLiteral
   dialects.ts     dialeto de cada banco SQL: aspas, literais por tipo, paginação, transação
@@ -88,6 +89,8 @@ src/core        sem `vscode` — roda em Node puro (testes, e no futuro CLI/MCP)
   sqlContext.ts   onde está o cursor num SQL (tokenizador, tabelas citadas, contexto) · catalog.ts: schema lido da árvore, com validade
   completion.ts · completionNosql.ts   sugestões de SQL, de campos do Mongo e de comandos Redis
   explain.ts      texto do plano de execução, "só lê?" para o ANALYZE
+  readOnly.ts     "este comando só lê?" para SQL e Redis, e o modo só leitura de sessão de cada banco (usados pelo servidor MCP)
+  mcpTools.ts · mcpServer.ts   ferramentas do MCP sobre uma interface de host (conexões liberadas, sessão do MCP, aprovação) e o servidor HTTP (127.0.0.1, token, checagem do Host)
   compare.ts      comparar dados entre bancos, texto de diferenças, script de sincronização
   tunnel.ts       túnel SSH (ssh2): chave do servidor, sonda do destino, porta local · mongoUri.ts · fields.ts (campos condicionais)
   connectionDraft.ts  o formulário em lógica pura: valida, separa configuração e segredos, sugere o nome · connectionUrl.ts: ler e montar strings de conexão · envDiscovery.ts: achar conexões em variáveis de ambiente (.env)
@@ -100,10 +103,12 @@ src/drivers     um arquivo por banco; `index.ts` registra as fábricas
   duckdb.ts · sqlite*.ts                       DuckDB (+arquivos) e SQLite (processo filho)
   redis.ts · redisCommands.ts                  ioredis; tokenizador, formato das respostas (puro)
   mongo.ts · mongoShell.ts · mongoValues.ts    driver; shell estilo mongosh; valores BSON → grid
+  mongoReadOnly.ts                             o conjunto fechado de scripts do shell que o MCP executa sem perguntar (árvore conferida com o acorn)
   databricks.ts                                SDK injetável (para os testes)
 src/extension   cola com o VS Code: árvore, dump (dumpCommand.ts), formulário de conexão (connectionForm.ts + connectionHtml.ts; criar/editar/descobrir/copiar string), executor, vínculo editor↔conexão, painel de resultados,
                 abas de dados (tableView.ts), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
-                notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts)
+                notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts),
+                servidor MCP (mcp.ts: liga/desliga, token, provedor do Copilot, `claude mcp add`, diálogo de aprovação)
 renderer        o renderizador das saídas de notebook (index.mjs): empacotado pelo esbuild em out/notebookRenderer.js, monta a mesma grade (media/results.js) num ShadowRoot por saída
 media           formulário de conexão (connection.js/css: só desenha os `fields` e conversa com a extensão), webview do grid (JS puro, virtualizado; gridlogic.js é a lógica sem DOM, testada em Node; peek.js = os painéis do registro apontado por uma chave estrangeira), webview do diagrama ER
                 (erd.js = DOM, gestos, painel lateral; erdlogic.js = disposição em camadas/grupos, rotas, hover, geometria das relações e SVG, sem DOM, testado em Node), ícone, linguagem Redis
@@ -136,6 +141,7 @@ O formulário de "Nova conexão"/"Editar conexão" é gerado dos `fields`, entã
 - **Diferenças no editor de diff do VS Code**, não numa tela própria: ele já alinha, destaca e navega. Os dois lados são lidos para a memória (limite configurável).
 - **Túnel SSH em `ssh2`** (externo ao bundle, em `node_modules`, como o binário do DuckDB): cada conexão abre o próprio túnel; o driver só enxerga `127.0.0.1:porta-local`.
 - **Histórico em memória primeiro**: a lista fica no `QueryHistory` e o `globalState` só a guarda — o eco da gravação anterior perdia entradas em execuções em sequência rápida.
+- **Servidor MCP dentro do extension host**, por HTTP em 127.0.0.1 com token, e não um processo stdio à parte: as senhas ficam no `SecretStorage` do VS Code, que só a extensão lê, e assim o servidor reaproveita drivers, túneis e catálogo. Cada conexão liberada ganha uma sessão própria (`manager.driver(id, 'mcp')`), então o agente nunca roda dentro de uma transação que a pessoa deixou aberta, e o modo só leitura do banco pode ser ligado sem mexer na sessão dela (o DuckDB, que não abre um arquivo duas vezes, divide a sessão pelo `QueryRunner`). O que roda sem perguntar é o que `DriverFactory.isReadOnly` aceita; todo o resto espera um diálogo modal.
 
 ## Documentação
 

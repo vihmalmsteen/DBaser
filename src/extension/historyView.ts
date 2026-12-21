@@ -19,7 +19,7 @@ export async function showHistory(history: QueryHistory, manager: ConnectionMana
   }
   const toItem = (entry: HistoryEntry): Item => ({
     label: firstLine(entry.text),
-    description: `${entry.connectionName} · ${relativeTime(entry.at)}`,
+    description: `${entry.via === 'mcp' ? 'MCP · ' : ''}${entry.connectionName} · ${relativeTime(entry.at)}`,
     detail:
       (entry.ok
         ? `✓ ${entry.durationMs} ms${entry.rows !== undefined ? ` · ${tn('{1} row', '{1} rows', entry.rows, num(entry.rows))}` : ''}`

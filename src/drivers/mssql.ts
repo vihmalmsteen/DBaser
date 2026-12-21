@@ -22,6 +22,7 @@ import { mssqlDialect } from '../core/dialects';
 import { toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
 import { browse as mssqlBrowse, definition as mssqlDefinition, showsSystemObjects } from './mssqlBrowse';
+import { sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -761,6 +762,7 @@ function declaredType(name: string, maxLength: number, precision: number, scale:
 
 export const mssqlFactory: DriverFactory = {
   kind: 'mssql',
+  isReadOnly: sqlReadOnly('mssql'),
   dataTab: true,
   erd: 'nodes',
   label: 'SQL Server',

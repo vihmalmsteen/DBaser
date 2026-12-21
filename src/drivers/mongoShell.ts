@@ -218,24 +218,31 @@ function helpers(): Record<string, unknown> {
   };
 }
 
+/** `use x` / `show dbs` / `show collections` (que não são JavaScript) viram as chamadas equivalentes. */
+export function translateShellCommands(script: string): string {
+  return script
+    .replace(/^[ \t]*use[ \t]+([A-Za-z0-9_.-]+)[ \t]*;?[ \t]*$/gm, (_m, name: string) => `db = db.getSiblingDB(${JSON.stringify(name)});`)
+    .replace(/^[ \t]*show[ \t]+(?:dbs|databases)[ \t]*;?[ \t]*$/gim, '__showDbs();')
+    .replace(/^[ \t]*show[ \t]+(?:collections|tables)[ \t]*;?[ \t]*$/gim, '__showCollections();');
+}
+
+/** Árvore sintática do script já traduzido (como ele roda: `await` e `return` valem no nível de cima). Lança em erro de sintaxe. */
+export function parseShell(code: string): import('acorn').Program {
+  return acorn().parse(code, { ecmaVersion: 'latest', sourceType: 'script', allowReturnOutsideFunction: true, allowAwaitOutsideFunction: true });
+}
+
+/** Os construtores que o shell oferece (`ObjectId("…")`…), além de `Date`. */
+export const SHELL_HELPERS: ReadonlySet<string> = new Set(['ObjectId', 'UUID', 'ISODate', 'NumberLong', 'NumberInt', 'NumberDecimal', 'Timestamp', 'MinKey', 'MaxKey', 'BinData', 'Date']);
+
 /**
  * Prepara o script: traduz `use x` / `show dbs` / `show collections` (que não são JavaScript) e faz o valor da ÚLTIMA
  * expressão ser o resultado, como no mongosh. Tudo roda dentro de uma função assíncrona, então `await` funciona.
  */
 export function prepareScript(script: string): string {
-  const code = script
-    .replace(/^[ \t]*use[ \t]+([A-Za-z0-9_.-]+)[ \t]*;?[ \t]*$/gm, (_m, name: string) => `db = db.getSiblingDB(${JSON.stringify(name)});`)
-    .replace(/^[ \t]*show[ \t]+(?:dbs|databases)[ \t]*;?[ \t]*$/gim, '__showDbs();')
-    .replace(/^[ \t]*show[ \t]+(?:collections|tables)[ \t]*;?[ \t]*$/gim, '__showCollections();');
-
+  const code = translateShellCommands(script);
   let ast: import('acorn').Program;
   try {
-    ast = acorn().parse(code, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowReturnOutsideFunction: true,
-      allowAwaitOutsideFunction: true,
-    });
+    ast = parseShell(code);
   } catch (e) {
     throw new Error(t('Syntax error: {0}', e instanceof Error ? e.message : String(e)));
   }
