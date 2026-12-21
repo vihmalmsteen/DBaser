@@ -1,6 +1,6 @@
 import net from 'node:net';
 import type { ConnectionStore } from '../src/core/connections';
-import type { ConnectionConfig, Secrets } from '../src/core/types';
+import type { ConnectionConfig, ConnectionFolder, Secrets } from '../src/core/types';
 
 /** Armazenamento de conexões em memória, para testes. */
 export class MemoryStore implements ConnectionStore {
@@ -20,6 +20,13 @@ export class MemoryStore implements ConnectionStore {
   }
   async deleteSecrets(id: string) {
     this.secrets.delete(id);
+  }
+  folders: ConnectionFolder[] = [];
+  loadFolders() {
+    return this.folders;
+  }
+  async saveFolders(f: ConnectionFolder[]) {
+    this.folders = f;
   }
 }
 

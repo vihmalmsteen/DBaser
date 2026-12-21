@@ -45,8 +45,10 @@ try {
   await runTests({
     vscodeExecutablePath,
     extensionDevelopmentPath: extensionPath,
-    extensionTestsPath: join(extensionPath, 'out', 'test', locale ? 'localeSuite.js' : 'suite.js'),
-    extensionTestsEnv: { DBASER_TEST_HOOKS: '1' }, // liga os ganchos de teste da webview do grid
+    // DBASER_TEST_SUITE=pipeline roda só a suíte do notebook como pipeline (npm run test:pipeline)
+    extensionTestsPath: join(extensionPath, 'out', 'test', locale ? 'localeSuite.js' : process.env.DBASER_TEST_SUITE ? `${process.env.DBASER_TEST_SUITE}Suite.js` : 'suite.js'),
+    // liga os ganchos de teste da webview do grid; DBASER_TEST_PYTHON escolhe o Python das células (ex.: um venv com pandas)
+    extensionTestsEnv: { DBASER_TEST_HOOKS: '1', ...(process.env.DBASER_TEST_PYTHON ? { DBASER_TEST_PYTHON: process.env.DBASER_TEST_PYTHON } : {}) },
     launchArgs: [
       workspace,
       '--user-data-dir', join(scratch, 'user'),

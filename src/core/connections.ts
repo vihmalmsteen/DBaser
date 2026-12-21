@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { t } from './i18n';
-import type { ConnectionConfig, Driver, DriverFactory, Secrets } from './types';
+import type { ConnectionConfig, ConnectionFolder, Driver, DriverFactory, Secrets } from './types';
 
 /** Onde as conexões ficam guardadas. No VS Code: globalState + SecretStorage. Nos testes: memória. */
 export interface ConnectionStore {
@@ -9,6 +9,9 @@ export interface ConnectionStore {
   getSecrets(id: string): Promise<Secrets>;
   setSecrets(id: string, secrets: Secrets): Promise<void>;
   deleteSecrets(id: string): Promise<void>;
+  /** As pastas da árvore (opcional: sem isto, não há pastas). */
+  loadFolders?(): ConnectionFolder[];
+  saveFolders?(folders: ConnectionFolder[]): Promise<void>;
 }
 
 export interface NewConnection {
@@ -16,6 +19,14 @@ export interface NewConnection {
   kind: string;
   options: ConnectionConfig['options'];
   secrets?: Secrets;
+  /** A pasta onde ela nasce. */
+  folder?: string;
+}
+
+/** Para onde mover uma conexão ou pasta: dentro de `folder` (ausente = raiz), antes do irmão `before` (ausente = no fim). */
+export interface MoveTarget {
+  folder?: string;
+  before?: string;
 }
 
 /** Id da conexão derivada de `id` para um escopo (ex.: um banco do PostgreSQL). */
@@ -44,10 +55,19 @@ export class ConnectionManager {
   private readonly failures = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   private readonly statusListeners = new Set<(id: string) => void>();
+  /**
+   * Conexões efêmeras: existem só enquanto alguém as usa (o DuckDB em memória de um notebook de pipeline). Não são gravadas, não
+   * aparecem em `list()` (árvore, kernels) nem avisam mudança de status; `get`/`driver`/`disconnect` funcionam como nas outras.
+   */
+  private readonly ephemeral = new Map<string, ConnectionConfig>();
+
+  /** As pastas, na ordem em que aparecem (entre irmãs). */
+  private folderList: ConnectionFolder[];
 
   constructor(private readonly store: ConnectionStore, factories: DriverFactory[]) {
     for (const f of factories) this.factories.set(f.kind, f);
     this.configs = store.load();
+    this.folderList = store.loadFolders?.() ?? [];
   }
 
   /** Devolve algo com `dispose()` — compatível com `vscode.Disposable` sem o núcleo depender do `vscode`. */
@@ -67,7 +87,25 @@ export class ConnectionManager {
   }
 
   private fireStatus(id: string): void {
+    if (this.ephemeral.has(id)) return;
     for (const l of this.statusListeners) l(id);
+  }
+
+  /** Registra uma conexão efêmera (ver `ephemeral`). O `kind` tem que ser de um driver conhecido; segredos não há. */
+  addEphemeral(config: ConnectionConfig): void {
+    if (!this.factories.has(config.kind)) throw new Error(t('Unknown connection type: {0}', config.kind));
+    this.ephemeral.set(config.id, config);
+  }
+
+  /** Fecha e esquece uma conexão efêmera. */
+  async removeEphemeral(id: string): Promise<void> {
+    if (!this.ephemeral.has(id)) return;
+    await this.disconnect(id);
+    this.ephemeral.delete(id);
+  }
+
+  isEphemeral(id: string): boolean {
+    return this.ephemeral.has(id);
   }
 
   /** Esta conexão tem sessão aberta? Uma sessão que o servidor derrubou conta como fechada. */
@@ -110,7 +148,7 @@ export class ConnectionManager {
 
   /** Conexão pelo id. Ids derivados (`base#escopo`) devolvem a conexão base apontando para aquele banco. */
   get(id: string): ConnectionConfig | undefined {
-    const direct = this.configs.find((c) => c.id === id);
+    const direct = this.configs.find((c) => c.id === id) ?? this.ephemeral.get(id);
     if (direct || !id.includes('#')) return direct;
     const base = this.configs.find((c) => c.id === baseId(id));
     if (!base) return undefined;
@@ -134,7 +172,8 @@ export class ConnectionManager {
 
   async add(input: NewConnection): Promise<ConnectionConfig> {
     if (!this.factories.has(input.kind)) throw new Error(t('Unknown connection type: {0}', input.kind));
-    const config: ConnectionConfig = { id: randomUUID(), name: input.name, kind: input.kind, options: input.options };
+    const folder = input.folder && this.folderList.some((f) => f.id === input.folder) ? input.folder : undefined;
+    const config: ConnectionConfig = { id: randomUUID(), name: input.name, kind: input.kind, options: input.options, ...(folder ? { folder } : {}) };
     if (input.secrets && Object.keys(input.secrets).length > 0) await this.store.setSecrets(config.id, input.secrets);
     this.configs = [...this.configs, config];
     await this.store.save(this.configs);
@@ -174,6 +213,114 @@ export class ConnectionManager {
     this.configs = this.configs.filter((c) => c.id !== id);
     await this.store.save(this.configs);
     await this.store.deleteSecrets(id);
+    this.fire();
+  }
+
+  // ---- pastas e ordem da árvore ---------------------------------------------------------------------------------------------
+
+  folders(): readonly ConnectionFolder[] {
+    return this.folderList;
+  }
+
+  folder(id: string): ConnectionFolder | undefined {
+    return this.folderList.find((f) => f.id === id);
+  }
+
+  /** O caminho de uma pasta ("Produção / Clientes"), para mostrar. */
+  folderPath(id: string | undefined): string {
+    const parts: string[] = [];
+    for (let f = id ? this.folder(id) : undefined, guard = 0; f && guard < 50; f = f.parent ? this.folder(f.parent) : undefined, guard++) parts.unshift(f.name);
+    return parts.join(' / ');
+  }
+
+  /** A pasta `id` é `ancestor` ou está dentro dela (em qualquer nível)? */
+  private within(id: string | undefined, ancestor: string): boolean {
+    for (let f = id, guard = 0; f && guard < 50; f = this.folder(f)?.parent, guard++) if (f === ancestor) return true;
+    return false;
+  }
+
+  /** Por que `name` não serve para uma pasta em `parent` (vazio, repetido entre as irmãs), ou `undefined`. */
+  folderNameProblem(name: string, parent: string | undefined, except?: string): string | undefined {
+    const n = name.trim();
+    if (!n) return t('Type the folder name.');
+    if (this.folderList.some((f) => f.id !== except && (f.parent ?? undefined) === (parent ?? undefined) && f.name.toLowerCase() === n.toLowerCase())) return t('There is already a folder named "{0}" here.', n);
+    return undefined;
+  }
+
+  async addFolder(name: string, parent?: string): Promise<ConnectionFolder> {
+    const problem = this.folderNameProblem(name, parent);
+    if (problem) throw new Error(problem);
+    const folder: ConnectionFolder = { id: randomUUID(), name: name.trim(), ...(parent && this.folder(parent) ? { parent } : {}) };
+    this.folderList = [...this.folderList, folder];
+    await this.saveLayout(false);
+    return folder;
+  }
+
+  async renameFolder(id: string, name: string): Promise<void> {
+    const folder = this.folder(id);
+    if (!folder) throw new Error(t('Folder not found.'));
+    const problem = this.folderNameProblem(name, folder.parent, id);
+    if (problem) throw new Error(problem);
+    this.folderList = this.folderList.map((f) => (f.id === id ? { ...f, name: name.trim() } : f));
+    await this.saveLayout(false);
+  }
+
+  /** Apaga a pasta; as subpastas e as conexões dela sobem para a pasta de cima (nada é apagado além da pasta). */
+  async removeFolder(id: string): Promise<void> {
+    const folder = this.folder(id);
+    if (!folder) return;
+    const up = folder.parent;
+    this.folderList = this.folderList.filter((f) => f.id !== id).map((f) => (f.parent === id ? withParent(f, up) : f));
+    this.configs = this.configs.map((c) => (c.folder === id ? withFolder(c, up) : c));
+    await this.saveLayout(true);
+  }
+
+  /** Move uma conexão para dentro de uma pasta (ou a raiz), antes de outra conexão (ou no fim). */
+  async moveConnection(id: string, to: MoveTarget): Promise<void> {
+    const config = this.configs.find((c) => c.id === id);
+    if (!config) throw new Error(t('Connection not found.'));
+    const folder = to.folder && this.folder(to.folder) ? to.folder : undefined;
+    const moved = withFolder(config, folder);
+    this.configs = placeBefore(this.configs.filter((c) => c.id !== id), moved, to.before, (c) => c.folder === folder);
+    await this.saveLayout(true);
+  }
+
+  /** Move uma pasta para dentro de outra (ou a raiz), antes de outra pasta (ou no fim). Uma pasta não vai para dentro dela mesma. */
+  async moveFolder(id: string, to: MoveTarget): Promise<void> {
+    const folder = this.folder(id);
+    if (!folder) throw new Error(t('Folder not found.'));
+    const parent = to.folder && this.folder(to.folder) ? to.folder : undefined;
+    if (parent && this.within(parent, id)) throw new Error(t('A folder cannot go inside itself.'));
+    if (this.folderNameProblem(folder.name, parent, id)) throw new Error(t('There is already a folder named "{0}" there.', folder.name));
+    const moved = withParent(folder, parent);
+    this.folderList = placeBefore(this.folderList.filter((f) => f.id !== id), moved, to.before, (f) => f.parent === parent);
+    await this.saveLayout(false);
+  }
+
+  /** Sobe ou desce uma posição entre as irmãs (conexão entre conexões da mesma pasta; pasta entre pastas da mesma pasta). */
+  async shift(id: string, delta: -1 | 1): Promise<void> {
+    const config = this.configs.find((c) => c.id === id);
+    if (config) {
+      const siblings = this.configs.filter((c) => c.folder === config.folder);
+      const i = siblings.indexOf(config);
+      const j = i + delta;
+      if (j < 0 || j >= siblings.length) return;
+      // antes do irmão de cima (subir), ou antes do que vem depois do de baixo (descer)
+      await this.moveConnection(id, { folder: config.folder, before: delta < 0 ? siblings[j]!.id : siblings[j + 1]?.id });
+      return;
+    }
+    const folder = this.folder(id);
+    if (!folder) return;
+    const siblings = this.folderList.filter((f) => f.parent === folder.parent);
+    const i = siblings.indexOf(folder);
+    const j = i + delta;
+    if (j < 0 || j >= siblings.length) return;
+    await this.moveFolder(id, { folder: folder.parent, before: delta < 0 ? siblings[j]!.id : siblings[j + 1]?.id });
+  }
+
+  private async saveLayout(connections: boolean): Promise<void> {
+    if (connections) await this.store.save(this.configs);
+    await this.store.saveFolders?.(this.folderList);
     this.fire();
   }
 
@@ -226,7 +373,7 @@ export class ConnectionManager {
     if (!config) throw new Error(t('Connection not found.'));
     const factory = this.factories.get(config.kind);
     if (!factory) throw new Error(t('No driver for "{0}".', config.kind));
-    const driver = factory.create(config, await this.store.getSecrets(baseId(id)));
+    const driver = factory.create(config, this.ephemeral.has(id) ? {} : await this.store.getSecrets(baseId(id)));
     await driver.connect();
     return driver;
   }
@@ -260,4 +407,28 @@ export class ConnectionManager {
   async disposeAll(): Promise<void> {
     await Promise.all([...this.live.keys()].map((id) => this.disconnect(id)));
   }
+}
+
+const withFolder = (c: ConnectionConfig, folder: string | undefined): ConnectionConfig => {
+  const { folder: _old, ...rest } = c;
+  return folder ? { ...rest, folder } : rest;
+};
+
+const withParent = (f: ConnectionFolder, parent: string | undefined): ConnectionFolder => {
+  const { parent: _old, ...rest } = f;
+  return parent ? { ...rest, parent } : rest;
+};
+
+/**
+ * Põe `item` na lista antes de `before` (o id de um irmão); sem `before` (ou se ele não é irmão), depois do último irmão — ou no fim. A
+ * ordem só importa entre irmãos (mesma pasta), então a posição na lista inteira é escolhida perto deles.
+ */
+function placeBefore<T extends { id: string }>(list: T[], item: T, before: string | undefined, sibling: (x: T) => boolean): T[] {
+  const at = before ? list.findIndex((x) => x.id === before && sibling(x)) : -1;
+  if (at >= 0) return [...list.slice(0, at), item, ...list.slice(at)];
+  let last = -1;
+  list.forEach((x, i) => {
+    if (sibling(x)) last = i;
+  });
+  return last >= 0 ? [...list.slice(0, last + 1), item, ...list.slice(last + 1)] : [...list, item];
 }

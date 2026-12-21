@@ -82,9 +82,10 @@ describe('vsce ls', () => {
     assert.ok(js.length <= 100, `${js.length} arquivos .js no pacote`);
     assert.ok(files.includes('out/vendor/databricks-sql.js') && files.includes('out/vendor/duckdb-node-api.js'));
     assert.ok(files.includes('out/vendor/mcp-sdk.js'));
-    // só o que é da extensão: nada de .venv, notas pessoais (*.kanban.md), saídas de testes manuais ou pacotes antigos
+    // só o que é da extensão (python/ = o kernel que as células Python do pipeline executam): nada de .venv, notas pessoais
+    // (*.kanban.md), saídas de testes manuais ou pacotes antigos
     const top = [...new Set(files.map((f) => f.replace(/\/.*$/, '/')))].sort();
-    assert.deepEqual(top, ['CHANGELOG.md', 'LICENSE.txt', 'README.md', 'README.pt-BR.md', 'l10n/', 'media/', 'node_modules/', 'out/', 'package.json', 'package.nls.json', 'package.nls.pt-br.json']);
+    assert.deepEqual(top, ['CHANGELOG.md', 'LICENSE.txt', 'README.md', 'README.pt-BR.md', 'l10n/', 'media/', 'node_modules/', 'out/', 'package.json', 'package.nls.json', 'package.nls.pt-br.json', 'python/']);
     assert.ok(files.includes('out/third-party-notices.txt'));
     // nada dos SDKs embutidos sobra em node_modules; o kernel nativo do Databricks (não usado) também não vai
     assert.deepEqual(files.filter((f) => /^node_modules\/(@databricks|@duckdb\/node-api\/|apache-arrow|lodash)/.test(f)), []);

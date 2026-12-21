@@ -87,7 +87,9 @@ const shipped = [
     logLevel: 'info',
   },
 ];
-const tests = withTests ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js')] : [];
+const tests = withTests
+  ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js')]
+  : [];
 
 /**
  * Os arquivos gerados embutem código de terceiros sem os LICENSE que esses pacotes trazem em node_modules: junta os avisos de
