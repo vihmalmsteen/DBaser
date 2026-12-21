@@ -33,6 +33,15 @@ export interface MoveTarget {
 export const scopedId = (id: string, scope: string) => `${id}#${scope}`;
 const baseId = (id: string) => (id.includes('#') ? id.slice(0, id.indexOf('#')) : id);
 
+/**
+ * Sessões paralelas (`lane`): a mesma conexão aberta de novo, para quem não pode dividir a sessão com o editor (o servidor MCP: as
+ * transações e o modo só leitura dele não podem se misturar com os da pessoa). São internas: não avisam mudança de status, não
+ * aparecem na árvore e fecham junto com a conexão.
+ */
+const LANE = '\u0002';
+const laneKey = (id: string, lane: string | undefined) => (lane ? `${id}${LANE}${lane}` : id);
+const isLane = (key: string) => key.includes(LANE);
+
 /** A sessão da conexão: aberta, abrindo agora, ou fechada (nunca aberta, desconectada pela pessoa ou derrubada pelo servidor). */
 export type ConnectionStatus = 'connected' | 'connecting' | 'disconnected';
 
@@ -122,12 +131,12 @@ export class ConnectionManager {
    */
   checkLiveness(): string[] {
     const dropped: string[] = [];
-    for (const [id, driver] of this.opened) {
+    for (const [key, driver] of this.opened) {
       if (driver.isAlive?.() !== false) continue;
-      this.opened.delete(id);
-      this.live.delete(id);
+      this.opened.delete(key);
+      this.live.delete(key);
       void driver.disconnect().catch(() => undefined);
-      dropped.push(id);
+      if (!isLane(key)) dropped.push(key);
     }
     for (const id of dropped) this.fireStatus(id);
     return dropped;
@@ -149,6 +158,12 @@ export class ConnectionManager {
 
   factoryFor(kind: string): DriverFactory | undefined {
     return this.factories.get(kind);
+  }
+
+  /** O banco desta conexão não abre uma segunda sessão no processo (ver `DriverFactory.singleSession`): não peça `lane`. */
+  singleSession(id: string): boolean {
+    const config = this.get(id);
+    return !!config && this.factories.get(config.kind)?.singleSession === true;
   }
 
   allFactories(): DriverFactory[] {
@@ -311,40 +326,45 @@ export class ConnectionManager {
 
   /**
    * Driver conectado; conecta na primeira chamada e reaproveita nas seguintes (chamadas simultâneas esperam a mesma
-   * conexão). Se o driver avisar que a conexão caiu (`isAlive() === false`), descarta e reconecta.
+   * conexão). Se o driver avisar que a conexão caiu (`isAlive() === false`), descarta e reconecta. Com `lane`, uma sessão
+   * paralela da mesma conexão, separada da que o editor usa (ver `LANE`).
    */
-  driver(id: string): Promise<Driver> {
-    let pending = this.live.get(id);
+  driver(id: string, lane?: string): Promise<Driver> {
+    const key = laneKey(id, lane);
+    const status = () => {
+      if (!lane) this.fireStatus(id);
+    };
+    let pending = this.live.get(key);
     if (!pending) {
       const opening = this.open(id);
       pending = opening;
-      this.live.set(id, opening);
-      this.fireStatus(id); // conectando
+      this.live.set(key, opening);
+      status(); // conectando
       opening.then(
         (driver) => {
-          if (this.live.get(id) !== opening) return; // foi desconectada enquanto abria
-          this.opened.set(id, driver);
-          this.failures.delete(id);
-          this.fireStatus(id);
+          if (this.live.get(key) !== opening) return; // foi desconectada enquanto abria
+          this.opened.set(key, driver);
+          this.failures.delete(key);
+          status();
         },
         (e) => {
-          if (this.live.get(id) !== opening) return;
-          this.live.delete(id);
-          this.failures.set(id, e instanceof Error ? e.message : String(e));
-          this.fireStatus(id);
+          if (this.live.get(key) !== opening) return;
+          this.live.delete(key);
+          this.failures.set(key, e instanceof Error ? e.message : String(e));
+          status();
         },
       );
     }
     const current = pending;
     return current.then((driver) => {
       if (driver.isAlive?.() !== false) return driver;
-      if (this.live.get(id) === current) {
-        this.live.delete(id);
-        this.opened.delete(id);
+      if (this.live.get(key) === current) {
+        this.live.delete(key);
+        this.opened.delete(key);
         void driver.disconnect().catch(() => undefined);
-        this.fireStatus(id);
+        status();
       }
-      return this.driver(id); // chamadas simultâneas compartilham a conexão nova
+      return this.driver(id, lane); // chamadas simultâneas compartilham a conexão nova
     });
   }
 
@@ -358,9 +378,9 @@ export class ConnectionManager {
     return driver;
   }
 
-  /** Fecha a sessão da conexão e as das derivadas dela (um banco do PostgreSQL aberto pela árvore, por exemplo). */
+  /** Fecha a sessão da conexão e as das derivadas dela (um banco do PostgreSQL aberto pela árvore, por exemplo) e as paralelas. */
   async disconnect(id: string): Promise<void> {
-    const ids = [id, ...[...this.live.keys()].filter((k) => k.startsWith(`${id}#`))];
+    const ids = [id, ...[...this.live.keys()].filter((k) => k !== id && (k.startsWith(`${id}#`) || k.startsWith(`${id}${LANE}`)))];
     await Promise.all(
       ids.map(async (one) => {
         const pending = this.live.get(one);
@@ -368,7 +388,7 @@ export class ConnectionManager {
         this.live.delete(one);
         this.opened.delete(one);
         this.failures.delete(one);
-        this.fireStatus(one);
+        if (!isLane(one)) this.fireStatus(one);
         try {
           await (await pending).disconnect();
         } catch {
@@ -376,6 +396,12 @@ export class ConnectionManager {
         }
       }),
     );
+  }
+
+  /** Fecha as sessões paralelas `lane` (de todas as conexões, ou só das de `id` e seus bancos), deixando as principais abertas. */
+  async closeLane(lane: string, id?: string): Promise<void> {
+    const keys = [...this.live.keys()].filter((k) => k.endsWith(`${LANE}${lane}`) && (!id || k.startsWith(`${id}${LANE}`) || k.startsWith(`${id}#`)));
+    await Promise.all(keys.map((k) => this.disconnect(k)));
   }
 
   async disposeAll(): Promise<void> {

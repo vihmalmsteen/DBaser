@@ -23,6 +23,7 @@ import { duckdbDialect } from '../core/dialects';
 import { listSheets } from '../core/xlsx';
 import { quoteIdent, quoteLiteral } from '../core/values';
 import { loadIntoDuck, type ExportData } from '../core/exportFile';
+import { sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -485,6 +486,8 @@ function uniqueName(name: string, used: Set<string>): string {
 
 export const duckdbFactory: DriverFactory = {
   kind: 'duckdb',
+  isReadOnly: sqlReadOnly('duckdb'),
+  singleSession: true,
   dataTab: true,
   erd: 'both',
   label: t('DuckDB (.duckdb file)'),
@@ -504,6 +507,8 @@ export const duckdbFactory: DriverFactory = {
 
 export const filesFactory: DriverFactory = {
   kind: 'files',
+  isReadOnly: sqlReadOnly('files'),
+  singleSession: true,
   dataTab: true,
   label: t('Files (CSV, Parquet, Excel, JSON)'),
   icon: 'file-code',

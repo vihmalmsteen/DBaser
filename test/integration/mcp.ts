@@ -1,0 +1,96 @@
+// Servidor MCP dentro do VS Code real: liga pela configuração, atende só as conexões liberadas, leitura roda direto, escrita passa
+// pelo diálogo modal (simulado aqui: recusar e aprovar), o que o agente executa entra no histórico marcado e desligar fecha a porta.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import * as vscode from 'vscode';
+import type { DbaserApi } from '../../src/extension/extension';
+
+const step = (msg: string) => console.log(`  ✔ ${msg}`);
+const PORT = 47399;
+
+async function waitFor<T>(what: string, probe: () => T | undefined | false, ms = 20_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = probe();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`Timeout esperando: ${what}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+export async function mcpTests(api: DbaserApi, dir: string): Promise<void> {
+  const shop = await api.manager.add({ name: 'mcp-loja', kind: 'sqlite', options: { path: join(dir, 'mcp-loja.db') } });
+  const other = await api.manager.add({ name: 'mcp-fora', kind: 'sqlite', options: { path: join(dir, 'mcp-fora.db') } });
+  await api.runSql(shop.id, 'create table itens (id integer primary key, nome text)');
+  await api.runSql(shop.id, "insert into itens (nome) values ('a'), ('b')");
+
+  const config = vscode.workspace.getConfiguration('dbaser.mcp');
+  const win = vscode.window as unknown as Record<string, unknown>;
+  const originalWarning = win.showWarningMessage;
+  let answer: string | undefined;
+  const dialogs: string[] = [];
+  // o diálogo de aprovação é modal: simulado, guardando o que ele mostraria
+  win.showWarningMessage = async (message: string, options: { modal?: boolean; detail?: string }) => {
+    dialogs.push(`${message}\n${options?.detail ?? ''}`);
+    return answer;
+  };
+  try {
+    await api.mcp.share([shop.id]);
+    await config.update('port', PORT, vscode.ConfigurationTarget.Global);
+    await config.update('enabled', true, vscode.ConfigurationTarget.Global);
+    const url = await waitFor('o servidor MCP subir', () => api.mcp.status.kind === 'on' && api.mcp.status.url);
+    assert.equal(url, `http://127.0.0.1:${PORT}/mcp`);
+    const token = await api.mcp.currentToken();
+
+    let id = 0;
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { result: { content: Array<{ text: string }>; isError?: boolean } };
+      return { text: body.result.content[0]!.text, isError: body.result.isError === true };
+    };
+    step('MCP: liga pela configuração, na porta escolhida');
+
+    const list = JSON.parse((await call('list_connections', {})).text) as { connections: Array<{ name: string }> };
+    assert.deepEqual(list.connections.map((c) => c.name), ['mcp-loja']);
+    const denied = await call('run_query', { connection: other.id, query: 'select 1' });
+    assert.ok(denied.isError && /not shared/.test(denied.text), denied.text);
+    step('MCP: só as conexões liberadas');
+
+    const read = await call('run_query', { connection: 'mcp-loja', query: 'select nome from itens order by id' });
+    assert.equal(read.isError, false, read.text);
+    assert.deepEqual((JSON.parse(read.text) as { results: Array<{ rows: unknown[][] }> }).results[0]!.rows, [['a'], ['b']]);
+    assert.deepEqual(dialogs, []);
+    const entry = api.history.list()[0]!;
+    assert.deepEqual([entry.via, entry.connectionName, entry.text], ['mcp', 'mcp-loja', 'select nome from itens order by id']);
+    step('MCP: leitura roda sem perguntar e vai para o histórico marcada');
+
+    answer = undefined; // a pessoa fecha o diálogo
+    const refused = await call('run_query', { connection: 'mcp-loja', query: "insert into itens (nome) values ('c')" });
+    assert.ok(refused.isError && /did not approve/.test(refused.text), refused.text);
+    assert.equal(dialogs.length, 1);
+    assert.match(dialogs[0]!, /mcp-loja[\s\S]*insert into itens/);
+    answer = 'Run';
+    const approved = await call('run_query', { connection: 'mcp-loja', query: "insert into itens (nome) values ('c')" });
+    assert.equal(approved.isError, false, approved.text);
+    const count = await api.runSql(shop.id, 'select count(*) from itens');
+    assert.deepEqual(count?.rows, [[3]]);
+    step('MCP: escrita espera o diálogo; recusada não roda, aprovada roda');
+
+    await config.update('enabled', false, vscode.ConfigurationTarget.Global);
+    await waitFor('o servidor MCP desligar', () => api.mcp.status.kind === 'off');
+    await assert.rejects(fetch(url, { method: 'POST', body: '{}' }));
+    step('MCP: desligar fecha a porta');
+  } finally {
+    win.showWarningMessage = originalWarning;
+    await config.update('enabled', undefined, vscode.ConfigurationTarget.Global);
+    await config.update('port', undefined, vscode.ConfigurationTarget.Global);
+    await api.mcp.share([]);
+    await api.manager.remove(shop.id);
+    await api.manager.remove(other.id);
+  }
+}

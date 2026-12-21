@@ -23,6 +23,14 @@ describe('out/vendor', () => {
     assert.doesNotMatch(read('out/vendor/databricks-sql.js'), /require\("(node:)?punycode"\)/);
   });
 
+  it('MCP: o SDK fica em out/vendor/mcp-sdk.js (carregado só quando o servidor sobe) e tem o que o servidor usa', () => {
+    const ext = read('out/extension.js');
+    assert.match(ext, /require\("\.\/vendor\/mcp-sdk\.js"\)/);
+    assert.doesNotMatch(ext, /require\("@modelcontextprotocol\/sdk/);
+    const sdk = require(join(vendor, 'mcp-sdk.js')) as Record<string, unknown>;
+    for (const name of ['Server', 'StreamableHTTPServerTransport', 'CallToolRequestSchema', 'ListToolsRequestSchema']) assert.ok(sdk[name], name);
+  });
+
   it('DuckDB: a API de out/vendor roda uma consulta com o binário de node_modules', async () => {
     const duck = require(join(vendor, 'duckdb-node-api.js')) as typeof import('@duckdb/node-api');
     const instance = await duck.DuckDBInstance.create(':memory:');
@@ -73,10 +81,23 @@ describe('vsce ls', () => {
     const js = files.filter((f) => /\.(c|m)?js$/i.test(f));
     assert.ok(js.length <= 100, `${js.length} arquivos .js no pacote`);
     assert.ok(files.includes('out/vendor/databricks-sql.js') && files.includes('out/vendor/duckdb-node-api.js'));
+    assert.ok(files.includes('out/vendor/mcp-sdk.js'));
+    // só o que é da extensão (python/ = o kernel que as células Python do pipeline executam): nada de .venv, notas pessoais
+    // (*.kanban.md), saídas de testes manuais ou pacotes antigos
+    const top = [...new Set(files.map((f) => f.replace(/\/.*$/, '/')))].sort();
+    assert.deepEqual(top, ['CHANGELOG.md', 'LICENSE.txt', 'README.md', 'README.pt-BR.md', 'l10n/', 'media/', 'node_modules/', 'out/', 'package.json', 'package.nls.json', 'package.nls.pt-br.json', 'python/']);
     assert.ok(files.includes('out/third-party-notices.txt'));
     // nada dos SDKs embutidos sobra em node_modules; o kernel nativo do Databricks (não usado) também não vai
     assert.deepEqual(files.filter((f) => /^node_modules\/(@databricks|@duckdb\/node-api\/|apache-arrow|lodash)/.test(f)), []);
-    assert.ok(files.some((f) => f.startsWith('node_modules/@duckdb/node-bindings-win32-x64/')) || process.platform !== 'win32');
+    // os binários nativos da plataforma em que o pacote é montado (Windows aqui; Linux no build de scripts/linux/Dockerfile)
+    const native = { win32: { duck: 'win32-x64', lz4: 'win32-x64-msvc' }, linux: { duck: 'linux-x64', lz4: 'linux-x64-gnu' } }[process.platform as 'win32' | 'linux'];
+    if (native && process.arch === 'x64') {
+      assert.ok(files.some((f) => f.startsWith(`node_modules/@duckdb/node-bindings-${native.duck}/`)), `falta o DuckDB de ${native.duck}`);
+      assert.ok(files.some((f) => f.startsWith(`node_modules/@antoniomuso/lz4-napi-${native.lz4}/`)), `falta o lz4 de ${native.lz4}`);
+    }
     assert.ok(files.some((f) => f.startsWith('node_modules/lz4-napi/')));
+    // os opcionais do ssh2 que o npm instala em Linux só como fonte (sem compilar não servem): não vão no pacote, fora os LICENSE
+    // (o .vscodeignore mantém todo LICENSE de node_modules, e no vsce essa regra ganha da exclusão)
+    assert.deepEqual(files.filter((f) => /^node_modules\/(cpu-features|buildcheck)\//.test(f) && !/(^|\/)LICENSE[^/]*$/.test(f)), []);
   });
 });

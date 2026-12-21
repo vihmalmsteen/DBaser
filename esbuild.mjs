@@ -18,12 +18,21 @@ const VENDOR = {
   '@databricks/sql': { file: 'databricks-sql.js', external: ['lz4-napi', '@databricks/databricks-sql-kernel-*'], alias: { punycode: 'punycode/' } },
 };
 
+// SDK do MCP (src/core/mcpServer.ts): os três módulos que o código pede viram UM arquivo, carregado só quando o servidor MCP sobe
+// (a pessoa liga em dbaser.mcp.enabled). É todo JavaScript: nada dele fica em node_modules.
+const MCP_SDK = {
+  file: 'mcp-sdk.js',
+  modules: ['@modelcontextprotocol/sdk/server/index.js', '@modelcontextprotocol/sdk/server/streamableHttp.js', '@modelcontextprotocol/sdk/types.js'],
+};
+const VENDOR_FILTER = /^(@duckdb\/node-api|@databricks\/sql|@modelcontextprotocol\/sdk\/(server\/index|server\/streamableHttp|types)\.js)$/;
+const vendorFile = (path) => (MCP_SDK.modules.includes(path) ? MCP_SDK.file : VENDOR[path].file);
+
 /** `require('<pacote de VENDOR>')` vira `require('<relativo>/vendor/<arquivo>')`, relativo ao arquivo gerado (out/ ou out/test/). */
 const vendorRedirect = (outfile) => ({
   name: 'vendor-redirect',
   setup(build) {
-    build.onResolve({ filter: /^(@duckdb\/node-api|@databricks\/sql)$/ }, (args) => {
-      const path = relative(dirname(outfile), join('out', 'vendor', VENDOR[args.path].file)).replaceAll('\\', '/');
+    build.onResolve({ filter: VENDOR_FILTER }, (args) => {
+      const path = relative(dirname(outfile), join('out', 'vendor', vendorFile(args.path))).replaceAll('\\', '/');
       return { path: path.startsWith('.') ? path : './' + path, external: true };
     });
   },
@@ -67,6 +76,16 @@ const shipped = [
     metafile: true,
     logLevel: 'info',
   })),
+  {
+    stdin: { contents: MCP_SDK.modules.map((m) => `export * from '${m}';`).join('\n'), resolveDir: '.', sourcefile: 'mcp-sdk.js', loader: 'js' },
+    outfile: 'out/vendor/' + MCP_SDK.file,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node20',
+    metafile: true,
+    logLevel: 'info',
+  },
 ];
 const tests = withTests
   ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js')]

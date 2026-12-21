@@ -23,6 +23,7 @@ import { mysqlDialect } from '../core/dialects';
 import { toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
 import { browse as mysqlBrowse, definition as mysqlDefinition } from './mysqlBrowse';
+import { READ_ONLY_SESSION, sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -536,6 +537,8 @@ class MySqlDriver implements Driver {
 
 export const mysqlFactory: DriverFactory = {
   kind: 'mysql',
+  isReadOnly: sqlReadOnly('mysql'),
+  readOnlySession: READ_ONLY_SESSION.mysql,
   dataTab: true,
   erd: 'nodes',
   label: 'MySQL',

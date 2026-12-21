@@ -23,6 +23,7 @@ import { postgresDialect } from '../core/dialects';
 import { quoteIdent, quoteLiteral, toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
 import { browse as pgBrowse, definition as pgDefinition } from './postgresBrowse';
+import { READ_ONLY_SESSION, sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -724,6 +725,8 @@ class PostgresDriver implements Driver {
 
 export const postgresFactory: DriverFactory = {
   kind: 'postgres',
+  isReadOnly: sqlReadOnly('postgres'),
+  readOnlySession: READ_ONLY_SESSION.postgres,
   dataTab: true,
   erd: 'nodes',
   label: 'PostgreSQL',

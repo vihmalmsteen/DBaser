@@ -31,7 +31,7 @@ O DBaser é um cliente de dados que mora dentro do VS Code. Você tem uma árvor
 
 - **Feito para o jeito que você já trabalha.** Tudo roda dentro do VS Code: nada de app externo, nada de instalar `pg_dump`, `mysqldump` ou `redis-cli`. O DBaser fala com cada banco pelo protocolo de rede dele.
 - **Cuidadoso com os seus dados.** As edições entram numa única transação (tudo ou nada), as linhas são identificadas pela chave primária e uma gravação que não atinge exatamente uma linha é desfeita. Senhas e strings de conexão vão para o cofre de segredos do VS Code, nunca para arquivos de configuração.
-- **Focado em dados.** Não há recursos de IA nem gráficos, de propósito, e o DBaser não envia telemetria: ele só se conecta aos bancos que você configurou.
+- **Focado em dados.** Não há recursos de IA embutidos nem gráficos, de propósito, e o DBaser não envia telemetria: ele só se conecta aos bancos que você configurou. Se você usa um agente de IA, um servidor MCP opcional (desligado por padrão) deixa ele consultar as conexões que você escolher, na sua máquina.
 
 
 ## Destaques
@@ -45,6 +45,7 @@ O DBaser é um cliente de dados que mora dentro do VS Code. Você tem uma árvor
 - **Diagrama ER.** Layout automático, hover que acende as duas pontas de uma relação, foco na vizinhança e exportação para Mermaid, DDL completo, SVG ou PNG.
 - **Leve os dados de um lado para o outro.** Dump e restauração em SQL sem ferramentas externas, e comparação de dados entre bancos que gera um script para igualar um lado ao outro.
 - **Conecte do seu jeito.** Cole uma string de conexão, descubra conexões nos arquivos `.env`, passe por um túnel SSH.
+- **Agentes de IA nos seus termos.** Um servidor MCP opcional deixa o Claude Code e o Copilot explorarem e consultarem as conexões que você liberar; leitura roda, e o que pode escrever mostra o comando e espera a sua aprovação.
 - **Interface em inglês e em português (pt-BR)**, seguindo o idioma de exibição do VS Code.
 
 ## Capturas de tela
@@ -83,9 +84,9 @@ PostgreSQL, MySQL, SQL Server, Redis e MongoDB são testados contra servidores d
 
 **Pelo Marketplace:** abra a visão de Extensões no VS Code (`Ctrl+Shift+X`), procure por **DBaser** e instale. É preciso o VS Code 1.149 ou mais novo.
 
-> A primeira versão é feita só para **Windows x64** (o DuckDB traz um binário nativo por plataforma). As versões para macOS e Linux virão quando tiverem sido testadas.
+> Os pacotes são feitos para **Windows x64** e **Linux x64** (glibc; o DuckDB traz um binário nativo por plataforma). O macOS virá quando tiver sido testado.
 
-**Por um arquivo `.vsix`:** `Extensões: Instalar do VSIX…` na Paleta de Comandos, ou `code --install-extension dbaser-win32-x64-<versão>.vsix`.
+**Por um arquivo `.vsix`:** `Extensões: Instalar do VSIX…` na Paleta de Comandos, ou `code --install-extension dbaser-win32-x64-<versão>.vsix` (no Linux, `dbaser-linux-x64-<versão>.vsix`).
 
 **Pelo código** (para mexer nele; precisa também do Node.js 20+):
 
@@ -164,6 +165,13 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 - **Comparar dados** entre duas tabelas quaisquer, mesmo entre bancos, e receber um script para igualar um lado ao outro (nada roda sozinho).
 - Veja [Diagrama ER](docs/user-guide.pt-BR.md#diagrama-er), [Dump do banco](docs/user-guide.pt-BR.md#dump-do-banco) e [Comparar dados](docs/user-guide.pt-BR.md#comparar-dados).
 
+### Agentes de IA (MCP)
+
+- **Servidor MCP opcional**, desligado por padrão, para o **Claude Code** e o **GitHub Copilot**: listar conexões e objetos, descrever tabelas, executar consultas e ver planos, só nas conexões que você liberar.
+- **Leitura roda, escrita pergunta**: um comando que pode mudar dados ou schema abre um diálogo com o comando inteiro e só roda se você aprovar. No PostgreSQL, MySQL e SQLite o próprio banco também fica em modo só leitura.
+- Escuta só em `127.0.0.1`, com token, numa sessão separada da sua; cada chamada vai para o log e para o histórico de consultas.
+- Veja [Servidor MCP](docs/user-guide.pt-BR.md#servidor-mcp-agentes-de-ia).
+
 ## Configurações
 
 Algumas das mais úteis; a lista completa, todos os comandos e os atalhos de teclado estão na [referência](docs/reference.pt-BR.md).
@@ -176,15 +184,16 @@ Algumas das mais úteis; a lista completa, todos os comandos e os atalhos de tec
 | `dbaser.csv.delimiter` | `","` | Separador do CSV: `,` `;` ou tabulação |
 | `dbaser.zebraRows` | `false` | Linhas zebradas em todas as grades |
 | `dbaser.keepUnsavedQueries` | `true` | Guarda consultas sem nome entre recarregamentos |
+| `dbaser.mcp.enabled` | `false` | Liga o servidor MCP para agentes de IA |
 
 ## Limitações conhecidas
 
 O DBaser é jovem. Estas são as coisas que vale saber antes de confiar nele; a lista completa, por área, está no [guia do usuário](docs/user-guide.pt-BR.md#limitações-conhecidas).
 
 **Escopo**
-- Desenvolvido e testado no **Windows** com o VS Code 1.149 apenas; macOS e Linux não foram experimentados. A interface foi conferida visualmente com temas escuros.
-- Só o pacote para **Windows x64** é gerado (o DuckDB traz um binário nativo por plataforma); os pacotes para macOS e Linux precisam ser gerados e testados nesses sistemas (veja [Instalação](#instalação)).
-- Sem recursos de IA e sem gráficos, por decisão.
+- Desenvolvido no **Windows** com o VS Code 1.149. No **Linux** x64 rodam os mesmos testes unitários e as suítes de integração, pipeline e pastas num VS Code de verdade, dentro de um contêiner (sem sessão de desktop); o macOS não foi experimentado. A interface foi conferida visualmente com temas escuros, no Windows.
+- Só os pacotes para **Windows x64** e **Linux x64** (glibc) são gerados (o DuckDB traz um binário nativo por plataforma); os pacotes para macOS, ARM e Alpine (musl) precisam ser gerados e testados nesses sistemas (veja [Instalação](#instalação)).
+- Sem recursos de IA embutidos e sem gráficos, por decisão. O servidor MCP opcional decide o que um agente pode executar sem perguntar lendo o comando (mais o modo só leitura do banco no PostgreSQL, MySQL e SQLite); só o Claude Code e o Copilot são configurados automaticamente.
 
 **Edição**
 - As abas de dados precisam de **chave primária**: tabelas sem ela, views e arquivos são só leitura.
@@ -214,7 +223,8 @@ Ideias que ainda não foram feitas, sem ordem especial:
 - Editar junções (e espiar chave estrangeira no resultado delas).
 - Exportar/importar entre bancos.
 - Diagrama ER: salvar a disposição num arquivo, ocultar schemas ou tabelas, comparar dois diagramas, DDL de rotinas, tipos e eventos.
-- Pacotes para macOS e Linux (cada um precisa do próprio binário do DuckDB).
+- Pacotes para macOS e ARM (cada um precisa do próprio binário do DuckDB).
+- MCP: configurar também clientes do Gemini e da OpenAI (Codex, ChatGPT).
 
 ## Contribuindo
 

@@ -20,15 +20,18 @@ Abra a pasta no VS Code e aperte **F5** (a configuração "Run Extension"): uma 
 
 `npm run package:win32-x64` gera `dbaser-win32-x64-<versão>.vsix`; o script `vscode:prepublish` regenera antes os catálogos de tradução e o bundle. `npm run package:check` lista o que vai dentro.
 
-**Por que um pacote por plataforma.** O DuckDB traz um binário nativo para cada plataforma (`@duckdb/node-bindings-<so>-<cpu>`) e o `npm install` baixa só o da máquina em que roda. Um pacote feito no Windows, portanto, tem só o binário do Windows e é publicado com `--target win32-x64`. Para acrescentar uma plataforma, instale as dependências dela (na própria máquina, ou com `npm install --os=<so> --cpu=<cpu>`) e empacote com o `--target` correspondente. Só o Windows x64 foi testado.
+**Linux, a partir do Windows (Docker).** `npm run package:linux-x64` gera `dbaser-linux-x64-<versão>.vsix` num contêiner Linux (`scripts/linux/Dockerfile`): o `npm ci` lá dentro instala os binários de Linux, os testes unitários rodam no Linux (com Python, pandas e pyarrow) e o pacote sai na raiz do projeto. `npm run test:linux` roda também as suítes de integração, pipeline e pastas num VS Code para Linux de verdade (baixado, numa tela virtual) contra o pacote descompactado. Os dois instalam sem os scripts de instalação (`--ignore-scripts`), como o npm faz aqui no Windows: o `ssh2` usa o próprio JavaScript e o pacote não leva as partes opcionais compiladas dele.
+
+**Por que um pacote por plataforma.** O DuckDB traz um binário nativo para cada plataforma (`@duckdb/node-bindings-<so>-<cpu>`) e o `npm install` baixa só o da máquina em que roda. Um pacote feito no Windows, portanto, tem só o binário do Windows e é publicado com `--target win32-x64`. Para acrescentar uma plataforma, instale as dependências dela (na própria máquina, ou com `npm install --os=<so> --cpu=<cpu>`) e empacote com o `--target` correspondente. O Windows x64 e o Linux x64 (glibc) são gerados e testados; macOS, ARM e musl, não.
 
 **O que vai no pacote.** O bundle (`out/`), `media/`, `l10n/`, o manifesto e os arquivos Markdown, mais o `node_modules` só do que não pode ser embutido (são as `dependencies`): o binário do DuckDB (`@duckdb/node-bindings` e o pacote da plataforma), o `lz4-napi` (nativo; o SDK do Databricks o usa para descomprimir resultados) e o `ssh2`. O esbuild gera:
 
 - `out/extension.js`, com pg, mysql2, tedious, ioredis, mongodb, pg-cursor e acorn embutidos;
 - `out/vendor/duckdb-node-api.js` e `out/vendor/databricks-sql.js`, a API do DuckDB e o SDK do Databricks, cada um num arquivo próprio carregado só na 1ª conexão do tipo. O `require('@duckdb/node-api')` e o `require('@databricks/sql')` do código apontam para eles, e os dois pacotes ficam em `devDependencies`. Ao atualizar a `@duckdb/node-api`, atualize junto a `@duckdb/node-bindings` na versão exata que ela pede (o `test/bundle.unit.ts` confere);
+- `out/vendor/mcp-sdk.js`, os três módulos do `@modelcontextprotocol/sdk` que o servidor MCP usa (servidor, transporte Streamable HTTP, esquemas), carregado só quando o servidor sobe;
 - `out/third-party-notices.txt`, com os avisos de licença dos pacotes embutidos (os que ficam em `node_modules` levam os próprios).
 
-O "kernel" nativo do SDK do Databricks não vai no pacote: o SDK só o carrega com a opção interna `useKernel`, que o DBaser não usa. O `.vscodeignore` também tira documentação e testes de dentro do `node_modules` (os arquivos de licença ficam). O pacote do Windows tem uns 23 MB e 132 arquivos, quase tudo o binário do DuckDB. Acima de 100 arquivos `.js` o `vsce` avisa "you should bundle your extension"; o `test/bundle.unit.ts` falha antes disso.
+O "kernel" nativo do SDK do Databricks não vai no pacote: o SDK só o carrega com a opção interna `useKernel`, que o DBaser não usa. O `.vscodeignore` também tira documentação e testes de dentro do `node_modules` (os arquivos de licença ficam). O pacote do Windows tem uns 23 MB e 140 arquivos, o do Linux uns 31 MB e 225, quase tudo o binário do DuckDB. Acima de 100 arquivos `.js` o `vsce` avisa "you should bundle your extension"; o `test/bundle.unit.ts` falha antes disso.
 
 **Testar o pacote como ele é instalado.** `DBASER_EXTENSION_PATH=<pasta> npm run test:integration` roda a suíte de integração contra a pasta `extension/` de um `.vsix` descompactado (sem as `devDependencies` em `node_modules`), como faz o job `integration` do CI. Rode depois de mudar dependências ou o `esbuild.mjs`.
 
@@ -36,7 +39,7 @@ O "kernel" nativo do SDK do Databricks não vai no pacote: o SDK só o carrega c
 
 O manifesto está pronto: o `publisher` é `vitor-malmsteen` (o id da extensão é `vitor-malmsteen.dbaser`), `repository`, `bugs` e `homepage` apontam para o repositório no GitHub, o `LICENSE.txt` é MIT, a versão fica no `package.json` e `"preview": true` mostra o selo *Preview*. O repositório precisa ser público e conter `media/icon.png`, `assets/` e `docs/`: o `vsce` reescreve as imagens e os links relativos do README para URLs `raw/HEAD` e `blob/HEAD` desse repositório.
 
-**Automático: empurrar uma tag de versão.** O `.github/workflows/publish.yml` roda quando uma tag `v*` é enviada: confere se a tag bate com a `version` do `package.json`, roda o typecheck e os testes unitários e de navegador, gera o `dbaser-win32-x64-<versão>.vsix` no Windows, **espera a aprovação** no environment `production`, publica com `vsce publish --oidc` e cria a GitHub Release com o `.vsix` e as notas daquela versão no `CHANGELOG.md`. **Não há token**: a política de *Trusted Publishing* do publisher `vitor-malmsteen` (página de gerenciamento do Marketplace) confia nesse arquivo de workflow (`publish.yml`) de `vihmalmsteen/DBaser` rodando no environment `production`, que só aceita tags `v*` e exige um revisor. Renomear o arquivo ou o environment quebra a política.
+**Automático: empurrar uma tag de versão.** O `.github/workflows/publish.yml` roda quando uma tag `v*` é enviada: confere se a tag bate com a `version` do `package.json`, roda o typecheck e os testes unitários e de navegador, gera o `dbaser-win32-x64-<versão>.vsix` no Windows e o `dbaser-linux-x64-<versão>.vsix` no Ubuntu (com os testes unitários em cada um), **espera a aprovação** no environment `production`, publica os dois com `vsce publish --oidc` e cria a GitHub Release com os dois `.vsix` e as notas daquela versão no `CHANGELOG.md`. **Não há token**: a política de *Trusted Publishing* do publisher `vitor-malmsteen` (página de gerenciamento do Marketplace) confia nesse arquivo de workflow (`publish.yml`) de `vihmalmsteen/DBaser` rodando no environment `production`, que só aceita tags `v*` e exige um revisor. Renomear o arquivo ou o environment quebra a política.
 
 1. Numa branch: aumente a `version` do `package.json` acima da publicada, passe as entradas de `[Unreleased]` do `CHANGELOG.md` para `## [<versão>] - <data>`, rode `npm run docs:check`, abra um pull request (o check `build` do CI precisa passar) e faça o merge.
 2. Crie a tag `v<versão>` na `main` atualizada, de um destes dois jeitos (o `v` é obrigatório: uma tag sem ele, como `0.1.2`, não dispara o workflow):
@@ -44,11 +47,11 @@ O manifesto está pronto: o `publisher` é `vitor-malmsteen` (o id da extensão 
    - ou *Releases → Draft a new release* com uma tag nova `v<versão>` na `main`: publicar a release cria a tag, que dispara o workflow; ele anexa o `.vsix` e mantém o seu título e as suas notas.
 3. Na aba *Actions*, abra a execução *Publish* e aprove o deploy em `production`.
 
-**À mão (plano B): enviar o arquivo.** Gere com `npm run package:win32-x64`, e na [página de gerenciamento do Marketplace](https://marketplace.visualstudio.com/manage) escolha *New extension → Visual Studio Code* (ou *Update* numa já existente) e arraste o `dbaser-win32-x64-<versão>.vsix` para a janela. Ela valida o manifesto e o publisher; uma versão nova precisa ter `version` maior que a publicada.
+**À mão (plano B): enviar o arquivo.** Gere com `npm run package:win32-x64` e `npm run package:linux-x64`, e na [página de gerenciamento do Marketplace](https://marketplace.visualstudio.com/manage) escolha *New extension → Visual Studio Code* (ou *Update* numa já existente) e arraste cada `.vsix` para a janela (um por plataforma, mesma versão). Ela valida o manifesto e o publisher; uma versão nova precisa ter `version` maior que a publicada.
 
 Publicar com token pessoal (`vsce login` / `vsce publish -p`) deixou de ser opção: o Azure DevOps aposentou os PATs globais, o tipo que o Marketplace exigia, em 1º de dezembro de 2026. O canal de pré-lançamento é `vsce publish --pre-release` (convenção: versão menor ímpar para pré-lançamentos); o workflow ainda não o usa.
 
-**Integração contínua** (`.github/workflows/ci.yml`, a cada pull request e push na `main`): `build` roda o typecheck, a checagem das traduções, os testes unitários e de navegador e o `docs:check`, e guarda o `.vsix` como artefato; é o check obrigatório do ruleset da `main`. `integration` dirige a extensão num VS Code baixado pelo `@vscode/test-electron` (as partes de banco são puladas: os runners Windows não têm contêineres Linux). Os rulesets do repositório (`main` só por pull request com o `build` verde; tags `v*` não podem ser movidas nem apagadas) ficam versionados em `.github/rulesets/` e se importam em *Settings → Rules → Rulesets → New ruleset → Import a ruleset*.
+**Integração contínua** (`.github/workflows/ci.yml`, a cada pull request e push na `main`): `build` roda o typecheck, a checagem das traduções, os testes unitários e de navegador e o `docs:check`, e guarda o `.vsix` como artefato; é o check obrigatório do ruleset da `main`. `integration` dirige a extensão num VS Code baixado pelo `@vscode/test-electron` (as partes de banco são puladas: os runners Windows não têm contêineres Linux). `build (linux)` e `integration (VS Code, linux)` fazem o mesmo no Ubuntu com o pacote Linux (o segundo numa tela virtual, `xvfb-run`). Os rulesets do repositório (`main` só por pull request com o `build` verde; tags `v*` não podem ser movidas nem apagadas) ficam versionados em `.github/rulesets/` e se importam em *Settings → Rules → Rulesets → New ruleset → Import a ruleset*.
 
 Os editores baseados no VS Code que leem o registro Open VSX (VSCodium e outros) são alimentados à parte com `npx ovsx publish <arquivo>.vsix`.
 
@@ -74,11 +77,11 @@ npm run test:browser      # a grade (também montada num ShadowRoot, várias por
 ## Arquitetura
 
 ```
-src/core        sem `vscode` — roda em Node puro (testes, e no futuro CLI/MCP)
+src/core        sem `vscode` — roda em Node puro (testes, o servidor MCP, uma futura CLI)
   dump.ts · dumper.ts  dump em SQL: as regras de cada banco para ler os dados de volta idênticos (dump.ts, puro) e o orquestrador sobre o `Driver` (dumper.ts)
   types.ts        Driver, DriverFactory, QueryResult, FieldSpec, NodeRef, TableInfo, SqlDialect…
   browse.ts       a árvore em detalhe: pastas por tipo de objeto, tamanhos e contagens como `~246 linhas, 80KB` (cada driver tem o seu `*Browse.ts` com as consultas de catálogo)
-  connections.ts  ConnectionManager (conexão preguiçosa, dedupe, reconexão, estado conectada/conectando/desconectada com avisos, conexões derivadas "base#banco", armazenamento plugável)
+  connections.ts  ConnectionManager (conexão preguiçosa, dedupe, reconexão, estado conectada/conectando/desconectada com avisos, conexões derivadas "base#banco", sessões paralelas ("lanes", as do MCP), armazenamento plugável)
   sql.ts          divisor de scripts (SQL por ';', GO, linhas, blocos); isDml
   values.ts       valores → JSON seguro; quoteIdent/quoteLiteral
   dialects.ts     dialeto de cada banco SQL: aspas, literais por tipo, paginação, transação
@@ -88,6 +91,8 @@ src/core        sem `vscode` — roda em Node puro (testes, e no futuro CLI/MCP)
   sqlContext.ts   onde está o cursor num SQL (tokenizador, tabelas citadas, contexto) · catalog.ts: schema lido da árvore, com validade
   completion.ts · completionNosql.ts   sugestões de SQL, de campos do Mongo e de comandos Redis
   explain.ts      texto do plano de execução, "só lê?" para o ANALYZE
+  readOnly.ts     "este comando só lê?" para SQL e Redis, e o modo só leitura de sessão de cada banco (usados pelo servidor MCP)
+  mcpTools.ts · mcpServer.ts   ferramentas do MCP sobre uma interface de host (conexões liberadas, sessão do MCP, aprovação) e o servidor HTTP (127.0.0.1, token, checagem do Host)
   compare.ts      comparar dados entre bancos, texto de diferenças, script de sincronização
   tunnel.ts       túnel SSH (ssh2): chave do servidor, sonda do destino, porta local · mongoUri.ts · fields.ts (campos condicionais)
   connectionDraft.ts  o formulário em lógica pura: valida, separa configuração e segredos, sugere o nome · connectionUrl.ts: ler e montar strings de conexão · envDiscovery.ts: achar conexões em variáveis de ambiente (.env)
@@ -100,10 +105,12 @@ src/drivers     um arquivo por banco; `index.ts` registra as fábricas
   duckdb.ts · sqlite*.ts                       DuckDB (+arquivos) e SQLite (processo filho)
   redis.ts · redisCommands.ts                  ioredis; tokenizador, formato das respostas (puro)
   mongo.ts · mongoShell.ts · mongoValues.ts    driver; shell estilo mongosh; valores BSON → grid
+  mongoReadOnly.ts                             o conjunto fechado de scripts do shell que o MCP executa sem perguntar (árvore conferida com o acorn)
   databricks.ts                                SDK injetável (para os testes)
 src/extension   cola com o VS Code: árvore, dump (dumpCommand.ts), formulário de conexão (connectionForm.ts + connectionHtml.ts; criar/editar/descobrir/copiar string), executor, vínculo editor↔conexão, painel de resultados,
                 abas de dados (tableView.ts), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
-                notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts)
+                notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts),
+                servidor MCP (mcp.ts: liga/desliga, token, provedor do Copilot, `claude mcp add`, diálogo de aprovação)
 renderer        o renderizador das saídas de notebook (index.mjs): empacotado pelo esbuild em out/notebookRenderer.js, monta a mesma grade (media/results.js) num ShadowRoot por saída
 media           formulário de conexão (connection.js/css: só desenha os `fields` e conversa com a extensão), webview do grid (JS puro, virtualizado; gridlogic.js é a lógica sem DOM, testada em Node; peek.js = os painéis do registro apontado por uma chave estrangeira), webview do diagrama ER
                 (erd.js = DOM, gestos, painel lateral; erdlogic.js = disposição em camadas/grupos, rotas, hover, geometria das relações e SVG, sem DOM, testado em Node), ícone, linguagem Redis
@@ -136,6 +143,7 @@ O formulário de "Nova conexão"/"Editar conexão" é gerado dos `fields`, entã
 - **Diferenças no editor de diff do VS Code**, não numa tela própria: ele já alinha, destaca e navega. Os dois lados são lidos para a memória (limite configurável).
 - **Túnel SSH em `ssh2`** (externo ao bundle, em `node_modules`, como o binário do DuckDB): cada conexão abre o próprio túnel; o driver só enxerga `127.0.0.1:porta-local`.
 - **Histórico em memória primeiro**: a lista fica no `QueryHistory` e o `globalState` só a guarda — o eco da gravação anterior perdia entradas em execuções em sequência rápida.
+- **Servidor MCP dentro do extension host**, por HTTP em 127.0.0.1 com token, e não um processo stdio à parte: as senhas ficam no `SecretStorage` do VS Code, que só a extensão lê, e assim o servidor reaproveita drivers, túneis e catálogo. Cada conexão liberada ganha uma sessão própria (`manager.driver(id, 'mcp')`), então o agente nunca roda dentro de uma transação que a pessoa deixou aberta, e o modo só leitura do banco pode ser ligado sem mexer na sessão dela (o DuckDB, que não abre um arquivo duas vezes, divide a sessão pelo `QueryRunner`). O que roda sem perguntar é o que `DriverFactory.isReadOnly` aceita; todo o resto espera um diálogo modal.
 
 ## Documentação
 

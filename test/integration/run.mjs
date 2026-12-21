@@ -58,6 +58,8 @@ try {
       '--skip-welcome',
       '--skip-release-notes',
       ...(locale ? ['--locale=' + locale] : []),
+      // DBASER_VSCODE_ARGS: argumentos a mais para o VS Code (no Docker em Linux: --no-sandbox, o sandbox do Chrome não roda lá)
+      ...(process.env.DBASER_VSCODE_ARGS ?? '').split(/\s+/).filter(Boolean),
     ],
   });
   console.log('Integração OK');
@@ -65,5 +67,11 @@ try {
   console.error('Integração FALHOU:', e instanceof Error ? e.message : e);
   process.exitCode = 1;
 } finally {
-  rmSync(scratch, { recursive: true, force: true });
+  // no Windows um processo do VS Code que acabou de fechar ainda pode segurar um arquivo do perfil por um instante (EPERM): tenta de
+  // novo e, se não der, só avisa — os testes já terminaram e o resultado acima é o que vale
+  try {
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (e) {
+    console.warn('Não deu para apagar a pasta temporária ' + scratch + ': ' + (e instanceof Error ? e.message : e));
+  }
 }

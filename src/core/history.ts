@@ -18,6 +18,8 @@ export interface HistoryEntry {
   error?: string;
   /** Quantas vezes esse texto rodou nessa conexão (as repetições viram uma entrada só). Ausente = 1. */
   runs?: number;
+  /** Quem executou, quando não foi a pessoa pelo editor: `mcp` = um agente de IA pelo servidor MCP. */
+  via?: 'mcp';
 }
 
 export interface HistoryMemory {
@@ -44,7 +46,7 @@ export class QueryHistory {
   async add(entry: Omit<HistoryEntry, 'id'>): Promise<void> {
     const text = entry.text.trim();
     if (text === '') return;
-    const same = (e: HistoryEntry) => e.connectionId === entry.connectionId && e.text === text;
+    const same = (e: HistoryEntry) => e.connectionId === entry.connectionId && e.text === text && e.via === entry.via;
     const previous = this.list().find(same);
     const rest = this.list().filter((e) => !same(e));
     const runs = previous ? (previous.runs ?? 1) + 1 : 1;

@@ -22,7 +22,8 @@ import { NotebookSupport } from './notebook';
 import { NotebookOutputs } from './notebookOutputs';
 import { configureSshHosts } from './sshHosts';
 import { PlanDocs } from './planView';
-import { QueryRunner } from './runner';
+import { McpSupport } from './mcp';
+import { QueryRunner, type RunInfo } from './runner';
 import { ResultsView, type PanelMessage } from './resultsView';
 import { VsCodeConnectionStore } from './store';
 import { TableTabs } from './tableView';
@@ -66,6 +67,8 @@ export interface DbaserApi {
   forms: ConnectionForms;
   /** A conexão que a pessoa ligou a um editor (só a escolha dela, sem o palpite da única conexão SQL). Usado pelos testes. */
   bindingOf(doc: vscode.TextDocument): string | undefined;
+  /** O servidor MCP (estado, token, conexões liberadas). Usado pelos testes. */
+  mcp: Pick<McpSupport, 'status' | 'currentToken' | 'share'>;
 }
 
 let manager: ConnectionManager | undefined;
@@ -96,12 +99,15 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
     { get: () => context.globalState.get('dbaser.history'), set: (e) => context.globalState.update('dbaser.history', e) },
     () => vscode.workspace.getConfiguration('dbaser').get<number>('historyLimit', 500),
   );
-  runner.onRun = (info) => {
+  const recordRun = (info: RunInfo & { via?: 'mcp' }) => {
     // O que mudou o schema (CREATE/ALTER/DROP...) deixa o autocomplete desatualizado.
     if (info.ok && /^\s*(create|alter|drop|rename|truncate|attach|detach|use)\b/i.test(info.text)) completion.invalidate(info.connectionId);
     const config = mgr.get(info.connectionId);
-    if (config) void history.add({ at: new Date().toISOString(), connectionId: config.id, connectionName: config.name, text: info.text, ok: info.ok, durationMs: info.durationMs, rows: info.rows, error: info.error });
+    if (config) void history.add({ at: new Date().toISOString(), connectionId: config.id, connectionName: config.name, text: info.text, ok: info.ok, durationMs: info.durationMs, rows: info.rows, error: info.error, ...(info.via ? { via: info.via } : {}) });
   };
+  runner.onRun = recordRun;
+  // servidor MCP (desligado até a pessoa ligar): o que os agentes executam também vai para o histórico, marcado
+  const mcp = new McpSupport({ context, manager: mgr, runner, onRun: (info) => recordRun({ ...info, via: 'mcp' }) });
   const exporter = new Exporter(runner, results);
   results.onExport = (view, format) => exporter.exportPanel(view, format);
   results.onRows = (request) => exporter.panelRows(request);
@@ -213,6 +219,7 @@ ${out.text}
     el?.type === 'connection' ? el.config.id : el?.type === 'node' ? (el.node.scope ? scopedId(el.connectionId, el.node.scope) : el.connectionId) : undefined;
 
   context.subscriptions.push(
+    mcp,
     tree,
     tableTabs,
     bindings,
@@ -511,6 +518,7 @@ ${out.text}
     unsaved,
     forms,
     bindingOf: (doc) => bindings.explicit(doc),
+    mcp,
   };
 }
 

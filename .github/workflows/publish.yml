@@ -8,7 +8,9 @@
 # Release: bump `version` in package.json and move the CHANGELOG "Unreleased" entries under the new version (in a pull request),
 # merge, then `git tag v<version> && git push origin v<version>`, and approve the deployment in the Actions tab.
 # The `v` is required: a tag such as `0.1.2` does not start this workflow. A release published on the Releases page with a new
-# `v<version>` tag also starts it (the tag is created then); the .vsix is attached to that release.
+# `v<version>` tag also starts it (the tag is created then); the .vsix files are attached to that release.
+# One package per platform (DuckDB ships a native binary per platform): win32-x64 built on Windows, linux-x64 on Ubuntu, both
+# published together.
 name: Publish
 
 on:
@@ -59,9 +61,40 @@ jobs:
           path: dbaser-win32-x64-*.vsix
           if-no-files-found: error
 
+  package-linux:
+    name: package (linux)
+    # npm on Ubuntu installs the Linux DuckDB/lz4 binaries; no install scripts, as on Windows (ssh2 runs on its own JavaScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in package.json ($version). Bump the version first."
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts
+      - name: Unit tests
+        run: npm test
+      - name: Package
+        run: npx vsce package --target linux-x64 --out "dbaser-linux-x64-${GITHUB_REF_NAME#v}.vsix"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vsix-linux
+          path: dbaser-linux-x64-*.vsix
+          if-no-files-found: error
+
   publish:
     name: publish
-    needs: package
+    needs: [package, package-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # the Trusted Publishing policy is bound to this environment (reviewer approval, `v*` tags only)
@@ -78,13 +111,14 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v7
         with:
-          name: vsix
+          pattern: vsix*
+          merge-multiple: true
       - name: Publish to the Marketplace (Trusted Publishing)
         shell: bash
         run: |
           # the same vsce version as the lockfile, without installing the whole project
           vsce=$(node -p "require('./package-lock.json').packages['node_modules/@vscode/vsce'].version")
-          npx --yes "@vscode/vsce@$vsce" publish --oidc --packagePath dbaser-win32-x64-*.vsix
+          npx --yes "@vscode/vsce@$vsce" publish --oidc --packagePath dbaser-win32-x64-*.vsix dbaser-linux-x64-*.vsix
       - name: GitHub Release (notes from the CHANGELOG)
         shell: bash
         env:
@@ -99,8 +133,8 @@ jobs:
           ' CHANGELOG.md > notes.md
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # a release made by hand for this tag: keep its title and notes, attach the .vsix
-            gh release upload "$GITHUB_REF_NAME" dbaser-win32-x64-*.vsix --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" dbaser-*.vsix --repo "$GITHUB_REPOSITORY" --clobber
             exit 0
           fi
           if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" dbaser-win32-x64-*.vsix --repo "$GITHUB_REPOSITORY" --title "DBaser $version" "${notes[@]}"
+          gh release create "$GITHUB_REF_NAME" dbaser-*.vsix --repo "$GITHUB_REPOSITORY" --title "DBaser $version" "${notes[@]}"

@@ -278,4 +278,16 @@ export interface DriverFactory {
   erd?: 'root' | 'nodes' | 'both';
   fields: FieldSpec[];
   create(config: ConnectionConfig, secrets: Secrets): Driver;
+  /**
+   * O comando (UM só, já separado por `splitStatements`) apenas lê? Checagem do texto, conservadora: na dúvida, `false`. O servidor
+   * MCP executa sem perguntar só o que passa aqui; o resto pede confirmação. Ausente: nada passa (tudo pede confirmação).
+   */
+  isReadOnly?(statement: string): boolean;
+  /**
+   * Comandos do próprio banco que põem a sessão em modo só leitura e a tiram dele. O servidor MCP liga antes de cada leitura (se
+   * a checagem de texto deixar passar algo que escreve, o banco recusa) e desliga só para uma escrita que a pessoa confirmou.
+   */
+  readOnlySession?: { on: string; off: string };
+  /** O banco não abre outra sessão no mesmo processo (arquivo do DuckDB): quem pediria uma sessão paralela usa a principal. */
+  singleSession?: boolean;
 }

@@ -8,6 +8,7 @@ import type { ErdModel } from '../core/erd';
 import { sqlitePlanText } from '../core/explain';
 import { erdFromTree } from './erdFromTree';
 import { quoteIdent, quoteLiteral } from '../core/values';
+import { READ_ONLY_SESSION, sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -225,6 +226,8 @@ class SqliteDriver implements Driver {
 
 export const sqliteFactory: DriverFactory = {
   kind: 'sqlite',
+  isReadOnly: sqlReadOnly('sqlite'),
+  readOnlySession: READ_ONLY_SESSION.sqlite,
   dataTab: true,
   erd: 'root',
   label: t('SQLite (.db/.sqlite file)'),

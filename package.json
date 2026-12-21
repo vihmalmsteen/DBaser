@@ -2,7 +2,7 @@
   "name": "dbaser",
   "displayName": "DBaser - Database Client",
   "description": "%description%",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "vitor-malmsteen",
   "license": "MIT",
   "repository": {
@@ -56,14 +56,14 @@
     "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/folders.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/folders.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
     "test:pipeline": "node esbuild.mjs --tests && node test/integration/runPipeline.mjs",
     "test:folders": "node esbuild.mjs --tests && node test/integration/runFolders.mjs",
     "test:python": "tsx test/python.ts",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
     "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts",
-    "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts",
+    "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts && tsx test/mcpDb.ts",
     "test:db:down": "docker compose -f test/docker/compose.yml down",
     "docs": "node scripts/docs.mjs",
     "docs:check": "node scripts/docs.mjs --check && node scripts/links.mjs",
@@ -72,6 +72,8 @@
     "test:locale": "node scripts/i18n.mjs merge && node esbuild.mjs --tests && node test/integration/runLocale.mjs",
     "vscode:prepublish": "npm run build",
     "package:win32-x64": "vsce package --target win32-x64",
+    "package:linux-x64": "docker build -f scripts/linux/Dockerfile --target out --output type=local,dest=. .",
+    "test:linux": "docker build --progress=plain -f scripts/linux/Dockerfile --target integration .",
     "package:check": "vsce ls --tree"
   },
   "capabilities": {
@@ -418,6 +420,32 @@
       {
         "command": "dbaser.clearHistory",
         "title": "%command.clearHistory.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.menu",
+        "title": "%command.mcp.menu.title%",
+        "category": "DBaser",
+        "icon": "$(radio-tower)"
+      },
+      {
+        "command": "dbaser.mcp.chooseConnections",
+        "title": "%command.mcp.chooseConnections.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.setupClaudeCode",
+        "title": "%command.mcp.setupClaudeCode.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.rotateToken",
+        "title": "%command.mcp.rotateToken.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.showLog",
+        "title": "%command.mcp.showLog.title%",
         "category": "DBaser"
       }
     ],
@@ -978,6 +1006,24 @@
           "default": 500,
           "minimum": 1,
           "description": "%config.historyLimit.description%"
+        },
+        "dbaser.mcp.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.mcp.enabled.description%"
+        },
+        "dbaser.mcp.port": {
+          "type": "number",
+          "default": 47317,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "%config.mcp.port.description%"
+        },
+        "dbaser.mcp.maxRows": {
+          "type": "number",
+          "default": 500,
+          "minimum": 1,
+          "description": "%config.mcp.maxRows.description%"
         }
       }
     },
@@ -1028,6 +1074,12 @@
         "scopeName": "source.dbaser-write",
         "path": "./media/write.tmLanguage.json"
       }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "dbaser",
+        "label": "DBaser"
+      }
     ]
   },
   "l10n": "./l10n",
@@ -1039,11 +1091,12 @@
   "devDependencies": {
     "@databricks/sql": "^2.4.0",
     "@duckdb/node-api": "^2.0.1-r.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "@types/pg-cursor": "^2.7.2",
     "@types/ssh2": "^1.15.6",
-    "@types/vscode": "^1.95.0",
+    "@types/vscode": "^1.146.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "acorn": "^8.19.0",

@@ -21,6 +21,7 @@
 - [Comparar dados](#comparar-dados)
 - [Notebooks](#notebooks)
 - [Diagrama ER](#diagrama-er)
+- [Servidor MCP (agentes de IA)](#servidor-mcp-agentes-de-ia)
 - [Limitações conhecidas](#limitações-conhecidas)
 
 ## Criar e editar conexões
@@ -455,6 +456,37 @@ Botão **Diagrama ER** (ícone ao lado do nome, ou botão direito) no **esquema*
 - **SVG** (vetorial, autossuficiente) e **PNG** (2× de resolução) com cores fixas de fundo claro, boas para documentação.
 - Uma relação que aponta para outro esquema mostra a tabela de lá como **externa** (esmaecida, só com as colunas referenciadas). O schema é lido **de uma vez** (2 consultas no PostgreSQL/MySQL/SQL Server). Acima de `dbaser.erdMaxTables` (300) ficam as mais ligadas por relações, com aviso.
 
+## Servidor MCP (agentes de IA)
+
+O DBaser pode liberar as conexões que você escolher para agentes de IA que você já usa, o **Claude Code** e o **GitHub Copilot** (o chat do VS Code no modo agente), pelo [Model Context Protocol](https://modelcontextprotocol.io). O servidor vem **desligado**, e o DBaser continua sem recursos de IA: ele só responde ao que o agente pede.
+
+**Ligar.** Paleta de comandos → **DBaser: Servidor MCP…** → *Ligar o servidor MCP*. Na primeira vez ele pergunta quais conexões liberar (depois: **DBaser: Escolher conexões do MCP**); os agentes só enxergam essas. Um item na barra de status (`MCP 2`) mostra o estado e quantas conexões estão liberadas, e abre o mesmo menu.
+
+- O **Copilot** encontra o servidor sozinho: ele aparece entre os servidores MCP do chat do VS Code, já com o token.
+- **Claude Code**: **DBaser: Conectar o Claude Code ao servidor MCP** roda `claude mcp add` no escopo do usuário, então vale em todos os projetos e na extensão do Claude Code. Abra uma nova sessão do Claude Code depois. Se o comando `claude` não for encontrado, o DBaser oferece copiar o comando para você rodar num terminal.
+
+**O que o agente pode fazer.**
+
+| Ferramenta | O que faz |
+|---|---|
+| `list_connections` | As conexões liberadas, o tipo e a linguagem que o `run_query` espera |
+| `list_objects` | Bancos, schemas, tabelas, views, colunas, coleções e chaves, um nível por vez |
+| `describe_table` | Colunas, chave primária, chaves estrangeiras nos dois sentidos e, se pedido, o DDL |
+| `run_query` | Executa SQL, comandos do Redis ou código do shell do MongoDB; até `dbaser.mcp.maxRows` linhas por comando (500) |
+| `explain` | Plano estimado de um comando SQL (ele não é executado; o que não é leitura pergunta antes) |
+
+**Leitura roda; o resto pergunta a você.**
+
+- Um comando roda na hora só quando o DBaser o reconhece como leitura. SQL: `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE` e `EXPLAIN` sem escrita, sem `EXPLAIN ANALYZE` e sem funções com efeito colateral (`nextval`, `set_config`, `pg_terminate_backend`, `dblink`, `GET_LOCK`…). Redis: comandos de leitura (`GET`, `HGETALL`, `SCAN`…). MongoDB: `find`, `findOne`, `aggregate`, `countDocuments`, `distinct` e afins, com argumentos que são só dados (sem funções JavaScript, sem `$where`, `$function`, `$accumulator`, `$out` ou `$merge`). As conexões DuckDB e de arquivos rodam dentro do VS Code, com acesso ao seu disco e à rede, então ler direto um arquivo, uma URL ou outro banco (`read_csv('…')`, `FROM 'x.csv'`, `glob`, `getenv`, `postgres_scan`…) também pergunta; o agente consulta as tabelas e views da conexão pelo nome.
+- **Todo o resto espera você**: um diálogo modal no VS Code mostra o comando inteiro (um script longo abre num editor ao lado) com **Executar** e **Cancelar**. Se você cancelar, nada roda e o agente fica sabendo. Um script com qualquer escrita pergunta uma vez, pelo script inteiro. Se um script que você aprovou deixar uma transação aberta (`BEGIN` sem `COMMIT`), todo comando pergunta, inclusive leitura, até a transação ser confirmada ou desfeita.
+- No **PostgreSQL, MySQL/MariaDB e SQLite** a sessão do MCP também é posta no modo só leitura do próprio banco antes de cada leitura (`default_transaction_read_only`, `SET SESSION TRANSACTION READ ONLY`, `PRAGMA query_only`): uma escrita que escapasse da checagem é recusada pelo banco. SQL Server, DuckDB, Databricks, MongoDB e Redis dependem só da checagem.
+
+**Uma sessão só dele.** O MCP usa uma sessão separada de cada conexão, aberta no primeiro uso: ele nunca roda dentro de uma transação que você deixou aberta num editor, e os seus `SET` e tabelas temporárias não o afetam. O DuckDB não abre o mesmo arquivo duas vezes, então lá o MCP divide a sua sessão e espera a vez.
+
+**Segurança.** O servidor só escuta em `127.0.0.1` (`dbaser.mcp.port`, 47317 por padrão), exige um token (criado uma vez e guardado no cofre de segredos do VS Code) e recusa pedidos cujo `Host` não seja `127.0.0.1` ou `localhost`, então uma página web não o alcança por DNS rebinding. **DBaser: Gerar novo token do MCP** troca o token: rode *Conectar o Claude Code* de novo depois (o Copilot acompanha sozinho). Cada chamada de ferramenta vai para o canal de saída **DBaser MCP** (**DBaser: Mostrar log do MCP**), e o que o agente executa entra no histórico de consultas marcado `MCP`.
+
+**Várias janelas do VS Code.** Uma janela atende a porta; as outras mostram `MCP` com um ícone de aviso e assumem quando aquela janela fecha. Os diálogos de aprovação aparecem na janela que atende.
+
 ## Limitações conhecidas
 
 A lista completa, por área. A versão curta está no [README](../README.pt-BR.md#limitações-conhecidas).
@@ -478,4 +510,5 @@ A lista completa, por área. A versão curta está no [README](../README.pt-BR.m
 - Excel: planilhas ocultas e vazias ficam de fora; o cabeçalho é detectado pelo DuckDB (primeira linha).
 - **Formulário de conexão**: os ícones dos tipos são **iniciais num círculo**, não logotipos; a descoberta lê só arquivos `.env*` (não `docker-compose.yml`, `appsettings.json`, `database.yml`…) e só do projeto aberto; o **Testar** vale 30 s e abre uma conexão à parte (não usa a da árvore); strings de conexão de tipos sem formato de URL conhecido (Databricks, arquivos) não são lidas, só copiadas (Databricks); a aparência com o seu tema do VS Code não tem teste automático (as cores vêm das variáveis do tema; foi conferida em captura só da página, com um tema escuro de teste).
 - SQLite: sem opção de somente leitura no formulário; chaves estrangeiras ficam **ligadas**.
-- Só o pacote para Windows x64 é gerado: o DuckDB traz um binário nativo por plataforma, então os pacotes para macOS e Linux precisam ser gerados (e testados) nesses sistemas.
+- **Servidor MCP**: o que roda sem perguntar é decidido lendo o texto do comando (mais o modo só leitura do banco no PostgreSQL, MySQL e SQLite), então uma função com efeito colateral que o DBaser não conhece, no SQL Server, DuckDB ou Databricks, poderia rodar como leitura; só o Claude Code e o Copilot são configurados automaticamente, e o token não aparece em nenhum outro lugar (a configuração para clientes do Gemini e da OpenAI está planejada); só funciona com o VS Code aberto; o diálogo de aprovação só se responde no VS Code, não pelo agente; cada resultado de leitura é cortado em `dbaser.mcp.maxRows` linhas e cerca de 200.000 caracteres.
+- Só os pacotes para Windows x64 e Linux x64 (glibc) são gerados: o DuckDB traz um binário nativo por plataforma, então os pacotes para macOS, ARM e Alpine (musl) precisam ser gerados (e testados) nesses sistemas. No Linux, as suítes rodaram num contêiner com tela virtual, não numa sessão de desktop.

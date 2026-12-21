@@ -14,6 +14,7 @@ import { describeError, serverFields, serverSettings, TunnelSlot } from './serve
 import type { RecordStore } from '../core/records';
 import { escapeGlob, formatTtl, parseKeyspace, previewCommand, shapeReply, splitArgs } from './redisCommands';
 import { redisRecords } from './redisRecords';
+import { redisOnlyReads } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 /** Teto de chaves lidas por expansão da árvore (o resto é indicado com um aviso: refine por prefixo). */
@@ -255,6 +256,7 @@ class RedisDriver implements Driver {
 
 export const redisFactory: DriverFactory = {
   kind: 'redis',
+  isReadOnly: (line) => redisOnlyReads(splitArgs(line)),
   label: 'Redis',
   icon: 'database',
   language: 'dbaser-redis',
