@@ -1,6 +1,9 @@
 {
   "{0} node": "{0} nó",
   "{0} nodes": "{0} nós",
+  "{0} node hidden": "{0} nó escondido",
+  "{0} nodes hidden": "{0} nós escondidos",
+  "No cell of this notebook uses the result of another one, and standalone nodes are hidden.": "Nenhuma célula deste notebook usa o resultado de outra, e os nós avulsos estão escondidos.",
   "outdated": "desatualizado",
   "with error": "com erro",
   "Open a DBaser notebook (.dbnb) to see its pipeline here.": "Abra um notebook do DBaser (.dbnb) para ver o pipeline dele aqui.",

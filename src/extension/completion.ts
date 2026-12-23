@@ -3,6 +3,7 @@ import { hintsFor, SchemaCatalog } from '../core/catalog';
 import { flavorFor, suggestSql, tokenOptionsFor, type Suggestion, type SuggestionKind } from '../core/completion';
 import { analyzeMongo, suggestMongo, suggestRedis } from '../core/completionNosql';
 import type { ConnectionManager } from '../core/connections';
+import type { NodeRef } from '../core/types';
 import { analyzeSql } from '../core/sqlContext';
 import type { EditorBindings } from './editorBindings';
 
@@ -40,10 +41,10 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
     this.subscription.dispose();
   }
 
-  /** Esquece o schema lido de uma conexão (ou de todas). */
+  /** Esquece o schema lido de uma conexão e dos bancos abertos por dentro dela (ou de todas). */
   invalidate(connectionId?: string): void {
-    if (connectionId) this.catalogs.get(connectionId)?.invalidate();
-    else this.catalogs.clear();
+    if (!connectionId) return this.catalogs.clear();
+    for (const [id, catalog] of this.catalogs) if (id === connectionId || id.startsWith(`${connectionId}#`)) catalog.invalidate();
   }
 
   catalogFor(connectionId: string): SchemaCatalog | undefined {
@@ -51,7 +52,12 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
     if (!config) return undefined;
     let catalog = this.catalogs.get(connectionId);
     if (!catalog) {
-      catalog = new SchemaCatalog({ children: async (parent) => (await this.manager.driver(connectionId)).children(parent) }, { hints: hintsFor(config) });
+      const children = async (parent?: NodeRef) => {
+        // digitar uma consulta não pode abrir a pergunta da senha: sem ela nesta máquina, só as palavras-chave até a pessoa conectar
+        if (this.manager.status(connectionId) !== 'connected' && (await this.manager.needsSecrets(connectionId))) throw new Error('credentials are not on this machine');
+        return (await this.manager.driver(connectionId)).children(parent);
+      };
+      catalog = new SchemaCatalog({ children }, { hints: hintsFor(config) });
       this.catalogs.set(connectionId, catalog);
     }
     return catalog;

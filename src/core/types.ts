@@ -250,6 +250,11 @@ export interface ConnectionConfig {
   options: Record<string, string | string[]>;
   /** A pasta da árvore em que a conexão fica (id de `ConnectionFolder`); ausente = na raiz. */
   folder?: string;
+  /**
+   * Quais segredos a conexão tem guardados no cofre (`password`, `sshPassword`, `uri`...): só os nomes, nunca os valores. A
+   * configuração viaja entre máquinas (Settings Sync) e o cofre não: é por aqui que a outra máquina sabe que falta a senha e a pede.
+   */
+  secretStorage?: string[];
 }
 
 /** Uma pasta da árvore de conexões (organização da pessoa; pode ter subpastas). */

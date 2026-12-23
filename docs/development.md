@@ -98,6 +98,7 @@ src/core        no `vscode` — runs in plain Node (tests, the MCP server, a fut
   mcpExport.ts    export_query: where a file may be written (inside the workspace, data extensions only) and the atomic write in each format
   compare.ts      compare data across databases, diff text, sync script
   tunnel.ts       SSH tunnel (ssh2): server key, destination probe, local port · mongoUri.ts · fields.ts (conditional fields)
+  connectionSettings.ts  reading the connections and folders of settings.json (written by hand, or by another computer)
   connectionDraft.ts  the form as pure logic: validates, splits configuration from secrets, suggests the name · connectionUrl.ts: reading and building connection strings · envDiscovery.ts: finding connections in environment variables (.env)
   notebook.ts     .dbnb file and the cells' HTML/text outputs (the alternatives to the grid)
   selectSource.ts · resultTable.ts · resultEdit.ts   editable query results: which table a SELECT reads and how each result column maps to it (pure), how the table is found in each database's catalog and the changes remapped to table columns, the shape sent to the grid
@@ -111,7 +112,7 @@ src/drivers     one file per database; `index.ts` registers the factories
   mongoReadOnly.ts                             the closed set of shell scripts the MCP runs without asking (AST checked with acorn)
   databricks.ts                                injectable SDK (for the tests)
 src/extension   glue with VS Code: tree, dump (dumpCommand.ts), connection form (connectionForm.ts + connectionHtml.ts; create/edit/discover/copy string), executor, editor↔connection binding, results panel,
-                data tabs (tableView.ts), export, history, autocomplete, plan (planView.ts), comparison (compareView.ts),
+                data tabs (tableView.ts), data files opened from the Explorer (fileEditor.ts: a custom editor that puts a data tab in the panel VS Code gives it), export, history, autocomplete, plan (planView.ts), comparison (compareView.ts),
                 notebooks (notebook.ts; the output grid in notebookOutputs.ts), editable results (resultEdit.ts, resultCommit.ts), SSH server keys (sshHosts.ts), ER diagram (erdView.ts),
                 MCP server (mcp.ts: on/off, token, Copilot provider, `claude mcp add`, approval dialog)
 renderer        the notebook output renderer (index.mjs): bundled by esbuild into out/notebookRenderer.js and mounts the same grid (media/results.js) in a ShadowRoot per output
@@ -135,7 +136,8 @@ The "New Connection"/"Edit Connection" form is generated from the `fields`, so t
 - **Numbers and dates without loss.** 64-bit integers and decimals reach the UI as text; dates and times arrive as the server writes them (no time-zone shift). The grid right-aligns by the column's *type*.
 - **SQLite in a child process.** `node:sqlite` (built into VS Code's Node, no native module) is synchronous: in the extension host, a long query would freeze all of VS Code and could not be cancelled. Cancelling = killing the process. It requires a recent VS Code (tested on 1.149, Node 24).
 - **Lazy loading.** Each database library is only loaded on the first connection of that type (`tedious` alone takes ~160 ms): importing the extension takes ~40 ms and loads none. The Databricks SDK and the DuckDB API stay out of the main bundle, in `out/vendor/`.
-- **Passwords and connection strings** go to VS Code's `SecretStorage`; the configuration (without secrets) lives in `globalState`.
+- **Passwords and connection strings** go to VS Code's `SecretStorage`; the configuration (without secrets) lives in the user's `settings.json` (`dbaser.connections`, `dbaser.connectionFolders`), so Settings Sync carries it. Each connection notes the **names** of the secrets it has (`secretStorage`), which is how another computer knows it must ask. The file changes from outside (another window, by hand, the sync): `ConnectionManager.reload` adopts what changed and only closes the sessions whose address changed; a failed write rolls back. Only the user value is read, so a repository cannot bring connections.
+- **`globalState` can lose a write**: VS Code keeps all the extension's keys in one block and echoes each write back, and the echo of an earlier one (the history writes on every query) undoes a later one. What must not vanish goes through `setState` (`src/extension/state.ts`), which checks and writes again.
 - **VS Code tasks** (`.vscode/tasks.json`) are of the `process` type, without a shell: a terminal profile with `-NoExit -Command …` breaks `npm`/shell tasks.
 - **Results in the bottom panel** (WebviewView), as in a SQL client; **table data in tabs** (WebviewPanel), because there is pending editing there that cannot vanish when another query runs in the panel.
 - **Editing by literals, not parameters.** `Driver.execute` takes only text; the values become dialect literals, with the column's type deciding what comes out without quotes (and only if it matches a strict numeric format).

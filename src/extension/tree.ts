@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import { scopedId, type ConnectionManager, type ConnectionStatus, type MoveTarget } from '../core/connections';
 import { groupOf, GROUPS } from '../core/browse';
+import { dumpFlavor } from '../core/dump';
 import { t, tn } from '../core/i18n';
 import type { ConnectionConfig, ConnectionFolder, NodeKind, TreeNode } from '../core/types';
 
@@ -152,8 +153,23 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vs
     } finally {
       this.reloading = false;
     }
+    this.reread(id);
+  }
+
+  /**
+   * O botão "Atualizar" da conexão: relê a árvore dela sem fechar a sessão (uma transação aberta, tabelas temporárias e um DuckDB em
+   * memória continuam). Só a conexão de arquivos reconecta: é ao abrir que ela lê os arquivos.
+   */
+  async refreshConnection(id: string): Promise<void> {
+    if (this.manager.get(id)?.kind === 'files') await this.reloadConnection(id);
+    else this.reread(id);
+  }
+
+  /** Esquece o que foi lido de uma conexão, em qualquer nível, e a desenha de novo (o que estava aberto continua aberto). */
+  private reread(id: string): void {
+    this.dropCache(id);
     const el = this.connectionElement(id);
-    if (el) this.refresh(el);
+    if (el) this.emitter.fire(el);
   }
 
   /** O elemento da conexão `id` (o mesmo objeto de sempre), se ela existe. */
@@ -321,9 +337,10 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeElement>, vs
         const item = new vscode.TreeItem(config.name, vscode.TreeItemCollapsibleState.Collapsed);
         item.id = `${config.id}:${this.epoch.get(config.id) ?? 0}`;
         item.resourceUri = ConnectionDecorations.uri(config.id);
-        // `.erd` liga o item de menu "Diagrama ER"; `.on`/`.off`/`.busy` escolhem entre "Desconectar" e "Conectar" (os `when` do package.json).
+        // `.dump` liga o dump, `.erd` o diagrama ER da conexão; `.on`/`.off`/`.busy` escolhem entre "Desconectar" e "Conectar" (os `when` do package.json).
+        const dump = dumpFlavor(config.kind) ? '.dump' : '';
         const erd = factory?.erd === 'root' || factory?.erd === 'both' ? '.erd' : '';
-        item.contextValue = `connection${erd}.${status === 'connected' ? 'on' : status === 'connecting' ? 'busy' : 'off'}`;
+        item.contextValue = `connection${dump}${erd}.${status === 'connected' ? 'on' : status === 'connecting' ? 'busy' : 'off'}`;
         const label = factory?.label.replace(/\s*\(.*\)$/, '') ?? config.kind;
         const version = this.versions.get(config.id);
         const where = targetOf(config);

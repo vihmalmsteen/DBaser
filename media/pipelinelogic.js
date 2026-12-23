@@ -126,6 +126,17 @@
     return { pos, width: Math.max(width, k.pad * 2), height: nodes.length ? y0 + shelfH + k.pad : k.pad * 2 };
   }
 
+  /** Os ids dos nós avulsos: não usam nenhum outro e nenhum outro os usa (um DDL, uma consulta solta). */
+  function standalone(nodes, edges) {
+    const linked = new Set();
+    for (const e of edges) {
+      if (e.from === e.to) continue;
+      linked.add(e.from);
+      linked.add(e.to);
+    }
+    return new Set(nodes.filter((n) => !linked.has(n.id)).map((n) => n.id));
+  }
+
   /** O caminho (SVG `d`) de uma aresta: da direita de `a` à esquerda de `b`; para trás (ciclo, mesma coluna), dá a volta por baixo. */
   function edgePath(a, b) {
     const x1 = a.x + a.w;
@@ -197,7 +208,7 @@
     return `<path class="edge via-${e.via}${selected ? ' selected' : ''}" data-from="${esc(e.from)}" data-to="${esc(e.to)}" d="${edgePath(a, b)}" marker-end="url(#arrow)"/>`;
   }
 
-  const api = { layout, edgePath, statusText, whereText, tooltip, nodeSvg, edgeSvg, fit, DEFAULTS };
+  const api = { layout, standalone, edgePath, statusText, whereText, tooltip, nodeSvg, edgeSvg, fit, DEFAULTS };
   root.PipelineLogic = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

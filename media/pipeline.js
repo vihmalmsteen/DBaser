@@ -19,10 +19,13 @@
     down: $('down'),
     all: $('all'),
     fit: $('fit'),
+    alone: $('alone'),
   };
   const MIN_SCALE = 0.2;
   const MAX_SCALE = 2.5;
   let graph = { notebook: null, nodes: [], edges: [] };
+  /** Os nós desenhados: todos, ou só os ligados a outro (a caixa "nós avulsos" desmarcada). */
+  let shown = [];
   let laid = { pos: {}, width: 0, height: 0 };
   let selected = null;
   let notebook = null;
@@ -53,7 +56,7 @@
       .filter((e) => pos[e.from] && pos[e.to])
       .map((e) => L.edgeSvg(e, pos[e.from], pos[e.to], selected !== null && (e.from === selected || e.to === selected)))
       .join('');
-    ui.nodes.innerHTML = graph.nodes.map((n) => L.nodeSvg(n, pos[n.id], n.id === selected)).join('');
+    ui.nodes.innerHTML = shown.map((n) => L.nodeSvg(n, pos[n.id], n.id === selected)).join('');
     updateButtons();
     ui.all.disabled = graph.nodes.length === 0;
     const stale = graph.nodes.filter((n) => n.stale).length;
@@ -62,11 +65,12 @@
       graph.nodes.length ? tn('{0} node', '{0} nodes', graph.nodes.length) : '',
       stale ? `${stale} ${t('outdated')}` : '',
       failed ? `${failed} ${t('with error')}` : '',
+      graph.nodes.length > shown.length ? tn('{0} node hidden', '{0} nodes hidden', graph.nodes.length - shown.length) : '',
     ]
       .filter(Boolean)
       .join(' · ');
     // estado para os testes (data-test): o que está desenhado
-    if (document.body.dataset.test === '1') post({ type: 'test:drawn', nodes: graph.nodes.length, edges: ui.edges.children.length, selected });
+    if (document.body.dataset.test === '1') post({ type: 'test:drawn', nodes: shown.length, edges: ui.edges.children.length, selected });
   }
 
   function render(m) {
@@ -77,19 +81,31 @@
       selected = null;
       fitted = false;
     }
-    if (selected !== null && !graph.nodes.some((n) => n.id === selected)) selected = null;
+    if (typeof m.showStandalone === 'boolean') ui.alone.checked = m.showStandalone;
     ui.title.textContent = notebook ? notebook.title : '';
-    ui.empty.hidden = !!notebook && graph.nodes.length > 0;
-    ui.empty.textContent = !notebook ? t('Open a DBaser notebook (.dbnb) to see its pipeline here.') : t('This notebook has no code cells yet.');
+    arrange();
+  }
+
+  /** Escolhe o que aparece, dispõe e desenha. */
+  function arrange() {
+    const alone = ui.alone.checked ? new Set() : L.standalone(graph.nodes, graph.edges);
+    shown = graph.nodes.filter((n) => !alone.has(n.id));
+    if (selected !== null && !shown.some((n) => n.id === selected)) selected = null;
+    ui.empty.hidden = !!notebook && shown.length > 0;
+    ui.empty.textContent = !notebook
+      ? t('Open a DBaser notebook (.dbnb) to see its pipeline here.')
+      : graph.nodes.length > 0
+        ? t('No cell of this notebook uses the result of another one, and standalone nodes are hidden.')
+        : t('This notebook has no code cells yet.');
     const before = laid;
-    laid = L.layout(graph.nodes, graph.edges);
+    laid = L.layout(shown, graph.edges);
     draw();
     // ajusta à tela na primeira vez (ou quando o grafo muda de tamanho), não a cada execução: o zoom/posição de quem está olhando fica
     if (!fitted || Math.abs(before.width - laid.width) > 1 || Math.abs(before.height - laid.height) > 1) fitToScreen();
   }
 
   function updateButtons() {
-    const has = selected !== null && graph.nodes.some((n) => n.id === selected);
+    const has = selected !== null && shown.some((n) => n.id === selected);
     for (const b of [ui.run, ui.up, ui.down]) b.disabled = !has;
   }
 
@@ -164,6 +180,10 @@
   ui.down.addEventListener('click', () => selected && post({ type: 'run', id: selected, scope: 'downstream' }));
   ui.all.addEventListener('click', () => post({ type: 'runAll' }));
   ui.fit.addEventListener('click', fitToScreen);
+  ui.alone.addEventListener('change', () => {
+    post({ type: 'pref', key: 'showStandalone', value: ui.alone.checked });
+    arrange();
+  });
   new ResizeObserver(() => {
     if (!fitted) fitToScreen();
   }).observe(ui.canvas);

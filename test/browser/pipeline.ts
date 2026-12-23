@@ -138,4 +138,29 @@ describe('grafo do pipeline no navegador', () => {
     assert.equal(await page.locator('.node.selected').getAttribute('data-id'), 'c6');
     assert.deepEqual(errors, []);
   });
+
+  it('caixa "Standalone nodes": esconde os nós sem ligação, avisa quantos e guarda a escolha; "Run all" continua rodando tudo', { skip }, async () => {
+    const ids = () => page.locator('#nodes .node').evaluateAll((els: S[]) => els.map((e) => e.dataset.id));
+    assert.equal(await page.locator('#alone').isChecked(), true, 'por padrão aparecem todos');
+    await page.locator('.node[data-id="c7"]').click();
+    await page.locator('.check').click();
+    assert.deepEqual(await ids(), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+    assert.equal(await page.locator('#edges .edge').count(), 5);
+    assert.equal(await page.locator('#run').isDisabled(), true, 'o nó escolhido foi escondido: não há o que executar');
+    assert.match(await page.locator('#info').innerText(), /^7 nodes · 1 outdated · 1 with error · 1 node hidden$/);
+    assert.deepEqual((await sent('pref')).at(-1), { type: 'pref', key: 'showStandalone', value: false });
+    // um grafo novo (uma célula rodou) respeita o que a extensão guardou
+    await page.evaluate(`window.postMessage(${JSON.stringify({ ...GRAPH, showStandalone: false })}, '*')`);
+    await page.waitForFunction('document.querySelectorAll(".node.state-running").length === 1');
+    assert.equal((await ids()).length, 6);
+    // só nós avulsos: diz por que o grafo está vazio
+    await page.evaluate(`window.postMessage(${JSON.stringify({ ...GRAPH, edges: [], showStandalone: false })}, '*')`);
+    await page.waitForFunction('document.querySelectorAll("#nodes .node").length === 0');
+    assert.match(await page.locator('#empty').innerText(), /standalone nodes are hidden/);
+    await page.locator('.check').click();
+    assert.equal((await ids()).length, 7);
+    assert.equal(await page.locator('#empty').isHidden(), true);
+    assert.deepEqual((await sent('pref')).at(-1), { type: 'pref', key: 'showStandalone', value: true });
+    assert.deepEqual(errors, []);
+  });
 });

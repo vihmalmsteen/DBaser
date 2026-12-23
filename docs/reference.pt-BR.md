@@ -17,6 +17,7 @@ Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também apa
 | Mover para cima | `dbaser.moveUp` |
 | Mover para baixo | `dbaser.moveDown` |
 | Atualizar | `dbaser.refresh` |
+| Atualizar conexão | `dbaser.refreshConnection` |
 | Editar conexão | `dbaser.editConnection` |
 | Copiar string de conexão | `dbaser.copyConnectionString` |
 | Descobrir conexões (arquivos .env) | `dbaser.discoverConnections` |
@@ -53,6 +54,8 @@ Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também apa
 | Ir até a célula | `dbaser.pipelineObjects.goToCell` |
 | Copiar nome | `dbaser.pipelineObjects.copyName` |
 | Mostrar o grafo do pipeline do notebook | `dbaser.notebook.showPipeline` |
+| Abrir com o DBaser | `dbaser.openFile` |
+| Escolher planilha… | `dbaser.chooseSheet` |
 | Diagrama ER | `dbaser.openDiagram` |
 | Fazer dump do banco… | `dbaser.dump` |
 | Apagar histórico de consultas | `dbaser.clearHistory` |
@@ -68,12 +71,15 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 
 | Configuração | Padrão | O que faz |
 |---|---|---|
+| `dbaser.connections` | `[]` | As suas conexões, como a visão do DBaser as mostra (é ela que grava esta lista; dá para editar aqui também). Só valem as configurações do usuário, nunca as de um workspace. As senhas **não** ficam aqui: `secretStorage` só diz o nome das que estão no cofre de segredos do VS Code, que não sai do computador. Com o Settings Sync as conexões chegam aos seus outros computadores, e cada um pede a senha na primeira vez. Para deixá-las fora da sincronização, ponha `dbaser.connections` em `settingsSync.ignoredSettings`. |
+| `dbaser.connectionFolders` | `[]` | As pastas da árvore de conexões. Só valem as configurações do usuário. |
 | `dbaser.maxRows` | `200` | Limite de linhas trazidas por consulta (o resto é descartado e o resultado marcado como cortado, "200+"). 0 = todas as linhas, até dbaser.allRowsLimit. O botão "Limite" da grade muda este valor e repete a consulta. |
 | `dbaser.previewRows` | `200` | Linhas por página na aba de dados e na prévia de tabelas. 0 = todas as linhas numa página só, até dbaser.allRowsLimit. O botão "Por página" da aba muda este valor. |
 | `dbaser.allRowsLimit` | `100000000` | Teto de linhas quando se escolhe "Todas as linhas" (consulta ou aba de dados): todas ficam na memória do VS Code e da grade, então uma tabela enorme não pode vir inteira sem querer. |
 | `dbaser.notebookRows` | `200` | Linhas nas cópias em texto e em HTML da saída de uma célula de notebook (a grade interativa mostra todas as linhas lidas, até o limite dbaser.maxRows). |
 | `dbaser.notebookPageSize` | `10` | Linhas por página na grade de resultado das saídas de notebook (0 = sem páginas, com rolagem). As páginas correm sobre as linhas já lidas (o botão Limite diz quantas); ordenar e buscar valem para todas. Também muda pelo botão de tamanho da página na grade. |
 | `dbaser.pipeline.maxRows` | `1000000` | Notebooks como pipeline: o máximo de linhas que um nó guarda para as outras células (consulta numa conexão que outra célula usa, dbaser.sql() no Python, tabela lida pelo Python sem pyarrow). Um resultado cortado é avisado na saída da célula. |
+| `dbaser.pipeline.showStandaloneNodes` | `true` | Grafo do pipeline: desenhar também as células que não usam nenhuma outra e que nenhuma outra usa (DDL, consultas avulsas). Também liga e desliga pela caixa "Nós avulsos" do grafo. |
 | `dbaser.python.path` | `""` | Interpretador Python das células Python dos notebooks. Vazio: o escolhido na extensão Python, depois py/python (Windows) ou python3/python do PATH. Com pandas instalado, as tabelas chegam como DataFrame; com pyarrow também, trafegam em Parquet (mais rápido, tipos exatos). |
 | `dbaser.ddl.triggers` | `true` | DDL do diagrama ER: inclui os triggers das tabelas (no PostgreSQL, também as funções que eles chamam). |
 | `dbaser.ddl.permissions` | `true` | DDL do diagrama ER: inclui dono, GRANT/DENY e políticas de segurança por linha, numa seção no fim que dá para remover (o script para se o usuário/papel não existir no destino). |

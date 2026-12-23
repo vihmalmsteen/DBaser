@@ -2,7 +2,7 @@
   "name": "dbaser",
   "displayName": "DBaser - Database Client",
   "description": "%description%",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publisher": "vitor-malmsteen",
   "license": "MIT",
   "repository": {
@@ -56,10 +56,12 @@
     "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/folders.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
     "test:pipeline": "node esbuild.mjs --tests && node test/integration/runPipeline.mjs",
     "test:folders": "node esbuild.mjs --tests && node test/integration/runFolders.mjs",
+    "test:connections": "node esbuild.mjs --tests && node test/integration/runConnections.mjs",
+    "test:files": "node esbuild.mjs --tests && node test/integration/runFiles.mjs",
     "test:python": "tsx test/python.ts",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
     "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts",
@@ -198,6 +200,12 @@
       {
         "command": "dbaser.refresh",
         "title": "%command.refresh.title%",
+        "category": "DBaser",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dbaser.refreshConnection",
+        "title": "%command.refreshConnection.title%",
         "category": "DBaser",
         "icon": "$(refresh)"
       },
@@ -406,6 +414,18 @@
         "icon": "$(type-hierarchy-sub)"
       },
       {
+        "command": "dbaser.openFile",
+        "title": "%command.openFile.title%",
+        "category": "DBaser",
+        "icon": "$(database)"
+      },
+      {
+        "command": "dbaser.chooseSheet",
+        "title": "%command.chooseSheet.title%",
+        "category": "DBaser",
+        "icon": "$(list-selection)"
+      },
+      {
         "command": "dbaser.openDiagram",
         "title": "%command.openDiagram.title%",
         "category": "DBaser",
@@ -447,6 +467,42 @@
         "command": "dbaser.mcp.showLog",
         "title": "%command.mcp.showLog.title%",
         "category": "DBaser"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "dbaser.file",
+        "displayName": "DBaser",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.csv"
+          },
+          {
+            "filenamePattern": "*.tsv"
+          },
+          {
+            "filenamePattern": "*.txt"
+          },
+          {
+            "filenamePattern": "*.parquet"
+          },
+          {
+            "filenamePattern": "*.pq"
+          },
+          {
+            "filenamePattern": "*.xlsx"
+          },
+          {
+            "filenamePattern": "*.json"
+          },
+          {
+            "filenamePattern": "*.jsonl"
+          },
+          {
+            "filenamePattern": "*.ndjson"
+          }
+        ]
       }
     ],
     "menus": {
@@ -495,48 +551,78 @@
       "view/item/context": [
         {
           "command": "dbaser.connect",
-          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.erd)?\\.off$/",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.off$/",
           "group": "inline@0"
         },
         {
           "command": "dbaser.disconnect",
-          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.erd)?\\.(on|busy)$/",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|busy)$/",
           "group": "inline@0"
         },
         {
           "command": "dbaser.newQuery",
-          "when": "view == dbaser.connections && viewItem =~ /^(connection(\\.erd)?\\.(on|off|busy)|database\\.scope(\\.erd)?)$/",
+          "when": "view == dbaser.connections && viewItem =~ /^(connection(\\.dump)?(\\.erd)?\\.(on|off|busy)|database\\.scope(\\.erd)?)$/",
           "group": "inline@1"
         },
         {
+          "command": "dbaser.newNotebook",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "dbaser.refreshConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.on$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "dbaser.dump",
+          "when": "view == dbaser.connections && viewItem =~ /^connection\\.dump(\\.erd)?\\.(on|off|busy)$/",
+          "group": "inline@4"
+        },
+        {
           "command": "dbaser.editConnection",
-          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.erd)?\\.(on|off|busy)$/",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
+          "group": "inline@5"
+        },
+        {
+          "command": "dbaser.editConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
           "group": "1_conn@0"
         },
         {
           "command": "dbaser.newNotebook",
-          "when": "view == dbaser.connections && viewItem =~ /^(connection(\\.erd)?\\.(on|off|busy)|database\\.scope(\\.erd)?)$/",
+          "when": "view == dbaser.connections && viewItem =~ /^(connection(\\.dump)?(\\.erd)?\\.(on|off|busy)|database\\.scope(\\.erd)?)$/",
           "group": "1_conn@3"
         },
         {
           "command": "dbaser.disconnect",
-          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.erd)?\\.(on|busy)$/",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|busy)$/",
           "group": "1_conn@1"
         },
         {
           "command": "dbaser.connect",
-          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.erd)?\\.off$/",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.off$/",
+          "group": "1_conn@1"
+        },
+        {
+          "command": "dbaser.refreshConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.on$/",
           "group": "1_conn@1"
         },
         {
           "command": "dbaser.removeConnection",
-          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.erd)?\\.(on|off|busy)$/",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
           "group": "1_conn@2"
         },
         {
           "command": "dbaser.openTable",
           "when": "view == dbaser.connections && viewItem =~ /^(table|view|collection|key)\\.data$/",
-          "group": "inline"
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.showDefinition",
+          "when": "view == dbaser.connections && viewItem =~ /^view\\.data$/",
+          "group": "inline@2"
         },
         {
           "command": "dbaser.previewTable",
@@ -590,12 +676,12 @@
         },
         {
           "command": "dbaser.copyConnectionString",
-          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.erd)?\\.(on|off|busy)$/",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
           "group": "2_share@0"
         },
         {
           "command": "dbaser.dump",
-          "when": "view == dbaser.connections && viewItem =~ /\\.erd(\\.(on|off|busy))?$/",
+          "when": "view == dbaser.connections && viewItem =~ /^(connection\\.dump(\\.erd)?\\.(on|off|busy)|(database|schema)(\\.scope)?\\.erd)$/",
           "group": "0_data@3"
         },
         {
@@ -670,17 +756,17 @@
         },
         {
           "command": "dbaser.moveToFolder",
-          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.erd)?\\.(on|off|busy)$/)",
+          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/)",
           "group": "7_organize@0"
         },
         {
           "command": "dbaser.moveUp",
-          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.erd)?\\.(on|off|busy)$/)",
+          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/)",
           "group": "7_organize@1"
         },
         {
           "command": "dbaser.moveDown",
-          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.erd)?\\.(on|off|busy)$/)",
+          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/)",
           "group": "7_organize@2"
         }
       ],
@@ -704,6 +790,11 @@
           "command": "dbaser.showHistory",
           "when": "dbaser.isQueryEditor",
           "group": "navigation@3"
+        },
+        {
+          "command": "dbaser.chooseSheet",
+          "when": "activeCustomEditorId == dbaser.file && resource in dbaser.filesWithSheets",
+          "group": "navigation@1"
         }
       ],
       "editor/context": [
@@ -763,6 +854,10 @@
         {
           "command": "dbaser.notebook.addWriteCell",
           "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.refreshConnection",
+          "when": "false"
         },
         {
           "command": "dbaser.editConnection",
@@ -887,6 +982,21 @@
         {
           "command": "dbaser.moveDown",
           "when": "false"
+        },
+        {
+          "command": "dbaser.openFile",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.chooseSheet",
+          "when": "activeCustomEditorId == dbaser.file && resource in dbaser.filesWithSheets"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "dbaser.openFile",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.(csv|tsv|parquet|pq|xlsx|json|jsonl|ndjson)$/i",
+          "group": "navigation@20"
         }
       ]
     },
@@ -901,6 +1011,96 @@
     "configuration": {
       "title": "DBaser",
       "properties": {
+        "dbaser.connections": {
+          "type": "array",
+          "default": [],
+          "scope": "window",
+          "markdownDescription": "%config.connections.description%",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "%config.connections.id%"
+              },
+              "name": {
+                "type": "string",
+                "description": "%config.connections.name%"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "postgres",
+                  "mysql",
+                  "mssql",
+                  "sqlite",
+                  "duckdb",
+                  "files",
+                  "redis",
+                  "mongodb",
+                  "databricks"
+                ],
+                "description": "%config.connections.kind%"
+              },
+              "options": {
+                "type": "object",
+                "description": "%config.connections.options%",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "folder": {
+                "type": "string",
+                "description": "%config.connections.folder%"
+              },
+              "secretStorage": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "%config.connections.secretStorage%"
+              }
+            }
+          }
+        },
+        "dbaser.connectionFolders": {
+          "type": "array",
+          "default": [],
+          "scope": "window",
+          "markdownDescription": "%config.connectionFolders.description%",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "%config.connectionFolders.id%"
+              },
+              "name": {
+                "type": "string",
+                "description": "%config.connectionFolders.name%"
+              },
+              "parent": {
+                "type": "string",
+                "description": "%config.connectionFolders.parent%"
+              }
+            }
+          }
+        },
         "dbaser.maxRows": {
           "type": "number",
           "default": 200,
@@ -936,6 +1136,11 @@
           "default": 1000000,
           "minimum": 1,
           "description": "%config.pipeline.maxRows.description%"
+        },
+        "dbaser.pipeline.showStandaloneNodes": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.pipeline.showStandaloneNodes.description%"
         },
         "dbaser.python.path": {
           "type": "string",

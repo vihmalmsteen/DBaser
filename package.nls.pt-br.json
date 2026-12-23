@@ -1,6 +1,7 @@
 {
   "command.addConnection.title": "Nova conexão",
   "command.refresh.title": "Atualizar",
+  "command.refreshConnection.title": "Atualizar conexão",
   "command.editConnection.title": "Editar conexão",
   "command.copyConnectionString.title": "Copiar string de conexão",
   "command.discoverConnections.title": "Descobrir conexões (arquivos .env)",
@@ -26,6 +27,8 @@
   "command.newNotebook.title": "Novo notebook",
   "command.openDiagram.title": "Diagrama ER",
   "command.dump.title": "Fazer dump do banco…",
+  "command.openFile.title": "Abrir com o DBaser",
+  "command.chooseSheet.title": "Escolher planilha…",
   "command.clearHistory.title": "Apagar histórico de consultas",
   "command.mcp.menu.title": "Servidor MCP…",
   "command.mcp.chooseConnections.title": "Escolher conexões do MCP",
@@ -62,6 +65,7 @@
   "command.notebook.setCellConnection.title": "Escolher onde a célula do notebook roda",
   "command.notebook.restartPython.title": "Reiniciar o Python do notebook",
   "config.pipeline.maxRows.description": "Notebooks como pipeline: o máximo de linhas que um nó guarda para as outras células (consulta numa conexão que outra célula usa, dbaser.sql() no Python, tabela lida pelo Python sem pyarrow). Um resultado cortado é avisado na saída da célula.",
+  "config.pipeline.showStandaloneNodes.description": "Grafo do pipeline: desenhar também as células que não usam nenhuma outra e que nenhuma outra usa (DDL, consultas avulsas). Também liga e desliga pela caixa \"Nós avulsos\" do grafo.",
   "config.python.path.description": "Interpretador Python das células Python dos notebooks. Vazio: o escolhido na extensão Python, depois py/python (Windows) ou python3/python do PATH. Com pandas instalado, as tabelas chegam como DataFrame; com pyarrow também, trafegam em Parquet (mais rápido, tipos exatos).",
   "view.pipeline.name": "Grafo",
   "command.notebook.addWriteCell.title": "Adicionar célula de gravação (tabela ou arquivo)",
@@ -83,5 +87,16 @@
   "command.deleteFolder.title": "Excluir pasta",
   "command.moveToFolder.title": "Mover para pasta…",
   "command.moveUp.title": "Mover para cima",
-  "command.moveDown.title": "Mover para baixo"
+  "command.moveDown.title": "Mover para baixo",
+  "config.connections.description": "As suas conexões, como a visão do DBaser as mostra (é ela que grava esta lista; dá para editar aqui também). Só valem as configurações do usuário, nunca as de um workspace. As senhas **não** ficam aqui: `secretStorage` só diz o nome das que estão no cofre de segredos do VS Code, que não sai do computador. Com o Settings Sync as conexões chegam aos seus outros computadores, e cada um pede a senha na primeira vez. Para deixá-las fora da sincronização, ponha `dbaser.connections` em `#settingsSync.ignoredSettings#`.",
+  "config.connections.id": "Identifica a conexão (a senha, o histórico e a pasta dela apontam para ele). Deixe de fora numa conexão escrita à mão.",
+  "config.connections.name": "Nome mostrado na árvore.",
+  "config.connections.kind": "Tipo de banco.",
+  "config.connections.options": "Os campos do formulário de conexão (host, port, user, database, ssl, path, files…). Não escreva senhas aqui: elas são ignoradas.",
+  "config.connections.folder": "id da pasta da árvore em que ela está (dbaser.connectionFolders).",
+  "config.connections.secretStorage": "Quais credenciais a conexão tem no cofre de segredos do VS Code (password, sshPassword, uri, token…): os nomes, nunca os valores. O computador que não tiver uma delas a pede ao conectar.",
+  "config.connectionFolders.description": "As pastas da árvore de conexões. Só valem as configurações do usuário.",
+  "config.connectionFolders.id": "Identifica a pasta (conexões e subpastas apontam para ele).",
+  "config.connectionFolders.name": "Nome da pasta.",
+  "config.connectionFolders.parent": "id da pasta em que esta fica; sem ele, o topo da árvore."
 }

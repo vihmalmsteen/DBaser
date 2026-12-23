@@ -23,6 +23,7 @@ ${b('all', t('Run all'), t('Run every cell, in order'))}
 <span class="spacer"></span>
 <span class="legend" title="${escapeHtml(t('The color of the stripe says where the node runs'))}"><i class="lg remote"></i>${escapeHtml(t('connection'))}<i class="lg local"></i>Local<i class="lg python"></i>Python<i class="lg write"></i>${escapeHtml(t('write'))}</span>
 <span id="info"></span>
+<label class="check" title="${escapeHtml(t('Show the cells that use no other cell and that no other cell uses (DDL, one-off queries). Hidden ones still run with "Run all".'))}"><input type="checkbox" id="alone" checked>${escapeHtml(t('Standalone nodes'))}</label>
 ${b('fit', t('Fit'), t('Fit the graph to the panel'))}
 <span id="zoom">100%</span>
 </div>

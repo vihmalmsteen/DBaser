@@ -1,0 +1,8 @@
+{
+  "open now": "aberta agora",
+  "Which sheet?": "Qual planilha?",
+  "{0} is empty.": "{0} está vazio.",
+  "{0} no longer exists.": "{0} não existe mais.",
+  "Sheet {0} of {1}. \"Choose Sheet…\", at the top of the editor, opens the others.": "Planilha {0} de {1}. \"Escolher planilha…\", no alto do editor, abre as outras.",
+  "DBaser only opens files that are on the disk, not other versions of them (from Git, for example).": "O DBaser só abre arquivos que estão no disco, não outras versões deles (do Git, por exemplo)."
+}

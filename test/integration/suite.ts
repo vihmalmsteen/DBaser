@@ -202,7 +202,7 @@ export async function run(): Promise<void> {
       // conectada (o SQLite já foi usado acima): ícone verde, ponto, "Desconectar" no menu, versão do servidor na descrição
       assert.equal(api.manager.status(sq.id), 'connected');
       let i = await item(sq.id);
-      assert.equal(i.contextValue, 'connection.erd.on');
+      assert.equal(i.contextValue, 'connection.dump.erd.on');
       assert.equal(green(i), 'charts.green');
       assert.equal(badge(i), '●');
       await waitFor('a versão do servidor aparecer na linha', () => /^SQLite \d+\.\d+/.test(String((api.tree.getTreeItem(sqEl) as vscode.TreeItem).description)));
@@ -211,7 +211,7 @@ export async function run(): Promise<void> {
       await vscode.commands.executeCommand('dbaser.disconnect', sqEl);
       assert.equal(api.manager.status(sq.id), 'disconnected');
       i = await item(sq.id);
-      assert.equal(i.contextValue, 'connection.erd.off');
+      assert.equal(i.contextValue, 'connection.dump.erd.off');
       assert.equal(green(i), undefined);
       assert.equal(badge(i), undefined);
       assert.notEqual(i.id, idConnected, 'o id muda: o VS Code fecha o item e esquece os filhos');
@@ -221,7 +221,7 @@ export async function run(): Promise<void> {
       await vscode.commands.executeCommand('dbaser.connect', await el(sq.id));
       assert.equal(api.manager.status(sq.id), 'connected');
       i = await item(sq.id);
-      assert.equal(i.contextValue, 'connection.erd.on');
+      assert.equal(i.contextValue, 'connection.dump.erd.on');
       assert.equal(badge(i), '●');
       // desconectado, expandir conecta sozinho (como sempre foi): o estado acompanha
       await vscode.commands.executeCommand('dbaser.disconnect', sqEl);
@@ -236,7 +236,7 @@ export async function run(): Promise<void> {
         assert.equal(api.manager.status(bad.id), 'disconnected');
         assert.ok(errors.some((m) => m.includes('"inalcançável"') && /Could not connect/.test(m)), errors.join(' | '));
         const bi = await item(bad.id);
-        assert.equal(bi.contextValue, 'connection.off');
+        assert.equal(bi.contextValue, 'connection.dump.off');
         const dec = api.tree.decorations.provideFileDecoration(bi.resourceUri!);
         assert.equal(dec?.badge, '!');
         assert.match(String(dec?.tooltip), /Failed to connect/);
@@ -1806,7 +1806,7 @@ export async function run(): Promise<void> {
       'CREATE VIEW vw_pedidos AS SELECT id, total FROM pedido',
     ]) await api.runSql(lite.id, sql);
     const liteEl = (await api.tree.getChildren()).find((e) => e.type === 'connection' && e.config.id === lite.id)!;
-    assert.equal(api.tree.getTreeItem(liteEl).contextValue, 'connection.erd.on', 'SQLite oferece o diagrama na conexão (e ela está conectada: já foi usada)');
+    assert.equal(api.tree.getTreeItem(liteEl).contextValue, 'connection.dump.erd.on', 'SQLite oferece o diagrama na conexão (e ela está conectada: já foi usada)');
 
     await vscode.commands.executeCommand('dbaser.openDiagram', liteEl);
     const panel = api.erd.list().find((p) => p.connectionId === lite.id)!;
@@ -2110,7 +2110,7 @@ export async function run(): Promise<void> {
         'CREATE TABLE dbaser_erdi.pedido(id serial PRIMARY KEY, cliente_id int NOT NULL REFERENCES dbaser_erdi.cliente(id))',
       ]) await api.runSql(pgErd.id, sql);
       const pgEl = (await api.tree.getChildren()).find((e) => e.type === 'connection' && e.config.id === pgErd.id)!;
-      assert.match(api.tree.getTreeItem(pgEl).contextValue!, /^connection\.(on|off)$/, 'no PostgreSQL o diagrama é dos esquemas, não da conexão (sem .erd)');
+      assert.match(api.tree.getTreeItem(pgEl).contextValue!, /^connection\.dump\.(on|off)$/, 'no PostgreSQL o diagrama é dos esquemas, não da conexão (sem .erd)');
       const schemaEl = await dig(api, pgEl, 'dbaser', 'Schemas', 'dbaser_erdi');
       assert.equal(api.tree.getTreeItem(schemaEl).contextValue, 'schema.erd');
       await vscode.commands.executeCommand('dbaser.openDiagram', schemaEl);

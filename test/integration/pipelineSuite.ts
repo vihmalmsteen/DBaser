@@ -300,6 +300,17 @@ export async function run(): Promise<void> {
   assert.equal(api.pipelineView.drawn!.edges, 4);
   step('vista Pipeline no painel: nós, arestas, saídas, linhas; a webview desenhou');
 
+  // nós avulsos: a escolha da caixa vai para a configuração, e mudar a configuração muda o grafo
+  const standalone = () => vscode.workspace.getConfiguration('dbaser').inspect<boolean>('pipeline.showStandaloneNodes');
+  await api.pipelineView.onMessage({ type: 'pref', key: 'showStandalone', value: false });
+  assert.equal(standalone()?.globalValue, false);
+  await waitFor('sem o nó avulso (contagem)', () => api.pipelineView.drawn?.nodes === 5 || undefined);
+  assert.equal(api.pipelineView.drawn!.edges, 4);
+  assert.equal(graph().nodes.length, 6, 'o grafo continua inteiro: "executar tudo" roda também os escondidos');
+  await vscode.workspace.getConfiguration('dbaser').update('pipeline.showStandaloneNodes', undefined, vscode.ConfigurationTarget.Global);
+  await waitFor('todos de volta', () => api.pipelineView.drawn?.nodes === 6 || undefined);
+  step('nós avulsos: esconder e mostrar, guardado na configuração');
+
   // editar por_cliente: ele e tudo depois dele ficam desatualizados; "com o que vem antes" no enriquecido roda a cadeia
   const ed = new vscode.WorkspaceEdit();
   ed.insert(porCliente!.document.uri, new vscode.Position(0, 0), '-- ajuste\n');

@@ -56,6 +56,14 @@ export interface OpenOptions {
   filter?: FilterSpec;
   /** Ordenação inicial (aba reaberta com a janela). */
   sort?: SortKey[];
+  /** Qual tabela mostrar, quando só dá para saber depois de conectar (um arquivo aberto com o DBaser). */
+  locate?: (driver: Driver) => Promise<Located>;
+}
+
+export interface Located {
+  ref: NodeRef;
+  /** Um aviso para mostrar junto com os dados. */
+  notice?: string;
 }
 
 interface Deps {
@@ -98,20 +106,22 @@ export class TableTab {
   private initialFilter: FilterSpec;
   /** Reaberta com a janela: a primeira leitura espera a conexão (o diagrama ER e outras abas reabertas dela carregam ao mesmo tempo). */
   private waitForConnection: boolean;
+  private readonly locate?: OpenOptions['locate'];
 
   constructor(
     private readonly deps: Deps,
     private readonly tabs: TableTabs,
     readonly connectionId: string,
-    readonly ref: NodeRef,
+    public ref: NodeRef,
     readonly title: string,
     options: OpenOptions,
-    /** O painel que o VS Code recriou ao reabrir a janela (`TableTabs.restore`); sem ele, abre um novo. */
+    /** O painel que o VS Code criou (ao reabrir a janela, `TableTabs.restore`; ou o editor de um arquivo, `attach`); sem ele, abre um novo. */
     existing?: vscode.WebviewPanel,
   ) {
     this.initialFilter = options.filter ?? '';
     this.filtered = options.filter !== undefined && options.filter !== '';
     if (options.sort) this.state.sort = options.sort;
+    this.locate = options.locate;
     this.waitForConnection = existing !== undefined;
     this.firstLoad = new Promise<void>((resolve) => {
       this.resolveFirst = resolve;
@@ -127,9 +137,9 @@ export class TableTab {
     this.panel = existing ?? vscode.window.createWebviewPanel(TableTabs.viewType, title, vscode.ViewColumn.Active, { ...webviewOptions, retainContextWhenHidden: true });
     if (existing) {
       existing.webview.options = webviewOptions;
-      existing.title = title;
+      if (!options.locate) existing.title = title; // o editor de um arquivo já tem o nome dele
     }
-    this.panel.iconPath = vscode.Uri.joinPath(media, 'icon.svg');
+    if (!options.locate) this.panel.iconPath = vscode.Uri.joinPath(media, 'icon.svg'); // o de um arquivo é o do tema de ícones
     this.panel.webview.html = gridHtml(this.panel.webview, media, (f) => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
     this.panel.onDidDispose(() => {
@@ -295,6 +305,11 @@ export class TableTab {
         this.info = await this.exclusive(async (d) => {
           if (!d.tableInfo || !d.dialect) throw new Error(t('This connection type has no table data tab.'));
           this.dialect = d.dialect;
+          if (this.locate) {
+            const { ref, notice } = await this.locate(d);
+            this.ref = ref;
+            if (notice) extra = { notice, noticeLevel: 'info', ...extra };
+          }
           return d.tableInfo(this.ref);
         });
         if (typeof this.initialFilter === 'function') this.state.filter = this.initialFilter(this.info, this.dialect!);
@@ -347,6 +362,14 @@ export class TableTab {
       this.waitForConnection = false;
       this.resolveFirst();
     }
+  }
+
+  /** Relê tudo, inclusive as colunas: o arquivo mudou no disco, ou agora é outra planilha dele (`fresh`: sem o filtro e a ordem da anterior). */
+  async reread(fresh = false): Promise<void> {
+    this.info = undefined;
+    this.waitForConnection = true; // ninguém pediu esta leitura agora: espera a que estiver rodando
+    if (fresh) this.state = { filter: '', sort: [], page: 0 };
+    await this.load({ keepScroll: !fresh });
   }
 
   private async onCommit(changes: ChangeSet): Promise<void> {
@@ -449,6 +472,13 @@ export class TableTabs implements vscode.Disposable {
       return undefined;
     }
     const tab = new TableTab(this.deps, this, s.connectionId, s.ref, s.title, { filter: s.filter, sort: s.sort }, panel);
+    this.all.add(tab);
+    return tab;
+  }
+
+  /** Mostra num painel que o VS Code criou (o editor de um arquivo de dados) a tabela que `locate` achar. Quem chama cuida da conexão. */
+  attach(panel: vscode.WebviewPanel, connectionId: string, title: string, locate: OpenOptions['locate']): TableTab {
+    const tab = new TableTab(this.deps, this, connectionId, { kind: 'table', path: [title] }, title, { locate }, panel);
     this.all.add(tab);
     return tab;
   }

@@ -125,7 +125,8 @@ function build(lang) {
 
   out.push(t.settings, '', t.settingsIntro, '', `| ${t.sKey} | ${t.sDefault} | ${t.sDesc} |`, '|---|---|---|');
   for (const [key, spec] of Object.entries(c.configuration.properties)) {
-    let desc = text(lang, spec.description);
+    // no VS Code `#chave#` vira um link para a configuração; aqui, só o nome dela
+    let desc = text(lang, spec.description ?? spec.markdownDescription).replace(/`#([\w.]+)#`/g, '`$1`');
     if (spec.enum) {
       const names = spec.enum.map((v, i) => `${code(v === '\t' ? '\\t' : v)}${spec.enumDescriptions?.[i] ? ' ' + text(lang, spec.enumDescriptions[i]) : ''}`);
       desc += ` ${t.sValues}: ${names.join(' · ')}.`;

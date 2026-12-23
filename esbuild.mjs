@@ -88,7 +88,7 @@ const shipped = [
   },
 ];
 const tests = withTests
-  ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js')]
+  ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js'), node('test/integration/connectionsSuite.ts', 'out/test/connectionsSuite.js'), node('test/integration/filesSuite.ts', 'out/test/filesSuite.js')]
   : [];
 
 /**

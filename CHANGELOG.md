@@ -2,6 +2,23 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
+## [0.1.9] - 2026-12-23
+
+### Added
+
+- **Connections in the user settings** (`dbaser.connections` and `dbaser.connectionFolders` in `settings.json`), so Settings Sync takes them to your other computers. Passwords stay in each computer's secret storage: the connection only lists which ones it has (`secretStorage`), and a computer without one asks for it when connecting. The list can be edited by hand and changes show up in the tree right away; connections in a workspace's settings are ignored. Existing connections are moved the first time, with a notice; if you update with VS Code open, DBaser first asks you to reload the window, because until then VS Code refuses to save them. To keep them out of the sync, add `dbaser.connections` to `settingsSync.ignoredSettings`.
+- **More buttons on the connection's row**: New Notebook, Refresh Connection, Dump Database… and Edit Connection, beside Connect/Disconnect and New SQL Query.
+- **Refresh Connection**: rereads one connection's tree without closing its session (open transactions and temporary tables stay).
+- **Dump Database… on the connection of a server** (PostgreSQL, MySQL, SQL Server), not only on its databases and schemas: it asks which database when there are several.
+- **Show Definition button on views**, as on procedures and triggers.
+- **Open with DBaser** in the Explorer's context menu, for Parquet, CSV, TSV, Excel and JSON files: the file opens in the data tab (read-only, with filter, sort and export) without creating a connection, and rereads itself when it changes on disk. **Choose Sheet…** switches sheets in Excel files. DBaser is also in *Open With…*, where it can be made the default editor of a file type.
+- **Standalone nodes** checkbox in the pipeline graph: hides the cells that use no other cell and that no other cell uses, such as DDL and one-off queries (`dbaser.pipeline.showStandaloneNodes`).
+
+### Fixed
+
+- The connections shared with the MCP server could be forgotten when they were chosen right after running queries.
+- A Files connection reread after a notebook writes one of its files now also shows the new columns of tables that were already expanded.
+
 ## [0.1.8] - 2026-12-23
 
 ### Added

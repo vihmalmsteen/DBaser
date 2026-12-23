@@ -1,6 +1,7 @@
 {
   "command.addConnection.title": "New Connection",
   "command.refresh.title": "Refresh",
+  "command.refreshConnection.title": "Refresh Connection",
   "command.editConnection.title": "Edit Connection",
   "command.copyConnectionString.title": "Copy Connection String",
   "command.discoverConnections.title": "Discover Connections (.env files)",
@@ -26,6 +27,8 @@
   "command.newNotebook.title": "New Notebook",
   "command.openDiagram.title": "ER Diagram",
   "command.dump.title": "Dump Database…",
+  "command.openFile.title": "Open with DBaser",
+  "command.chooseSheet.title": "Choose Sheet…",
   "command.clearHistory.title": "Clear Query History",
   "command.mcp.menu.title": "MCP Server…",
   "command.mcp.chooseConnections.title": "Choose MCP Connections",
@@ -62,6 +65,7 @@
   "command.notebook.setCellConnection.title": "Choose Where the Notebook Cell Runs",
   "command.notebook.restartPython.title": "Restart Notebook Python",
   "config.pipeline.maxRows.description": "Notebooks as pipelines: the most rows a node keeps for the other cells (a query on a connection that another cell uses, dbaser.sql() in Python, a table read by Python without pyarrow). A cut result is flagged in the cell output.",
+  "config.pipeline.showStandaloneNodes.description": "Pipeline graph: also draw the cells that use no other cell and that no other cell uses (DDL, one-off queries). Also toggled by the \"Standalone nodes\" checkbox of the graph.",
   "config.python.path.description": "Python interpreter for the notebook Python cells. Empty: the one selected in the Python extension, then py/python (Windows) or python3/python on the PATH. With pandas installed, tables arrive as DataFrames; with pyarrow too, they travel as Parquet (faster, exact types).",
   "view.pipeline.name": "Graph",
   "command.notebook.addWriteCell.title": "Add Write Cell (Table or File)",
@@ -83,5 +87,16 @@
   "command.deleteFolder.title": "Delete Folder",
   "command.moveToFolder.title": "Move to Folder…",
   "command.moveUp.title": "Move Up",
-  "command.moveDown.title": "Move Down"
+  "command.moveDown.title": "Move Down",
+  "config.connections.description": "Your connections, as the DBaser view shows them (it writes this list; you can edit it too). Only the user settings count, never a workspace's. Passwords are **not** here: `secretStorage` only names the ones kept in the secret storage of VS Code, which does not leave the computer. With Settings Sync the connections reach your other computers, and each one asks for the password the first time. To keep them out of the sync, add `dbaser.connections` to `#settingsSync.ignoredSettings#`.",
+  "config.connections.id": "Identifies the connection (its password, history and folder point to it). Leave it out in a connection you write by hand.",
+  "config.connections.name": "Name shown in the tree.",
+  "config.connections.kind": "Database type.",
+  "config.connections.options": "The fields of the connection form (host, port, user, database, ssl, path, files…). Do not write passwords here: they are ignored.",
+  "config.connections.folder": "id of the folder of the tree it is in (dbaser.connectionFolders).",
+  "config.connections.secretStorage": "Which credentials the connection has in the secret storage of VS Code (password, sshPassword, uri, token…): the names, never the values. A computer that does not have one asks for it when connecting.",
+  "config.connectionFolders.description": "The folders of the connection tree. Only the user settings count.",
+  "config.connectionFolders.id": "Identifies the folder (connections and subfolders point to it).",
+  "config.connectionFolders.name": "Folder name.",
+  "config.connectionFolders.parent": "id of the folder this one is in; without it, the top of the tree."
 }

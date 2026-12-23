@@ -17,6 +17,7 @@ All of them are in the Command Palette under the **DBaser** category; many also 
 | Move Up | `dbaser.moveUp` |
 | Move Down | `dbaser.moveDown` |
 | Refresh | `dbaser.refresh` |
+| Refresh Connection | `dbaser.refreshConnection` |
 | Edit Connection | `dbaser.editConnection` |
 | Copy Connection String | `dbaser.copyConnectionString` |
 | Discover Connections (.env files) | `dbaser.discoverConnections` |
@@ -53,6 +54,8 @@ All of them are in the Command Palette under the **DBaser** category; many also 
 | Go to Cell | `dbaser.pipelineObjects.goToCell` |
 | Copy Name | `dbaser.pipelineObjects.copyName` |
 | Show Notebook Pipeline Graph | `dbaser.notebook.showPipeline` |
+| Open with DBaser | `dbaser.openFile` |
+| Choose Sheet… | `dbaser.chooseSheet` |
 | ER Diagram | `dbaser.openDiagram` |
 | Dump Database… | `dbaser.dump` |
 | Clear Query History | `dbaser.clearHistory` |
@@ -68,12 +71,15 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 
 | Setting | Default | What it does |
 |---|---|---|
+| `dbaser.connections` | `[]` | Your connections, as the DBaser view shows them (it writes this list; you can edit it too). Only the user settings count, never a workspace's. Passwords are **not** here: `secretStorage` only names the ones kept in the secret storage of VS Code, which does not leave the computer. With Settings Sync the connections reach your other computers, and each one asks for the password the first time. To keep them out of the sync, add `dbaser.connections` to `settingsSync.ignoredSettings`. |
+| `dbaser.connectionFolders` | `[]` | The folders of the connection tree. Only the user settings count. |
 | `dbaser.maxRows` | `200` | Maximum number of rows a query returns (the rest is discarded and the result is marked as truncated, "200+"). 0 = all rows, up to dbaser.allRowsLimit. The grid's "Limit" button changes this value and reruns the query. |
 | `dbaser.previewRows` | `200` | Rows per page in the data tab and in table previews. 0 = all rows on a single page, up to dbaser.allRowsLimit. The tab's "Per page" button changes this value. |
 | `dbaser.allRowsLimit` | `100000000` | Row cap when "All rows" is chosen (query or data tab): they all stay in the memory of VS Code and of the grid, so a huge table cannot come in whole by accident. |
 | `dbaser.notebookRows` | `200` | Rows in the plain-text and HTML copies of a notebook cell output (the interactive grid shows every row fetched, up to the dbaser.maxRows limit). |
 | `dbaser.notebookPageSize` | `10` | Rows per page in the result grid of notebook outputs (0 = no pages, scroll instead). The pages go over the rows already fetched (the Limit button says how many); sorting and finding cover all of them. Changed from the grid's page-size button too. |
 | `dbaser.pipeline.maxRows` | `1000000` | Notebooks as pipelines: the most rows a node keeps for the other cells (a query on a connection that another cell uses, dbaser.sql() in Python, a table read by Python without pyarrow). A cut result is flagged in the cell output. |
+| `dbaser.pipeline.showStandaloneNodes` | `true` | Pipeline graph: also draw the cells that use no other cell and that no other cell uses (DDL, one-off queries). Also toggled by the "Standalone nodes" checkbox of the graph. |
 | `dbaser.python.path` | `""` | Python interpreter for the notebook Python cells. Empty: the one selected in the Python extension, then py/python (Windows) or python3/python on the PATH. With pandas installed, tables arrive as DataFrames; with pyarrow too, they travel as Parquet (faster, exact types). |
 | `dbaser.ddl.triggers` | `true` | ER diagram DDL: includes the tables' triggers (in PostgreSQL, also the functions they call). |
 | `dbaser.ddl.permissions` | `true` | ER diagram DDL: includes owner, GRANT/DENY and row-level security policies, in a section at the end that can be removed (the script stops if the user/role does not exist at the destination). |

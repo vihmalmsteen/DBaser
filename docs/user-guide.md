@@ -35,6 +35,29 @@
 - **Edit Connection**: opens with the current values. The **stored password is never shown** (nor sent to the page): the field says "saved: type to replace"; blank **keeps** it, and there is a **Remove the saved one** checkbox. An optional field left blank is removed from the connection. Editing the same connection again brings up the tab that is already open.
 - Passwords, tokens and the Mongo string still go **only to VS Code's secret store** (SecretStorage), never to the settings; the tests check this.
 
+### Where connections are kept
+Connections and folders live in the **user settings** of your VS Code profile (`settings.json`), under `dbaser.connections` and `dbaser.connectionFolders`. With **Settings Sync** on, they reach your other computers.
+
+```jsonc
+"dbaser.connections": [
+  {
+    "id": "0b6f…",
+    "name": "Store (production)",
+    "kind": "postgres",
+    "options": { "host": "db.example.com", "port": "5432", "user": "app", "database": "store", "ssl": "prefer" },
+    "secretStorage": ["password"] // which credentials are in the secret storage: the names, never the values
+  }
+]
+```
+
+- **Passwords do not travel.** They stay in each computer's secret storage; `secretStorage` only says which ones the connection has. On a computer that does not have one yet, DBaser **asks when you connect** and keeps it there once the server accepts it. Autocomplete never opens that question, and an AI agent (MCP) gets an error saying what is missing.
+- **MongoDB**: the whole connection string is a secret (it may carry the password), so on the other computer you paste the string again.
+- **Editing by hand** works, and shows up in the tree as soon as you save the file. A new entry only needs `name`, `kind` and `options` (leave `id` out). Changing the address closes that connection's session; renaming it or moving it to another folder does not.
+- With `settings.json` open and **not saved**, VS Code refuses the write: DBaser shows the error and changes nothing.
+- Only the **user** settings count: connections in a project's `.vscode/settings.json` are ignored.
+- Server, user and database names are in that file. To keep them out of the sync, add `dbaser.connections` to `settingsSync.ignoredSettings`.
+- Connections from version 0.1.8 or earlier are moved there the first time this version opens, with a notice. If you updated with VS Code open and used **Restart Extensions**, reload the window first (DBaser shows a button for it): until then VS Code refuses to save connections, and the existing ones keep working.
+
 ### Copy the connection string
 - On the connection row (right-click): **Copy Connection String**. If a password is stored, it asks **Without the password** (first option, recommended: safe to paste into a chat, document or code) or **With the password** (goes to the clipboard as plain text, and the status bar says which of the two was copied). With no stored password, it copies straight away.
 - In the form: **Copy string**, with the **with password** box off by default; it copies what is typed, even before saving.
@@ -67,8 +90,10 @@ Each connection's row tells you what state it is in:
 | **Disconnected** | normal icon, and the description says **where** it is (`MySQL · 127.0.0.1:3306`, `SQLite · app.sqlite`) |
 | **Failed to connect** | red **!**; the tooltip gives the reason (it goes away once it connects) |
 
-- **The row button** (appears on mouse hover) toggles: **Connect** (plug) when it is disconnected and **Disconnect** (unplugged plug) when it is connected. **Connect** opens the session and expands the connection; **Disconnect** closes the session and **collapses the item**, forgetting what it had read. They are also in the context menu.
+- **The first row button** (appears on mouse hover) toggles: **Connect** (plug) when it is disconnected and **Disconnect** (unplugged plug) when it is connected. **Connect** opens the session and expands the connection; **Disconnect** closes the session and **collapses the item**, forgetting what it had read. They are also in the context menu.
 - Expanding a disconnected connection still **connects on its own**, and so does a query that needs the connection. Disconnecting while a query is running **asks first**.
+- The other buttons of the row: **New SQL Query**, **New Notebook**, **Refresh Connection** (only when connected), **Dump Database…** (PostgreSQL, MySQL, SQL Server, SQLite and DuckDB) and **Edit Connection**. The context menu has these and the rest (copy connection string, remove, move…).
+- **Refresh Connection** rereads that connection's tree at every level and **keeps the session**: an open transaction, temporary tables and an in-memory DuckDB stay. A Files connection is the exception: it reconnects, because that is when it reads the files.
 - If the **server drops** the session, the dot disappears within 5 s and the next action reconnects on its own. **Refresh** (panel toolbar) disconnects everything and rereads, keeping the tree open.
 
 ### What the tree shows
@@ -225,6 +250,15 @@ In a data tab — and in the result of a query that reads **one table**, in the 
 - The panel is **read-only** (to edit, *Open in tab*), brings up to 20 rows and reads with one query per record (the same one as *Go to the referenced record*); the target table is read once and reused for a few seconds. It applies where there is a data tab (PostgreSQL, MySQL, SQL Server, SQLite, DuckDB).
 - **In query results** (bottom panel and notebook outputs) the same icon, panel and right-click menu (*Go to the referenced record*, *Referencing records*, **Ctrl+click**) appear when the query is a plain `SELECT` of **one table** — the same analysis as [editing a query result](#editing-a-query-result) — and **every column of the key is in the result**. The primary key is not needed for this: `select cliente_id from pedidos` already peeks at the customer. The table preview in the panel has it too. Columns renamed with `AS` or computed, joins, `UNION` and grouping do not carry the relation.
 
+### Opening a data file from the Explorer
+
+Right-click a Parquet, CSV, TSV, Excel or JSON (`.json`, `.jsonl`, `.ndjson`) file in VS Code's Explorer → **Open with DBaser**. The file opens in this same tab, read-only: filter, sort, paging, copy and export. Several selected files open one tab each. **No connection is added to the tree**: the file is read by a temporary in-memory DuckDB that goes away with the tab.
+
+- When the file changes on disk (a notebook wrote it again), the tab **rereads it**, keeping the filter and the sort.
+- An Excel file opens on its first sheet; with more than one, the **Choose Sheet…** button at the top of the editor opens the others.
+- To open a type with DBaser **by default** when you click it: right-click → **Open With…** → *Configure default editor*. That list also has DBaser for `.txt`.
+- To write SQL over files, or join them, create a **Files** connection ([Creating and editing connections](#creating-and-editing-connections)).
+
 ## The grid: columns, selection, search and value panel
 
 Everything below applies to the results panel, to the data tab **and** to notebook outputs.
@@ -315,7 +349,9 @@ The **Export…** button (results panel and data tabs) or the **DBaser: Export R
 
 ## Database dump
 
-**Dump Database…** (right-click on the connection, on a database or on a schema — the same places as the *ER Diagram*) writes a **SQL script** with the structure and the data, without depending on `pg_dump`, `mysqldump` or any installed program, and it uses the connection as it is (including the SSH tunnel). It works for **PostgreSQL, MySQL/MariaDB, SQL Server, SQLite and DuckDB**.
+**Dump Database…** (the button on the connection's row, or right-click on the connection, a database or a schema) writes a **SQL script** with the structure and the data, without depending on `pg_dump`, `mysqldump` or any installed program, and it uses the connection as it is (including the SSH tunnel). It works for **PostgreSQL, MySQL/MariaDB, SQL Server, SQLite and DuckDB**.
+
+On the row of a connection to a server with several databases (MySQL, SQL Server, PostgreSQL with all databases), it first asks **which database**.
 
 Questions, in this order (the dialogs **do not close when focus changes**):
 1. **What to include**: structure and data (default), structure only, or data only (INSERTs for tables that already exist).
@@ -396,7 +432,7 @@ On table (or view) A: **Select to Compare Data**; on B: **Compare Data with the 
 
 ## Notebooks
 
-**New Notebook** (the connections' title bar, or right-click on the connection): a `.dbnb` file with SQL cells (or Mongo JavaScript / Redis commands, depending on the connection) and text cells (markdown). Each **connection is a "kernel"** in VS Code's list; the chosen one is saved in the file and picked again on open (by id, or by name if the file came from another machine). A cell with several commands shows **one output per command**, and each output is **the same grid as the results panel**: resize and reorder columns, sort, search (Ctrl+F), value panel, zebra rows, selection totals, **Copy all** / copy as…, **Export…**, the **Limit** button and, when the query reads one table with its primary key, **editing and Save** (see [Editing a query result](#editing-a-query-result)). The output opens **right below the cell you just ran**, as tall as its rows (up to a ceiling), and a handle under it changes the height. **Ctrl+Enter** (and the cell's run button, **Shift+Enter**, *Run All*) all do the same thing: run the cell and show the grid under it, never in the bottom panel. A plain HTML table and a text copy (up to `dbaser.notebookRows` rows) stay in the output as alternatives for viewers without the grid (*Change presentation*). An error becomes an error output; executions go into the history. The file stores only the code (no outputs).
+**New Notebook** (the button on the connection's row, or right-click on it): a `.dbnb` file with SQL cells (or Mongo JavaScript / Redis commands, depending on the connection) and text cells (markdown). Each **connection is a "kernel"** in VS Code's list; the chosen one is saved in the file and picked again on open (by id, or by name if the file came from another machine). A cell with several commands shows **one output per command**, and each output is **the same grid as the results panel**: resize and reorder columns, sort, search (Ctrl+F), value panel, zebra rows, selection totals, **Copy all** / copy as…, **Export…**, the **Limit** button and, when the query reads one table with its primary key, **editing and Save** (see [Editing a query result](#editing-a-query-result)). The output opens **right below the cell you just ran**, as tall as its rows (up to a ceiling), and a handle under it changes the height. **Ctrl+Enter** (and the cell's run button, **Shift+Enter**, *Run All*) all do the same thing: run the cell and show the grid under it, never in the bottom panel. A plain HTML table and a text copy (up to `dbaser.notebookRows` rows) stay in the output as alternatives for viewers without the grid (*Change presentation*). An error becomes an error output; executions go into the history. The file stores only the code (no outputs).
 
 ### Notebooks as pipelines
 
@@ -416,7 +452,7 @@ How results travel: a node on a connection that another cell uses brings **all r
 
 Python is the one picked in the Python extension, or `dbaser.python.path`, or `py`/`python` on the PATH (3.8+). With **pyarrow** too, tables travel as Parquet (faster, exact types). Stop (■) interrupts a running Python cell with `KeyboardInterrupt`; if it does not stop in 3 s (a native call), the process is restarted and its variables are lost. *Restart Notebook Python* (notebook toolbar) clears the variables; the nodes' results stay. A notebook that uses any of this is saved as version 2 of the format (older DBaser versions refuse to open it instead of losing the Python cells).
 
-**Graph.** The **Pipeline** tab of the panel (it appears while a `.dbnb` is open; *Show Notebook Pipeline Graph* in the notebook toolbar opens it) has two views. **Graph** draws the open notebook: one node per code cell, an arrow from a node to each cell that uses its result (dashed when what is used is a Python variable), the stripe color says where it runs (connection, Local, Python, write), plus the rows, the state (not run, queued, running, error), the file or table the node writes, and **outdated** (dashed outline) when the cell was edited or something it uses ran again after it. Click goes to the cell; double-click (or Enter) runs it; the bar runs the selected cell **with upstream** (everything it depends on, in notebook order — Shift+Enter), **with downstream**, or everything. Running several cells stops at the first one that fails, since what comes after would use missing or wrong data. Renaming a node also renames it in the cells that use it (Local SQL, Python names and strings, write cells), in one undo step.
+**Graph.** The **Pipeline** tab of the panel (it appears while a `.dbnb` is open; *Show Notebook Pipeline Graph* in the notebook toolbar opens it) has two views. **Graph** draws the open notebook: one node per code cell, an arrow from a node to each cell that uses its result (dashed when what is used is a Python variable), the stripe color says where it runs (connection, Local, Python, write), plus the rows, the state (not run, queued, running, error), the file or table the node writes, and **outdated** (dashed outline) when the cell was edited or something it uses ran again after it. Click goes to the cell; double-click (or Enter) runs it; the bar runs the selected cell **with upstream** (everything it depends on, in notebook order — Shift+Enter), **with downstream**, or everything. Uncheck **Standalone nodes** to hide the cells that use no other cell and that no other cell uses (DDL, one-off queries); **Run all** still runs them, and the choice is kept in `dbaser.pipeline.showStandaloneNodes`. Running several cells stops at the first one that fails, since what comes after would use missing or wrong data. Renaming a node also renames it in the cells that use it (Local SQL, Python names and strings, write cells), in one undo step.
 
 **Objects.** The other view of the Pipeline tab lists the notebook's tables. *Local · DuckDB of the notebook*: every table there, with rows, columns and whose it is — a cell's node, `dbaser.save`, or **no cell** (warning icon: the cell was deleted or renamed, or SQL created it). A table without a cell still answers to its name, so a Local cell that names it reads old data; new node names skip the names of existing tables, and renaming a node to one of them is refused. *Python · variables*: the tables that live in the Python process, whose node or object each one is, and whether a copy is in DuckDB (opening one brings it there). *Written to connections*: the tables the write cells point to and the ones written in this session (`dbaser.write` included), with the columns read from the database when expanded. Each table can be **opened** (local ones in the data tab; written ones as a query in Results), **renamed** (a node's table renames the node, with its references; a written table is renamed in the database, in the same schema, and the write cells follow) and **deleted** (a node's result goes without asking — running the cell brings it back; `dbaser.save` and no-cell tables ask first; a written table is dropped in the database after a confirmation). *Delete Tables Without a Cell* (view toolbar) clears them all.
 

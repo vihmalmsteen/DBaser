@@ -3,12 +3,18 @@ import * as vscode from 'vscode';
 import { downstreamOf, upstreamOf, type PipelineGraph } from '../core/pipelineGraph';
 import { NOTEBOOK_TYPE, type NotebookSupport } from './notebook';
 import { pipelineHtml } from './pipelineHtml';
+import { saveSetting } from './rowLimit';
 
 /** O que a webview recebe: o notebook mostrado (ou nenhum) e o grafo dele. */
 export interface GraphMessage extends PipelineGraph {
   type: 'graph';
   notebook: { uri: string; title: string } | null;
+  /** Desenhar também os nós que não se ligam a nenhum outro (a caixa da barra; configuração `dbaser.pipeline.showStandaloneNodes`). */
+  showStandalone: boolean;
 }
+
+const STANDALONE = 'pipeline.showStandaloneNodes';
+const showStandaloneNodes = () => vscode.workspace.getConfiguration('dbaser').get<boolean>(STANDALONE, true);
 
 /** Contexto que mostra a vista "Pipeline" no painel do DBaser (há um notebook .dbnb aberto). */
 const CONTEXT = 'dbaser.pipelineNotebook';
@@ -23,6 +29,7 @@ export class PipelineView implements vscode.WebviewViewProvider, vscode.Disposab
   private ready = false;
   private notebook?: vscode.NotebookDocument;
   private timer?: ReturnType<typeof setTimeout>;
+  private showStandalone = showStandaloneNodes();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly currentChanged = new vscode.EventEmitter<vscode.NotebookDocument | undefined>();
   /** O notebook mostrado mudou (a vista Objetos acompanha). */
@@ -37,6 +44,11 @@ export class PipelineView implements vscode.WebviewViewProvider, vscode.Disposab
       vscode.window.onDidChangeActiveNotebookEditor((editor) => this.follow(editor?.notebook)),
       notebooks.onDidChangeGraph((nb) => {
         if (nb === this.notebook) this.schedule();
+      }),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (!e.affectsConfiguration(`dbaser.${STANDALONE}`)) return;
+        this.showStandalone = showStandaloneNodes();
+        this.post();
       }),
       vscode.window.tabGroups.onDidChangeTabs(() => {
         if (this.notebook && !this.hasTab(this.notebook)) this.follow(vscode.window.activeNotebookEditor?.notebook, true);
@@ -99,9 +111,10 @@ export class PipelineView implements vscode.WebviewViewProvider, vscode.Disposab
   /** Monta e manda o grafo agora (os testes chamam para não esperar o atraso). */
   post(): GraphMessage {
     const nb = this.notebook;
+    const { showStandalone } = this;
     const message: GraphMessage = nb
-      ? { type: 'graph', notebook: { uri: nb.uri.toString(), title: basename(nb.uri.path) || nb.uri.toString() }, ...this.notebooks.graphOf(nb) }
-      : { type: 'graph', notebook: null, nodes: [], edges: [] };
+      ? { type: 'graph', notebook: { uri: nb.uri.toString(), title: basename(nb.uri.path) || nb.uri.toString() }, showStandalone, ...this.notebooks.graphOf(nb) }
+      : { type: 'graph', notebook: null, showStandalone, nodes: [], edges: [] };
     this.last = message;
     if (this.view && this.ready) void this.view.webview.postMessage(message);
     return message;
@@ -134,6 +147,11 @@ export class PipelineView implements vscode.WebviewViewProvider, vscode.Disposab
         await this.run(nb, [m.id, ...scope]);
         break;
       }
+      case 'pref':
+        if (m.key !== 'showStandalone' || typeof m.value !== 'boolean') break;
+        this.showStandalone = m.value; // já vale para o próximo grafo, mesmo se a configuração não puder ser gravada
+        await saveSetting(STANDALONE, m.value).catch((e) => void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e)));
+        break;
       case 'runAll':
         if (nb) await this.run(nb, this.notebooks.graphOf(nb).nodes.map((n) => n.id));
         break;

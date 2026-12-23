@@ -32,6 +32,8 @@ node_modules/**/examples/**
 .venv/**
 *.kanban.md
 saidas/**
+*.dbnb
+*.parquet
 *.vsix
 .dockerignore
 # opcionais do ssh2 que o npm só instala em Linux, como fonte: sem os scripts de instalação não são compilados e o ssh2 segue sem eles

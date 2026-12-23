@@ -35,6 +35,29 @@
 - **Editar**: abre com os valores atuais. A **senha guardada nunca é mostrada** (nem enviada à página): o campo diz "guardada: digite para trocar"; em branco **mantém**, e há a caixa **Remover a que está guardada**. Campo opcional deixado em branco é removido da conexão. Editar de novo a mesma conexão traz a aba que já está aberta.
 - Senhas, tokens e a string do Mongo continuam indo **só para o cofre de segredos do VS Code** (SecretStorage), nunca para as configurações; os testes conferem isso.
 
+### Onde as conexões ficam
+As conexões e as pastas ficam nas **configurações do usuário** do seu perfil do VS Code (`settings.json`), em `dbaser.connections` e `dbaser.connectionFolders`. Com o **Settings Sync** ligado, elas chegam aos seus outros computadores.
+
+```jsonc
+"dbaser.connections": [
+  {
+    "id": "0b6f…",
+    "name": "Loja (produção)",
+    "kind": "postgres",
+    "options": { "host": "db.exemplo.com", "port": "5432", "user": "app", "database": "loja", "ssl": "prefer" },
+    "secretStorage": ["password"] // quais credenciais estão no cofre: os nomes, nunca os valores
+  }
+]
+```
+
+- **As senhas não viajam.** Ficam no cofre de segredos de cada computador; `secretStorage` só diz quais a conexão tem. No computador que ainda não tem uma delas, o DBaser **pergunta ao conectar** e a guarda ali depois que o servidor aceitar. O autocomplete nunca abre essa pergunta, e um agente de IA (MCP) recebe um erro dizendo o que falta.
+- **MongoDB**: a string de conexão inteira é um segredo (ela pode levar a senha), então no outro computador você cola a string de novo.
+- **Editar à mão** funciona, e aparece na árvore assim que você salva o arquivo. Uma entrada nova só precisa de `name`, `kind` e `options` (deixe o `id` de fora). Mudar o endereço fecha a sessão daquela conexão; renomear ou mudar de pasta, não.
+- Com o `settings.json` aberto e **não salvo**, o VS Code recusa a gravação: o DBaser mostra o erro e não muda nada.
+- Só valem as configurações do **usuário**: conexões no `.vscode/settings.json` de um projeto são ignoradas.
+- Servidor, usuário e nome do banco estão nesse arquivo. Para deixá-los fora da sincronização, ponha `dbaser.connections` em `settingsSync.ignoredSettings`.
+- As conexões da versão 0.1.8 ou anterior são levadas para lá na primeira vez que esta versão abre, com um aviso. Se você atualizou com o VS Code aberto e usou **Reiniciar Extensões**, recarregue a janela antes (o DBaser mostra um botão para isso): até lá o VS Code recusa gravar conexões, e as que já existem continuam funcionando.
+
 ### Copiar a string de conexão
 - Na linha da conexão (botão direito): **Copiar string de conexão**. Se há senha guardada, pergunta **Sem a senha** (primeira opção, recomendada: dá para colar em chat, documento ou código) ou **Com a senha** (vai em texto puro para a área de transferência, e a barra de status avisa qual das duas foi copiada). Sem senha guardada, copia direto.
 - No formulário: **Copiar string**, com a caixa **com a senha** desligada por padrão; copia o que está digitado, mesmo antes de salvar.
@@ -67,8 +90,10 @@ A linha de cada conexão diz em que estado ela está:
 | **Desconectada** | ícone normal e a descrição diz **onde** ela está (`MySQL · 127.0.0.1:3306`, `SQLite · app.sqlite`) |
 | **Falhou ao conectar** | **!** vermelho; o tooltip traz o motivo (some quando conectar) |
 
-- **O botão da linha** (aparece ao passar o mouse) alterna: **Conectar** (plugue) quando está desconectada e **Desconectar** (plugue solto) quando está conectada. **Conectar** abre a sessão e expande a conexão; **Desconectar** fecha a sessão e **fecha o item**, esquecendo o que ele tinha lido. Também estão no menu de contexto.
+- **O primeiro botão da linha** (aparece ao passar o mouse) alterna: **Conectar** (plugue) quando está desconectada e **Desconectar** (plugue solto) quando está conectada. **Conectar** abre a sessão e expande a conexão; **Desconectar** fecha a sessão e **fecha o item**, esquecendo o que ele tinha lido. Também estão no menu de contexto.
 - Expandir uma conexão desconectada continua **conectando sozinha**, e uma consulta que precise da conexão também. Desconectar com uma consulta rodando **pergunta antes**.
+- Os outros botões da linha: **Nova consulta SQL**, **Novo notebook**, **Atualizar conexão** (só conectada), **Fazer dump do banco…** (PostgreSQL, MySQL, SQL Server, SQLite e DuckDB) e **Editar conexão**. O menu de contexto tem esses e o resto (copiar string de conexão, remover, mover…).
+- **Atualizar conexão** relê a árvore daquela conexão em todos os níveis e **mantém a sessão**: uma transação aberta, tabelas temporárias e um DuckDB em memória continuam. A conexão de arquivos é a exceção: ela reconecta, porque é aí que lê os arquivos.
 - Se o **servidor derrubar** a sessão, o ponto some em até 5 s e a próxima ação reconecta sozinha. **Atualizar** (barra do painel) desconecta tudo e relê, mantendo a árvore aberta.
 
 ### O que a árvore mostra
@@ -225,6 +250,15 @@ Numa aba de dados — e no resultado de uma consulta que lê **uma tabela só**,
 - O painel é **somente leitura** (para editar, *Abrir na aba*), traz até 20 linhas e lê com uma consulta por registro (a mesma de *Ir para o registro referenciado*); a tabela de destino é lida uma vez e reaproveitada por alguns segundos. Vale onde há aba de dados (PostgreSQL, MySQL, SQL Server, SQLite, DuckDB).
 - **Em resultados de consulta** (painel inferior e saídas de notebook) aparecem o mesmo ícone, painel e menu do botão direito (*Ir para o registro referenciado*, *Registros que referenciam*, **Ctrl+clique**) quando a consulta é um `SELECT` simples de **uma tabela** — a mesma análise de [editar um resultado de consulta](#editar-um-resultado-de-consulta) — e **todas as colunas da chave estão no resultado**. A chave primária não é necessária para isso: `select cliente_id from pedidos` já espia o cliente. A prévia da tabela no painel também tem. Colunas renomeadas com `AS` ou calculadas, junções, `UNION` e agrupamento não levam a relação.
 
+### Abrir um arquivo de dados pelo Explorer
+
+Botão direito num arquivo Parquet, CSV, TSV, Excel ou JSON (`.json`, `.jsonl`, `.ndjson`) no Explorer do VS Code → **Abrir com o DBaser**. O arquivo abre nesta mesma aba, só leitura: filtro, ordem, páginas, copiar e exportar. Vários arquivos selecionados abrem um em cada aba. **Nenhuma conexão entra na árvore**: quem lê o arquivo é um DuckDB temporário, em memória, que vai embora com a aba.
+
+- Quando o arquivo muda no disco (um notebook gravou de novo), a aba **relê**, com o mesmo filtro e a mesma ordem.
+- Um arquivo do Excel abre na primeira planilha; com mais de uma, o botão **Escolher planilha…**, no alto do editor, abre as outras.
+- Para um tipo abrir com o DBaser **por padrão** ao clicar nele: botão direito → **Abrir Com…** → *Configurar editor padrão*. Essa lista tem o DBaser também para `.txt`.
+- Para escrever SQL sobre arquivos, ou cruzá-los, crie uma conexão de **Arquivos** ([Criar e editar conexões](#criar-e-editar-conexões)).
+
 ## A grade: colunas, seleção, busca e painel de valor
 
 Tudo abaixo vale para o painel de resultados, para a aba de dados **e** para as saídas de notebook.
@@ -315,7 +349,9 @@ Botão **Exportar…** (painel de resultados e abas de dados) ou o comando **DBa
 
 ## Dump do banco
 
-**Fazer dump do banco…** (botão direito na conexão, num banco ou num esquema — os mesmos lugares do *Diagrama ER*) grava um **script SQL** com a estrutura e os dados, sem depender de `pg_dump`, `mysqldump` ou qualquer programa instalado, e usa a conexão como ela é (inclusive o túnel SSH). Vale para **PostgreSQL, MySQL/MariaDB, SQL Server, SQLite e DuckDB**.
+**Fazer dump do banco…** (o botão na linha da conexão, ou botão direito na conexão, num banco ou num esquema) grava um **script SQL** com a estrutura e os dados, sem depender de `pg_dump`, `mysqldump` ou qualquer programa instalado, e usa a conexão como ela é (inclusive o túnel SSH). Vale para **PostgreSQL, MySQL/MariaDB, SQL Server, SQLite e DuckDB**.
+
+Na linha de uma conexão com um servidor de vários bancos (MySQL, SQL Server, PostgreSQL com todos os bancos), pergunta antes **qual banco**.
 
 Perguntas, nesta ordem (as janelas **não fecham ao trocar de foco**):
 1. **O que incluir**: estrutura e dados (padrão), só a estrutura, ou só os dados (INSERTs para tabelas que já existem).
@@ -396,7 +432,7 @@ Na tabela (ou view) A: **Selecionar para comparar dados**; na B: **Comparar dado
 
 ## Notebooks
 
-**Novo notebook** (barra de título das conexões, ou botão direito na conexão): arquivo `.dbnb` com células SQL (ou JavaScript do Mongo / comandos Redis, conforme a conexão) e de texto (markdown). Cada **conexão é um "kernel"** na lista do VS Code; a escolhida fica gravada no arquivo e é reescolhida ao abrir (por id, ou pelo nome se o arquivo veio de outra máquina). Uma célula com vários comandos mostra **uma saída por comando**, e cada saída é **a mesma grade do painel de resultados**: redimensionar e reordenar colunas, ordenar, buscar (Ctrl+F), painel de valor, linhas zebradas, totais da seleção, **Copiar tudo** / copiar como…, **Exportar…**, o botão **Limite** e, quando a consulta lê uma tabela com a chave primária, **edição e Salvar** (veja [Editar um resultado de consulta](#editar-um-resultado-de-consulta)). A saída abre **logo abaixo da célula que você acabou de executar**, com a altura das linhas (até um teto), e uma alça embaixo muda a altura. **Ctrl+Enter** (e o botão de executar da célula, **Shift+Enter**, *Executar tudo*) fazem a mesma coisa: executam a célula e mostram a grade embaixo dela, nunca no painel de baixo. Uma tabela HTML simples e uma cópia em texto (até `dbaser.notebookRows` linhas) ficam na saída como alternativas para quem não tem a grade (*Mudar a apresentação*). Erro vira saída de erro; as execuções entram no histórico. O arquivo guarda só o código (sem saídas).
+**Novo notebook** (o botão na linha da conexão, ou botão direito nela): arquivo `.dbnb` com células SQL (ou JavaScript do Mongo / comandos Redis, conforme a conexão) e de texto (markdown). Cada **conexão é um "kernel"** na lista do VS Code; a escolhida fica gravada no arquivo e é reescolhida ao abrir (por id, ou pelo nome se o arquivo veio de outra máquina). Uma célula com vários comandos mostra **uma saída por comando**, e cada saída é **a mesma grade do painel de resultados**: redimensionar e reordenar colunas, ordenar, buscar (Ctrl+F), painel de valor, linhas zebradas, totais da seleção, **Copiar tudo** / copiar como…, **Exportar…**, o botão **Limite** e, quando a consulta lê uma tabela com a chave primária, **edição e Salvar** (veja [Editar um resultado de consulta](#editar-um-resultado-de-consulta)). A saída abre **logo abaixo da célula que você acabou de executar**, com a altura das linhas (até um teto), e uma alça embaixo muda a altura. **Ctrl+Enter** (e o botão de executar da célula, **Shift+Enter**, *Executar tudo*) fazem a mesma coisa: executam a célula e mostram a grade embaixo dela, nunca no painel de baixo. Uma tabela HTML simples e uma cópia em texto (até `dbaser.notebookRows` linhas) ficam na saída como alternativas para quem não tem a grade (*Mudar a apresentação*). Erro vira saída de erro; as execuções entram no histórico. O arquivo guarda só o código (sem saídas).
 
 ### Notebooks como pipeline
 
@@ -416,7 +452,7 @@ Como os resultados trafegam: um nó numa conexão que outra célula usa traz **t
 
 O Python é o escolhido na extensão Python, ou `dbaser.python.path`, ou `py`/`python` do PATH (3.8+). Com **pyarrow** também, as tabelas trafegam em Parquet (mais rápido, tipos exatos). Parar (■) interrompe uma célula Python com `KeyboardInterrupt`; se ela não parar em 3 s (uma chamada nativa), o processo é reiniciado e as variáveis se perdem. *Reiniciar o Python do notebook* (barra do notebook) apaga as variáveis; os resultados dos nós continuam. Um notebook que usa algo disso é gravado na versão 2 do formato (versões antigas do DBaser recusam abri-lo em vez de perder as células Python).
 
-**Grafo.** A aba **Pipeline** do painel (aparece enquanto há um `.dbnb` aberto; *Mostrar o grafo do pipeline do notebook*, na barra do notebook, abre) tem duas vistas. **Grafo** desenha o notebook aberto: um nó por célula de código, uma seta de um nó para cada célula que usa o resultado dele (tracejada quando o que é usado é uma variável Python), a cor da faixa diz onde roda (conexão, Local, Python, gravação), e ainda as linhas, o estado (não executado, na fila, executando, erro), o arquivo ou a tabela que o nó grava e **desatualizado** (contorno tracejado) quando a célula foi editada ou algo que ela usa rodou de novo depois dela. Clique vai até a célula; duplo clique (ou Enter) executa; a barra executa a célula escolhida **com o que vem antes** (tudo de que ela depende, na ordem do notebook — Shift+Enter), **com o que vem depois**, ou tudo. Executar várias células para na primeira que falha, porque o que vem depois usaria dado ausente ou errado. Renomear um nó também troca o nome nas células que o usam (SQL Local, nomes e strings no Python, células de gravação), num desfazer só.
+**Grafo.** A aba **Pipeline** do painel (aparece enquanto há um `.dbnb` aberto; *Mostrar o grafo do pipeline do notebook*, na barra do notebook, abre) tem duas vistas. **Grafo** desenha o notebook aberto: um nó por célula de código, uma seta de um nó para cada célula que usa o resultado dele (tracejada quando o que é usado é uma variável Python), a cor da faixa diz onde roda (conexão, Local, Python, gravação), e ainda as linhas, o estado (não executado, na fila, executando, erro), o arquivo ou a tabela que o nó grava e **desatualizado** (contorno tracejado) quando a célula foi editada ou algo que ela usa rodou de novo depois dela. Clique vai até a célula; duplo clique (ou Enter) executa; a barra executa a célula escolhida **com o que vem antes** (tudo de que ela depende, na ordem do notebook — Shift+Enter), **com o que vem depois**, ou tudo. Desmarque **Nós avulsos** para esconder as células que não usam nenhuma outra e que nenhuma outra usa (DDL, consultas avulsas); o **Executar tudo** continua rodando essas células, e a escolha fica em `dbaser.pipeline.showStandaloneNodes`. Executar várias células para na primeira que falha, porque o que vem depois usaria dado ausente ou errado. Renomear um nó também troca o nome nas células que o usam (SQL Local, nomes e strings no Python, células de gravação), num desfazer só.
 
 **Objetos.** A outra vista da aba Pipeline lista as tabelas do notebook. *Local · DuckDB do notebook*: todas as tabelas ali, com linhas, colunas e de quem é cada uma — o nó de uma célula, `dbaser.save`, ou **sem célula** (ícone de aviso: a célula foi apagada ou renomeada, ou um SQL a criou). Uma tabela sem célula continua respondendo pelo nome, então uma célula Local que a cite lê dado velho; nomes novos de nó pulam os nomes de tabelas que existem, e renomear um nó para um deles é recusado. *Python · variáveis*: as tabelas que moram no processo Python, de qual nó ou objeto cada uma é, e se há uma cópia no DuckDB (abrir uma a traz para lá). *Gravadas em conexões*: as tabelas para onde as células de gravação apontam e as gravadas nesta sessão (`dbaser.write` incluso), com as colunas lidas do banco ao expandir. Cada tabela pode ser **aberta** (as locais na aba de dados; as gravadas como consulta nos Resultados), **renomeada** (a de um nó renomeia o nó, com as citações; a gravada é renomeada no banco, no mesmo esquema, e as células de gravação acompanham) e **apagada** (o resultado de um nó sai sem perguntar — executar a célula traz de volta; `dbaser.save` e sem célula perguntam antes; a gravada é apagada no banco depois de confirmar). *Apagar tabelas sem célula* (barra da vista) limpa todas.
 

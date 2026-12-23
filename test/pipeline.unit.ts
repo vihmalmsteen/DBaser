@@ -289,6 +289,12 @@ describe('disposição do grafo (media/pipelinelogic.js)', () => {
     assert.deepEqual(L.layout(nodes, edges), out);
     assert.ok(out.width > solto.x + solto.w && out.height >= b.y + b.h);
   });
+  it('nós avulsos: os que não têm nenhuma aresta (citar a si mesmo não conta)', () => {
+    const nodes = [n('ddl', 0), n('df_1', 1), n('grava', 2, { engine: 'write' }), n('x', 3)];
+    const edges = [{ from: 'df_1', to: 'grava', via: 'node' }, { from: 'x', to: 'x', via: 'node' }];
+    assert.deepEqual([...L.standalone(nodes, edges)], ['ddl', 'x']);
+    assert.deepEqual([...L.standalone(nodes, [])], ['ddl', 'df_1', 'grava', 'x']);
+  });
   it('ciclo (duas células que se citam) não trava; aresta para trás dá a volta por baixo', () => {
     const out = L.layout([n('x', 0), n('y', 1)], [{ from: 'x', to: 'y', via: 'node' }, { from: 'y', to: 'x', via: 'node' }]);
     assert.ok(out.pos.x && out.pos.y);

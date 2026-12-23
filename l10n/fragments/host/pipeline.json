@@ -70,6 +70,8 @@
   "Run all": "Executar tudo",
   "Run every cell, in order": "Executa todas as células, em ordem",
   "Fit the graph to the panel": "Ajusta o grafo ao painel",
+  "Standalone nodes": "Nós avulsos",
+  "Show the cells that use no other cell and that no other cell uses (DDL, one-off queries). Hidden ones still run with \"Run all\".": "Mostra as células que não usam nenhuma outra e que nenhuma outra usa (DDL, consultas avulsas). As escondidas continuam rodando no \"Executar tudo\".",
   "The color of the stripe says where the node runs": "A cor da faixa diz onde o nó roda",
   "connection": "conexão",
   "write": "gravação",

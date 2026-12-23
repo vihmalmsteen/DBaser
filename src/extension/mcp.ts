@@ -7,6 +7,7 @@ import { mcpUrl, startMcpHttpServer, type RunningMcpServer } from '../core/mcpSe
 import { callMcpTool, MCP_INSTRUCTIONS, MCP_TOOLS, type McpHost, type McpRunInfo } from '../core/mcpTools';
 import type { ConnectionConfig, Driver } from '../core/types';
 import type { QueryRunner } from './runner';
+import { setState } from './state';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Servidor MCP do DBaser no VS Code: liga/desliga pela configuração `dbaser.mcp.enabled`, guarda o token no cofre do VS Code,
@@ -135,7 +136,7 @@ export class McpSupport implements vscode.Disposable {
   /** Troca as conexões liberadas e fecha as sessões do MCP das que saíram. */
   async share(ids: string[]): Promise<void> {
     const before = this.sharedIds();
-    await this.deps.context.globalState.update(SHARED_KEY, ids);
+    await setState(this.deps.context.globalState, SHARED_KEY, ids);
     for (const id of before) if (!ids.includes(id)) await this.deps.manager.closeLane(LANE, id);
     this.render();
   }

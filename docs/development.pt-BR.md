@@ -96,6 +96,7 @@ src/core        sem `vscode` — roda em Node puro (testes, o servidor MCP, uma 
   mcpExport.ts    export_query: onde um arquivo pode ser gravado (dentro do workspace, só extensões de dados) e a gravação atômica em cada formato
   compare.ts      comparar dados entre bancos, texto de diferenças, script de sincronização
   tunnel.ts       túnel SSH (ssh2): chave do servidor, sonda do destino, porta local · mongoUri.ts · fields.ts (campos condicionais)
+  connectionSettings.ts  ler as conexões e pastas do settings.json (escritas à mão, ou vindas de outro computador)
   connectionDraft.ts  o formulário em lógica pura: valida, separa configuração e segredos, sugere o nome · connectionUrl.ts: ler e montar strings de conexão · envDiscovery.ts: achar conexões em variáveis de ambiente (.env)
   notebook.ts     arquivo .dbnb e saídas HTML/texto das células (as alternativas à grade)
   selectSource.ts · resultTable.ts · resultEdit.ts   resultado de consulta editável: de que tabela um SELECT lê e como cada coluna do resultado corresponde a ela (puro), como achar a tabela no catálogo de cada banco e as alterações traduzidas para as colunas da tabela, o formato enviado à grade
@@ -109,7 +110,7 @@ src/drivers     um arquivo por banco; `index.ts` registra as fábricas
   mongoReadOnly.ts                             o conjunto fechado de scripts do shell que o MCP executa sem perguntar (árvore conferida com o acorn)
   databricks.ts                                SDK injetável (para os testes)
 src/extension   cola com o VS Code: árvore, dump (dumpCommand.ts), formulário de conexão (connectionForm.ts + connectionHtml.ts; criar/editar/descobrir/copiar string), executor, vínculo editor↔conexão, painel de resultados,
-                abas de dados (tableView.ts), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
+                abas de dados (tableView.ts), arquivos de dados abertos pelo Explorer (fileEditor.ts: um editor personalizado que põe uma aba de dados no painel que o VS Code dá), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
                 notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts),
                 servidor MCP (mcp.ts: liga/desliga, token, provedor do Copilot, `claude mcp add`, diálogo de aprovação)
 renderer        o renderizador das saídas de notebook (index.mjs): empacotado pelo esbuild em out/notebookRenderer.js, monta a mesma grade (media/results.js) num ShadowRoot por saída
@@ -133,7 +134,8 @@ O formulário de "Nova conexão"/"Editar conexão" é gerado dos `fields`, entã
 - **Números e datas sem perda.** Inteiros de 64 bits e decimais chegam à UI como texto; datas e horas chegam como o servidor as escreve (sem deslocar fuso). O grid alinha à direita pelo *tipo* da coluna.
 - **SQLite em processo filho.** `node:sqlite` (embutido no Node do VS Code, sem módulo nativo) é síncrono: no host de extensões, uma consulta longa travaria o VS Code todo e não teria como cancelar. Cancelar = matar o processo. Exige VS Code recente (testado na 1.149, Node 24).
 - **Carregamento preguiçoso.** Cada biblioteca de banco só é carregada na primeira conexão daquele tipo (o `tedious` sozinho leva ~160 ms): importar a extensão leva ~40 ms e não carrega nenhuma. O SDK do Databricks e a API do DuckDB ficam fora do bundle principal, em `out/vendor/`.
-- **Senhas e strings de conexão** vão para o `SecretStorage` do VS Code; a configuração (sem segredos) fica em `globalState`.
+- **Senhas e strings de conexão** vão para o `SecretStorage` do VS Code; a configuração (sem segredos) fica no `settings.json` do usuário (`dbaser.connections`, `dbaser.connectionFolders`), e o Settings Sync a leva. Cada conexão anota os **nomes** dos segredos que tem (`secretStorage`): é assim que outro computador sabe que precisa perguntar. O arquivo muda por fora (outra janela, à mão, a sincronização): o `ConnectionManager.reload` adota o que mudou e só fecha as sessões cujo endereço mudou; uma gravação que falha é desfeita. Só o valor do usuário é lido, então um repositório não traz conexões.
+- **O `globalState` pode perder uma gravação**: o VS Code guarda todas as chaves da extensão num bloco só e devolve cada gravação, e o eco de uma anterior (o histórico grava a cada consulta) desfaz uma posterior. O que não pode sumir passa pelo `setState` (`src/extension/state.ts`), que confere e grava de novo.
 - **Tarefas do VS Code** (`.vscode/tasks.json`) são do tipo `process`, sem shell: um perfil de terminal com `-NoExit -Command …` quebra tarefas `npm`/shell.
 - **Resultados no painel inferior** (WebviewView), como num cliente SQL; **dados de tabela em abas** (WebviewPanel), porque ali há edição pendente que não pode sumir quando outra consulta roda no painel.
 - **Edição por literais, não parâmetros.** `Driver.execute` recebe só texto; os valores viram literais do dialeto, com o tipo da coluna decidindo o que sai sem aspas (e só se casar com um formato numérico estrito).

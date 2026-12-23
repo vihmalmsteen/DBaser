@@ -1,0 +1,11 @@
+{
+  "The credentials of this connection are saved on another computer, not on this one ({0}). Connect to it from the DBaser tree and type them.": "As credenciais desta conexão estão guardadas em outro computador, não neste ({0}). Conecte por ela na árvore do DBaser e digite-as.",
+  "This connection came from another computer, and passwords do not travel with it. Type it once: it is kept in the secret storage of this one.": "Esta conexão veio de outro computador, e as senhas não viajam junto. Digite uma vez: ela fica no cofre de segredos deste.",
+  "DBaser could not move your connections to the user settings ({0}). They keep working, and DBaser tries again next time.": "O DBaser não conseguiu levar as suas conexões para as configurações do usuário ({0}). Elas continuam funcionando, e o DBaser tenta de novo na próxima vez.",
+  "DBaser was updated with this window open, and VS Code only lets it save connections after the window is reloaded. Run \"Developer: Reload Window\" and try again.": "O DBaser foi atualizado com esta janela aberta, e o VS Code só deixa gravar conexões depois de recarregar a janela. Rode \"Desenvolvedor: Recarregar Janela\" e tente de novo.",
+  "Reload the window to finish updating DBaser. Until then your connections keep working, but they cannot be added, edited or removed.": "Recarregue a janela para terminar de atualizar o DBaser. Até lá as suas conexões continuam funcionando, mas não dá para criar, editar nem remover.",
+  "Reload Window": "Recarregar Janela",
+  "Open settings.json": "Abrir settings.json",
+  "Your DBaser connections are now in your user settings (dbaser.connections), so Settings Sync can take them to your other computers. Passwords stay in the secret storage of this one.": "As suas conexões do DBaser agora ficam nas configurações do usuário (dbaser.connections), e o Settings Sync pode levá-las aos seus outros computadores. As senhas continuam no cofre de segredos deste.",
+  "Which database?": "Qual banco?"
+}

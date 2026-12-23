@@ -35,7 +35,7 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 
 ## Highlights
 
-- **One client, many sources.** PostgreSQL, MySQL / MariaDB, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks, and CSV, Excel, Parquet and JSON files (through an embedded DuckDB, so you can join files with plain SQL).
+- **One client, many sources.** PostgreSQL, MySQL / MariaDB, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks, and CSV, Excel, Parquet and JSON files (through an embedded DuckDB, so you can join files with plain SQL). **Open with DBaser** in the Explorer shows a data file in the grid, without creating a connection.
 - **A tree that tells you what is where.** Folders by object type (tables, views, functions, types, triggers…) with counts, sizes and estimated rows, a green dot and the server version when connected, and a one-click connect/disconnect.
 - **Query editors per language.** SQL, a `mongosh`-style shell for MongoDB and `redis-cli`-style commands for Redis; `Ctrl+Enter` runs the statement under the cursor; autocomplete reads your live schema; `EXPLAIN` opens the plan beside the editor; history and unsaved queries survive a restart.
 - **A results grid that gets out of the way.** Virtualized (tens of thousands of rows are fine), resizable and reorderable columns, sorting, `Ctrl+F` search, a value panel for long text and JSON, exact sums over selections, copy as 12 formats and export to CSV, Excel, Parquet, JSON, Markdown, HTML, XML and SQL.
@@ -101,7 +101,7 @@ Open the folder in VS Code and press **F5**: a second window opens with DBaser l
 1. **Add a connection.** Open the **DBaser** view in the activity bar and click **+**. Pick the database type, or paste a connection string (`postgresql://user:pass@host/db`, `mongodb+srv://…`, `redis://…`) and press Enter. **Test** checks it without saving anything. DBaser can also find connections in your project's `.env` files (**Discover Connections**).
 2. **Explore.** Expand the connection to see schemas, tables, views, functions and more. A table's button opens **Open Data**: an editable tab with filter, sort and paging. Right-click a schema for **ER Diagram** or **Dump Database…**.
 3. **Query.** Use the new-query button on the connection, type some SQL and press **Ctrl+Enter** (it runs the selection, or the statement under the cursor). Results appear in the **DBaser** panel. If the query reads one table and includes its primary key, you can edit the cells right there.
-4. **Notebook.** Right-click a connection → **New Notebook**, write a query in a cell and run it: the grid opens below the cell.
+4. **Notebook.** Use the **New Notebook** button on the connection, write a query in a cell and run it: the grid opens below the cell.
 
 ![Opening a table from the tree and editing a cell](assets/dbaser_edit_data_demo.gif)
 
@@ -114,7 +114,7 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - A **form in an editor tab** (it does not close when you switch windows, so you can copy long values from elsewhere), with fields that appear only when they apply (SSH, key or password, SSL).
 - **Paste a connection string** for any type, **copy it back** (with or without the password), and **discover connections** from `.env` files (URLs, `DB_*`, `POSTGRES_*`, `PG*`, Laravel and Docker variables).
 - **SSH tunnel** with key, password or SSH agent, with the host key confirmed on first use.
-- Passwords, tokens and Mongo URIs are kept in VS Code's **secret storage**.
+- Connections live in your **user settings**, so Settings Sync takes them to your other computers. Passwords, tokens and Mongo URIs stay in VS Code's **secret storage**: a new computer asks for them the first time.
 - See [Creating and editing connections](docs/user-guide.md#creating-and-editing-connections) and [SSH tunnel](docs/user-guide.md#ssh-tunnel).
 
 ### Explore

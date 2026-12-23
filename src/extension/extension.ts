@@ -2,6 +2,7 @@ import './i18nSetup'; // first: plugs the translator in before the other modules
 import { resolve as resolvePath } from 'node:path';
 import * as vscode from 'vscode';
 import { ConnectionManager, scopedId } from '../core/connections';
+import { dumpFlavor } from '../core/dump';
 import { t, tn } from '../core/i18n';
 import { splitStatements, statementAt } from '../core/sql';
 import type { NodeRef, QueryResult } from '../core/types';
@@ -10,6 +11,7 @@ import { builtinFactories } from '../drivers';
 import { CompletionProvider } from './completion';
 import { DataCompare } from './compareView';
 import { ErdPanels } from './erdView';
+import { FileEditors } from './fileEditor';
 import { EditorBindings } from './editorBindings';
 import { Exporter } from './exporter';
 import { GRID_PREF_KEYS } from './gridMessages';
@@ -31,8 +33,10 @@ import { GridRelations, type FilterFn } from './relations';
 import { ConnectionsTree, type TreeElement } from './tree';
 import { buildConnectionString, hasPasswordInString } from '../core/connectionUrl';
 import { ConnectionForms } from './connectionForm';
+import { askMissingSecrets, moveToSettings } from './connectionSync';
 import { dumpCommand } from './dumpCommand';
 import { ResultCommit } from './resultCommit';
+import { invalidateEditCache } from './resultEdit';
 import { PipelineView } from './pipelineView';
 import { PipelineObjects } from './pipelineObjects';
 
@@ -63,6 +67,8 @@ export interface DbaserApi {
   resultsTest(op: Record<string, unknown>, wait?: 'ack' | 'reply'): Promise<Record<string, any>>;
   /** Cópia das consultas sem nome que ainda não foram salvas (ver UnsavedQueries). */
   unsaved: UnsavedQueries;
+  /** Os arquivos de dados abertos com o DBaser (Explorer). Usado pelos testes. */
+  fileEditors: FileEditors;
   /** O formulário de nova/editar conexão (as abas abertas; os testes mandam mensagens a elas). */
   forms: ConnectionForms;
   /** A conexão que a pessoa ligou a um editor (só a escolha dela, sem o palpite da única conexão SQL). Usado pelos testes. */
@@ -75,7 +81,9 @@ let manager: ConnectionManager | undefined;
 let unsavedQueries: UnsavedQueries | undefined;
 
 export function activate(context: vscode.ExtensionContext): DbaserApi {
-  const mgr = new ConnectionManager(new VsCodeConnectionStore(context), builtinFactories);
+  const store = new VsCodeConnectionStore(context);
+  const mgr = new ConnectionManager(store, builtinFactories);
+  mgr.askSecrets = askMissingSecrets;
   manager = mgr;
 
   const results = new ResultsView(context.extensionUri);
@@ -156,6 +164,9 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
     onRows: (tab, request) => exporter.tabRows(tab, request),
   });
 
+  // arquivos de dados do Explorer abertos com o DBaser, na aba de dados
+  const fileEditors = new FileEditors({ manager: mgr, runner, tabs: tableTabs });
+
   // arrastar e soltar organiza conexões e pastas; várias de uma vez (Ctrl/Shift+clique)
   const treeView = vscode.window.createTreeView('dbaser.connections', { treeDataProvider: tree, showCollapseAll: true, dragAndDropController: tree, canSelectMany: true });
   const liveness = setInterval(() => mgr.checkLiveness(), 5000);
@@ -215,6 +226,29 @@ ${out.text}
     vscode.window.setStatusBarMessage(t('$(sync~spin) DBaser: requesting the plan…'), work);
     await work;
   };
+  /**
+   * O que o dump pedido na linha da conexão pega: ela mesma quando é um banco só (SQLite, DuckDB); num servidor, o banco que ela mostra,
+   * ou o que a pessoa escolher entre eles.
+   */
+  const dumpScope = async (el: TreeElement & { type: 'connection' }): Promise<TreeElement | undefined> => {
+    const { config } = el;
+    const erdMode = mgr.factoryFor(config.kind)?.erd;
+    if (erdMode === 'root' || erdMode === 'both' || !dumpFlavor(config.kind)) return el; // sem dump: quem avisa é o dumpCommand
+    const children = await vscode.window.withProgress({ location: { viewId: 'dbaser.connections' } }, () => tree.getChildren(el));
+    const failed = children.find((e) => e.type === 'error');
+    if (failed?.type === 'error') {
+      void vscode.window.showErrorMessage(t('Could not connect to "{0}": {1}', config.name, failed.message));
+      return undefined;
+    }
+    // no MySQL cada banco é um "esquema"
+    const databases = children.flatMap((e) => (e.type === 'node' && (e.node.ref.kind === 'database' || e.node.ref.kind === 'schema') ? [e] : []));
+    if (databases.length <= 1) return databases[0] ?? el;
+    const pick = await vscode.window.showQuickPick(
+      databases.map((e) => ({ label: `$(database) ${e.node.label}`, description: e.node.description, el: e })),
+      { title: t('Dump of {0}', config.name), placeHolder: t('Which database?') },
+    );
+    return pick?.el;
+  };
   const connectionIdOf = (el?: TreeElement) =>
     el?.type === 'connection' ? el.config.id : el?.type === 'node' ? (el.node.scope ? scopedId(el.connectionId, el.node.scope) : el.connectionId) : undefined;
 
@@ -232,6 +266,10 @@ ${out.text}
     pipelineView,
     pipelineObjects,
     erd,
+    fileEditors,
+    vscode.window.registerCustomEditorProvider(FileEditors.viewType, fileEditors, { webviewOptions: { retainContextWhenHidden: true } }),
+    cmd('dbaser.openFile', (uri?: vscode.Uri, selected?: readonly vscode.Uri[]) => fileEditors.open(selected?.length ? selected : uri ? [uri] : [])),
+    cmd('dbaser.chooseSheet', (uri?: vscode.Uri) => fileEditors.chooseSheet(uri)),
     vscode.workspace.registerTextDocumentContentProvider(PlanDocs.scheme, plans),
     mgr.onDidChange(syncContext),
     // preferências da grade (linhas zebradas): valem para o painel e para todas as abas de dados abertas
@@ -336,6 +374,18 @@ ${out.text}
       // Derruba conexões vivas para que o refresh enxergue mudanças feitas fora (arquivos recriados, schema alterado).
       await tree.reload();
       completion.invalidate();
+    }),
+    cmd('dbaser.refreshConnection', async (el: TreeElement) => {
+      if (el?.type !== 'connection') return;
+      const { id, kind } = el.config;
+      // a conexão de arquivos reconecta para reler os arquivos: com uma consulta rodando, isso a interromperia
+      if (kind === 'files' && runner.isBusy(id)) {
+        void vscode.window.showWarningMessage(t('A query is already running on this connection.'));
+        return;
+      }
+      await tree.refreshConnection(id);
+      completion.invalidate(id);
+      if (mgr.status(id) === 'connected') invalidateEditCache(await mgr.driver(id));
     }),
     cmd('dbaser.editConnection', (el: TreeElement) => {
       if (el?.type === 'connection') forms.openEdit(el.config);
@@ -453,9 +503,10 @@ ${out.text}
       const whole = el.type !== 'node' || !!el.node.scope || (el.node.ref.kind === 'database' && el.node.ref.path.length === 0);
       erd.open(id, whole ? undefined : (el as { node: { ref: NodeRef } }).node.ref);
     }),
-    cmd('dbaser.dump', async (el: TreeElement) => {
+    cmd('dbaser.dump', async (clicked: TreeElement) => {
+      const el = clicked?.type === 'connection' ? await dumpScope(clicked) : clicked;
       const id = connectionIdOf(el);
-      if (!id) return;
+      if (!el || !id) return;
       // o mesmo escopo do diagrama ER: a conexão, um banco/esquema, ou o banco inteiro de uma sessão com escopo
       const whole = el.type !== 'node' || !!el.node.scope || (el.node.ref.kind === 'database' && el.node.ref.path.length === 0);
       const base = mgr.get(id)?.name ?? '';
@@ -494,6 +545,7 @@ ${out.text}
     }),
   );
 
+  void moveToSettings(store, mgr);
   unsaved.start(); // recupera as consultas sem nome que o VS Code não guardou (ver UnsavedQueries)
 
   return {
@@ -516,6 +568,7 @@ ${out.text}
     resultsTestState: () => results.testState,
     resultsTest: (op, wait) => results.test(op, wait),
     unsaved,
+    fileEditors,
     forms,
     bindingOf: (doc) => bindings.explicit(doc),
     mcp,

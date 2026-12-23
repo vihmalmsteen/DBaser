@@ -473,7 +473,8 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function viewName(base: string): string {
+/** O nome da view de um arquivo (ou de `arquivo.Planilha`). */
+export function viewName(base: string): string {
   return base.replace(/[^\p{L}\p{N}_]+/gu, '_').replace(/^_+|_+$/g, '') || 'arquivo';
 }
 
