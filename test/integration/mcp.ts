@@ -1,6 +1,8 @@
 // Servidor MCP dentro do VS Code real: liga pela configuração, atende só as conexões liberadas, leitura roda direto, escrita passa
 // pelo diálogo modal (simulado aqui: recusar e aprovar), o que o agente executa entra no histórico marcado e desligar fecha a porta.
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { DbaserApi } from '../../src/extension/extension';
@@ -80,6 +82,28 @@ export async function mcpTests(api: DbaserApi, dir: string): Promise<void> {
     const count = await api.runSql(shop.id, 'select count(*) from itens');
     assert.deepEqual(count?.rows, [[3]]);
     step('MCP: escrita espera o diálogo; recusada não roda, aprovada roda');
+
+    // export_query: dentro da pasta aberta grava direto; fora dela passa pelo diálogo (simulado)
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    assert.ok(folder, 'o VS Code de teste abre com uma pasta');
+    dialogs.length = 0;
+    const exported = await call('export_query', { connection: 'mcp-loja', query: 'select nome from itens order by id', path: 'mcp/itens.csv' });
+    assert.equal(exported.isError, false, exported.text);
+    assert.equal(readFileSync(join(folder, 'mcp', 'itens.csv'), 'utf8'), 'nome\r\na\r\nb\r\nc\r\n');
+    assert.deepEqual(dialogs, []);
+    const outsidePath = join(tmpdir(), `dbaser-mcp-fora-${Date.now()}.json`);
+    answer = undefined;
+    const refusedOutside = await call('export_query', { connection: 'mcp-loja', query: 'select nome from itens', path: outsidePath });
+    assert.ok(refusedOutside.isError && /outside the workspace/.test(refusedOutside.text), refusedOutside.text);
+    assert.match(dialogs[0] ?? '', /outside the workspace/);
+    assert.equal(existsSync(outsidePath), false);
+    answer = 'Save';
+    const saved = await call('export_query', { connection: 'mcp-loja', query: 'select nome from itens', path: outsidePath });
+    assert.equal(saved.isError, false, saved.text);
+    assert.equal((JSON.parse(readFileSync(outsidePath, 'utf8')) as unknown[]).length, 3);
+    rmSync(outsidePath, { force: true });
+    rmSync(join(folder, 'mcp'), { recursive: true, force: true });
+    step('MCP: export_query grava na pasta aberta; fora dela, só com a aprovação');
 
     await config.update('enabled', false, vscode.ConfigurationTarget.Global);
     await waitFor('o servidor MCP desligar', () => api.mcp.status.kind === 'off');

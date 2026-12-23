@@ -289,7 +289,7 @@ describe('servidor HTTP', () => {
   it('lista as ferramentas e as instruções', async () => {
     const client = await connectClient();
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ['describe_table', 'explain', 'list_connections', 'list_objects', 'run_query']);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['describe_table', 'explain', 'export_query', 'list_connections', 'list_objects', 'run_query']);
     assert.match(client.getInstructions() ?? '', /list_connections/);
     await client.close();
   });

@@ -93,6 +93,7 @@ src/core        sem `vscode` — roda em Node puro (testes, o servidor MCP, uma 
   explain.ts      texto do plano de execução, "só lê?" para o ANALYZE
   readOnly.ts     "este comando só lê?" para SQL e Redis, e o modo só leitura de sessão de cada banco (usados pelo servidor MCP)
   mcpTools.ts · mcpServer.ts   ferramentas do MCP sobre uma interface de host (conexões liberadas, sessão do MCP, aprovação) e o servidor HTTP (127.0.0.1, token, checagem do Host)
+  mcpExport.ts    export_query: onde um arquivo pode ser gravado (dentro do workspace, só extensões de dados) e a gravação atômica em cada formato
   compare.ts      comparar dados entre bancos, texto de diferenças, script de sincronização
   tunnel.ts       túnel SSH (ssh2): chave do servidor, sonda do destino, porta local · mongoUri.ts · fields.ts (campos condicionais)
   connectionDraft.ts  o formulário em lógica pura: valida, separa configuração e segredos, sugere o nome · connectionUrl.ts: ler e montar strings de conexão · envDiscovery.ts: achar conexões em variáveis de ambiente (.env)

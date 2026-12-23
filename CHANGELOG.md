@@ -2,6 +2,12 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
+## [0.1.8] - 2026-12-23
+
+### Added
+
+- **MCP `export_query`**: an agent can save a query's whole result to a file (CSV, TSV, JSON, JSONL, Excel, Parquet) and get back only the path, row count, columns and a short preview, so big results no longer have to pass through its context. Up to `dbaser.exportMaxRows` rows; data extensions only; a relative path starts at the open folder, a path outside it asks you, and an existing file is only replaced on request. `run_query` points to it when a result is cut. `preview_rows` sets the preview (3 rows by default, up to 10); with `0` no row values reach the agent, for tables with personal data.
+
 ## [0.1.7] - 2026-12-21
 
 ### Added
