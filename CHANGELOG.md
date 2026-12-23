@@ -2,11 +2,16 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
+## [0.1.8] - 2026-12-23
+
+### Added
+
+- **MCP `export_query`**: an agent can save a query's whole result to a file (CSV, TSV, JSON, JSONL, Excel, Parquet) and get back only the path, row count, columns and a short preview, so big results no longer have to pass through its context. Up to `dbaser.exportMaxRows` rows; data extensions only; a relative path starts at the open folder, a path outside it asks you, and an existing file is only replaced on request. `run_query` points to it when a result is cut. `preview_rows` sets the preview (3 rows by default, up to 10); with `0` no row values reach the agent, for tables with personal data.
+
 ## [0.1.7] - 2026-12-21
 
 ### Added
 
-- **MCP `export_query`**: an agent can save a query's whole result to a file (CSV, TSV, JSON, JSONL, Excel, Parquet) and get back only the path, row count, columns and a 3-row preview, so big results no longer have to pass through its context. Up to `dbaser.exportMaxRows` rows; data extensions only; a relative path starts at the open folder, a path outside it asks you, and an existing file is only replaced on request. `run_query` points to it when a result is cut.
 - **Linux x64 package** (`dbaser-linux-x64-<version>.vsix`, glibc): built and tested on Linux (unit tests, and the integration, pipeline and folder suites in a real VS Code for Linux), published alongside the Windows one. `npm run package:linux-x64` builds it from Windows through Docker.
 - **MCP server for AI agents** (off by default; **DBaser: MCP Server…**): Claude Code and GitHub Copilot can list the connections you share, browse their objects, describe tables, run queries and get execution plans. Reads run right away; a command that may change data or schema opens a dialog with the whole command and runs only if you approve. In PostgreSQL, MySQL and SQLite the agent's session is also in the database's own read-only mode for reads. The server listens only on `127.0.0.1` with a token, uses a session separate from yours, logs every call to the **DBaser MCP** output and puts what it runs in the query history marked `MCP`. Copilot finds it by itself; **Connect Claude Code to the MCP Server** runs `claude mcp add` for you. Settings: `dbaser.mcp.enabled`, `dbaser.mcp.port`, `dbaser.mcp.maxRows`.
 

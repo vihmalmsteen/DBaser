@@ -172,6 +172,25 @@ describe('export_query', () => {
     assert.deepEqual(asked, []); // leitura: não pergunta
   });
 
+  it('preview_rows: 0 não devolve nenhum valor das linhas, só as colunas', async () => {
+    const r = await call({ query: 'select cpf, nome from clientes order by id', path: 'saida/sem-amostra.csv', preview_rows: 0 });
+    assert.equal(r.isError, undefined, r.text);
+    assert.equal('preview' in r.out!, false);
+    assert.doesNotMatch(r.text, /cliente 1|00000000001/);
+    assert.deepEqual([r.out!.rows, r.out!.columns.length], [1000, 2]);
+    assert.equal(readFileSync(join(workspace, 'saida', 'sem-amostra.csv'), 'utf8').trimEnd().split('\r\n').length, 1001); // o arquivo sai inteiro
+  });
+
+  it('preview_rows: 3 por padrão, o pedido até 10; valor inválido é recusado antes de rodar', async () => {
+    const rows = async (preview_rows?: unknown) => (await call({ query: 'select id from clientes', path: 'saida/amostra.csv', overwrite: true, preview_rows })).out!.preview.length;
+    assert.deepEqual([await rows(), await rows(5), await rows(99)], [3, 5, 10]);
+    for (const bad of ['0', -1, null, false]) {
+      const r = await call({ query: 'select cpf from clientes', path: 'saida/invalido.csv', preview_rows: bad });
+      assert.ok(r.isError && /preview_rows/.test(r.text), `${JSON.stringify(bad)}: ${r.text}`);
+    }
+    assert.equal(existsSync(join(workspace, 'saida', 'invalido.csv')), false);
+  });
+
   it('o limite de linhas corta e avisa', async () => {
     const r = await call({ query: 'select id from clientes', path: 'saida/poucos.parquet', max_rows: 10 });
     assert.deepEqual([r.out!.rows, r.out!.truncated], [10, true]);

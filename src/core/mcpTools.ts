@@ -72,6 +72,9 @@ export interface McpHost {
 export class McpToolError extends Error {}
 
 const DEFAULT_ROWS = 100;
+/** Linhas de amostra na resposta do export_query: o padrão e o máximo (0 = nenhuma: nada dos dados passa pelo agente). */
+const PREVIEW_ROWS = 3;
+const MAX_PREVIEW_ROWS = 10;
 /**
  * Sessões (drivers) do MCP com uma transação aberta por um script que a pessoa aprovou (`BEGIN; UPDATE…` sem COMMIT). O modo só
  * leitura de sessão não vale para uma transação que já começou, então enquanto ela estiver aberta TUDO pede confirmação. Ligado ao
@@ -165,7 +168,7 @@ export const MCP_TOOLS: McpToolDef[] = [
     title: 'Export a query to a file',
     description:
       'Run a query and save its WHOLE result to a file on the user\'s machine, without sending the rows back: returns only the path, ' +
-      'row count, columns and a 3-row preview. Use it when the result is too big to read here (run_query cuts at max_rows) or when ' +
+      'row count, columns and a short preview (preview_rows). Use it when the result is too big to read here (run_query cuts at max_rows) or when ' +
       'the user wants a file, then work with the file. Formats by extension: ' + EXPORT_EXTENSIONS.join(', ') + ' (.xlsx and .parquet keep ' +
       'column types; text stays text, so leading zeros survive). A relative path is relative to the VS Code workspace folder; a path ' +
       'outside it asks the user. An existing file is only replaced with overwrite: true. Same rules as run_query: reads run, ' +
@@ -179,6 +182,12 @@ export const MCP_TOOLS: McpToolDef[] = [
         overwrite: { type: 'boolean', description: 'Replace the file if it exists (default false).' },
         delimiter: { type: 'string', description: 'CSV only: field separator, one of "," (default), ";", "|" or "\\t" (tab; a .tsv path does the same).' },
         max_rows: { type: 'integer', minimum: 1, description: 'Rows to write at most (default and maximum: the user\'s export limit).' },
+        preview_rows: {
+          type: 'integer',
+          minimum: 0,
+          maximum: MAX_PREVIEW_ROWS,
+          description: `Rows to show in the answer (default ${PREVIEW_ROWS}). Use 0 when the data is personal or sensitive (names, documents, e-mails, tokens): then no row values come back, only the columns.`,
+        },
       },
       required: ['connection', 'query', 'path'],
       additionalProperties: false,
@@ -458,6 +467,9 @@ async function exportQuery(host: McpHost, args: Record<string, unknown>, signal?
   if (typeof args.path !== 'string') throw new McpToolError('Missing `path`.');
   const delimiter = args.delimiter === undefined ? ',' : args.delimiter === '\\t' ? '\t' : args.delimiter;
   if (typeof delimiter !== 'string' || ![',', ';', '|', '\t'].includes(delimiter)) throw new McpToolError('`delimiter` must be one of , ; | \\t');
+  // valor inválido é recusado, e não trocado pelo padrão: quem mandou "0" queria esconder os dados, não ver 3 linhas
+  const previewRows = args.preview_rows === undefined ? PREVIEW_ROWS : intArg(args.preview_rows);
+  if (previewRows === undefined || previewRows < 0) throw new McpToolError(`\`preview_rows\` must be an integer from 0 to ${MAX_PREVIEW_ROWS}. Nothing was executed.`);
   let target;
   try {
     target = resolveExportTarget(args.path, files.roots());
@@ -491,7 +503,7 @@ async function exportQuery(host: McpHost, args: Record<string, unknown>, signal?
     truncated: table.truncated,
     ...(table.truncated ? { note: `The query has more than ${maxRows} rows; only the first ${maxRows} were written (max_rows, or the user's limit dbaser.exportMaxRows).` } : {}),
     columns: table.columns.map((c) => ({ name: c.name, type: c.type })),
-    preview: table.rows.slice(0, 3).map((row) => row.map(cell)),
+    ...(previewRows > 0 ? { preview: table.rows.slice(0, Math.min(previewRows, MAX_PREVIEW_ROWS)).map((row) => row.map(cell)) } : {}),
     bytes,
     durationMs: Date.now() - started,
   });
