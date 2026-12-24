@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { ConnectionManager } from '../src/core/connections';
+import { connectionsTo, databaseKind } from '../src/core/databaseFile';
 import { splitStatements, statementAt } from '../src/core/sql';
 import type { ConnectionConfig, Secrets } from '../src/core/types';
 import { toJsonValue } from '../src/core/values';
@@ -285,6 +286,25 @@ describe('SqliteEngine (em processo)', () => {
   it('recusa arquivo que não é SQLite logo ao abrir', () => {
     writeFileSync(p('lixo.db'), 'isto não é um banco de dados SQLite, é só texto '.repeat(50));
     assert.throws(() => new SqliteEngine().open(p('lixo.db')), /not a database/i);
+  });
+
+  it('de que banco é o arquivo: pelo conteúdo, não pela extensão', async () => {
+    const start = (file: string) => readFileSync(file).subarray(0, 16);
+    assert.equal(databaseKind(start(path)), 'sqlite');
+    (await DuckDBInstance.create(p('duck.db'))).closeSync();
+    assert.equal(databaseKind(start(p('duck.db'))), 'duckdb');
+    assert.equal(databaseKind(start(p('lixo.db'))), undefined);
+    assert.equal(databaseKind(new Uint8Array()), undefined);
+  });
+
+  it('acha as conexões que já usam um arquivo (no Windows, sem ligar para maiúsculas nem para a barra)', () => {
+    const c = (id: string, kind: string, path?: string): ConnectionConfig => ({ id, name: id, kind, options: path === undefined ? {} : { path } });
+    const list = [c('a', 'sqlite', p('Loja.db')), c('b', 'duckdb', p('loja.db')), c('c', 'sqlite', p('outra.db')), c('d', 'postgres', p('loja.db')), c('e', 'sqlite'), c('f', 'sqlite', ':memory:')];
+    const ids = (path: string, platform: NodeJS.Platform) => connectionsTo(path, list, platform).map((one) => one.id);
+    assert.deepEqual(ids(p('loja.db'), 'win32'), ['a', 'b']);
+    assert.deepEqual(ids(p('loja.db'), 'linux'), ['b']);
+    assert.deepEqual(ids(`${dir}/x/../loja.db`, 'win32'), ['a', 'b']);
+    assert.deepEqual(ids(p('nova.db'), 'win32'), []);
   });
 });
 

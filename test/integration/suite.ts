@@ -1466,6 +1466,56 @@ export async function run(): Promise<void> {
   await api.runSql(sq.id, 'CREATE TABLE produto_novo(sku TEXT, preco REAL)');
   assert.ok((await complete(sqEl, 'SELECT * FROM |')).includes('produto_novo'), 'catálogo não foi invalidado pelo DDL');
   assert.deepEqual((await complete(sqEl, 'SELECT produto_novo.| FROM produto_novo')).filter((l) => l === 'sku' || l === 'preco'), ['sku', 'preco']);
+  // documentação ao lado da lista (só do item selecionado: aqui pede a de todos) e Parameter Info
+  const labelOf = (i: vscode.CompletionItem) => (typeof i.label === 'string' ? i.label : i.label.label);
+  const write = async (el: Awaited<ReturnType<typeof api.tree.getChildren>>[number] | undefined, textWithCursor: string) => {
+    if (el) await vscode.commands.executeCommand('dbaser.newQuery', el);
+    else await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'sql', content: '' }));
+    const { document } = vscode.window.activeTextEditor!;
+    await vscode.window.activeTextEditor!.edit((b) => b.insert(new vscode.Position(0, 0), textWithCursor.replace('|', '')));
+    return { document, at: document.positionAt(textWithCursor.indexOf('|')) };
+  };
+  const suggestions = async (el: Parameters<typeof write>[0], textWithCursor: string) => {
+    const { document, at } = await write(el, textWithCursor);
+    return (await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', document.uri, at, undefined, 5000)).items;
+  };
+  const signature = async (el: Parameters<typeof write>[0], textWithCursor: string) => {
+    const { document, at } = await write(el, textWithCursor);
+    return vscode.commands.executeCommand<vscode.SignatureHelp | undefined>('vscode.executeSignatureHelpProvider', document.uri, at);
+  };
+  const docOf = (list: vscode.CompletionItem[], label: string) => {
+    const item = list.find((i) => labelOf(i) === label);
+    return item?.documentation instanceof vscode.MarkdownString ? item.documentation.value : undefined;
+  };
+  const fnItems = await suggestions(sqEl, 'SELECT |');
+  assert.match(docOf(fnItems, 'SUBSTR')!, /^```sql\nSUBSTR\(text, start \[, length\]\) → text\n```[\s\S]*---[\s\S]*\*\*Example\*\*/);
+  assert.equal(fnItems.find((i) => labelOf(i) === 'SUBSTR')!.command?.command, 'editor.action.triggerParameterHints');
+  assert.match(docOf(await suggestions(sqEl, '|'), 'CREATE TABLE')!, /CREATE TABLE \[IF NOT EXISTS\] name/);
+  const sqHelp = await signature(sqEl, "SELECT SUBSTR('abc', |)");
+  assert.equal(sqHelp!.signatures[0]!.label, 'SUBSTR(text, start [, length]) → text');
+  assert.equal(sqHelp!.activeParameter, 1);
+  assert.deepEqual(sqHelp!.signatures[0]!.parameters[1]!.label, [13, 18]);
+  assert.equal(await signature(sqEl, 'SELECT 1 + |'), undefined);
+  step('documentação das funções e dos comandos no autocomplete e Parameter Info com o parâmetro atual');
+  // sem conexão ligada ao editor (há várias salvas): o SQL de todos os bancos, dizendo de quais é cada item
+  const anyItems = await suggestions(undefined, '|');
+  assert.equal(anyItems.find((i) => labelOf(i) === 'DELIMITER')!.detail, 'MySQL');
+  assert.match(docOf(anyItems, 'DELIMITER')!, /DELIMITER \$\$[\s\S]*mysql/);
+  assert.match((await signature(undefined, 'SELECT DATEADD(|'))!.signatures[0]!.label, /^DATEADD\(unit, number, date\)/);
+  // desligar cada recurso vale na hora, sem recarregar
+  const settings = vscode.workspace.getConfiguration('dbaser');
+  await settings.update('autocomplete.enabled', false, vscode.ConfigurationTarget.Global);
+  const off = await write(sqEl, 'SELECT |');
+  const ask = () => api.completion.provideCompletionItems(off.document, off.at, new vscode.CancellationTokenSource().token, { triggerKind: vscode.CompletionTriggerKind.Invoke, triggerCharacter: undefined });
+  assert.equal(await ask(), undefined, 'autocomplete desligado');
+  assert.ok(await signature(sqEl, 'SELECT SUBSTR(|'), 'o Parameter Info não depende do autocomplete');
+  await settings.update('autocomplete.enabled', undefined, vscode.ConfigurationTarget.Global);
+  await settings.update('parameterInfo.enabled', false, vscode.ConfigurationTarget.Global);
+  assert.equal(await signature(sqEl, 'SELECT SUBSTR(|'), undefined, 'Parameter Info desligado');
+  assert.equal((await ask())!.items.find((i) => labelOf(i) === 'SUBSTR')!.command, undefined, 'aceitar uma função não abre os parâmetros');
+  await settings.update('parameterInfo.enabled', undefined, vscode.ConfigurationTarget.Global);
+  assert.ok((await ask())!.items.length > 0);
+  step('sem conexão, o autocomplete mostra o SQL de todos os bancos; cada recurso liga e desliga nas configurações');
   // (o VS Code junta palavras de outros editores às sugestões: aqui pergunta direto ao provedor do DBaser)
   await complete(sqEl, "SELECT 'cli|'");
   const strEditor = vscode.window.activeTextEditor!;
@@ -1482,8 +1532,15 @@ export async function run(): Promise<void> {
     assert.deepEqual((await complete(pgEl, 'SELECT * FROM dbaser_comp.|')).filter((l) => l === 'itens' || l === 'Pedidos').sort(), ['Pedidos', 'itens']);
     const cols = await complete(pgEl, 'SELECT p.| FROM dbaser_comp."Pedidos" p');
     assert.deepEqual(cols, ['id', 'Total']);
+    await api.runSql(pgComp.id, "CREATE FUNCTION dbaser_comp.add_tax(price numeric, rate numeric DEFAULT 0.1) RETURNS numeric LANGUAGE sql AS 'SELECT price * (1 + rate)'; COMMENT ON FUNCTION dbaser_comp.add_tax(numeric, numeric) IS 'Price with tax'");
+    const own = (await suggestions(pgEl, 'SELECT |')).find((i) => labelOf(i) === 'add_tax' && i.detail === 'dbaser_comp')!;
+    assert.equal((own.insertText as vscode.SnippetString).value, 'dbaser_comp.add_tax($0)');
+    assert.match((own.documentation as vscode.MarkdownString).value, /add_tax\(\s*price numeric\s*\[, rate numeric\]\s*\) → numeric[\s\S]*Price with tax/);
+    const ownHelp = await signature(pgEl, 'SELECT dbaser_comp.add_tax(10, |)');
+    assert.equal(ownHelp!.signatures[0]!.label, 'dbaser_comp.add_tax(price numeric [, rate numeric]) → numeric');
+    assert.equal(ownHelp!.activeParameter, 1);
     await api.runSql(pgComp.id, 'DROP SCHEMA dbaser_comp CASCADE');
-    step('autocomplete (PostgreSQL): esquema., alias. com tabela entre aspas');
+    step('autocomplete (PostgreSQL): esquema., alias. com tabela entre aspas; função criada no banco, com comentário e parâmetros');
   }
   // EXPLAIN: o comando sob o cursor vira um documento de texto com o plano; o comando explicado não executa
   await vscode.commands.executeCommand('dbaser.newQuery', sqEl);

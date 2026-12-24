@@ -1,4 +1,4 @@
-import type { ConnectionConfig, NodeRef, TreeNode } from './types';
+import type { ConnectionConfig, NodeRef, RoutineInfo, TreeNode } from './types';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Catálogo de schema para o autocomplete: lê a árvore do driver (a mesma que a árvore de conexões mostra), guarda o que
@@ -9,6 +9,8 @@ import type { ConnectionConfig, NodeRef, TreeNode } from './types';
 
 export interface CatalogSource {
   children(parent?: NodeRef): Promise<TreeNode[]>;
+  /** Funções e procedimentos do banco (nem todo driver tem). */
+  routines?(): Promise<RoutineInfo[]>;
 }
 
 export interface CatalogOptions {
@@ -46,6 +48,7 @@ export class SchemaCatalog {
   private readonly hints: string[];
   private cache = new Map<string, { at: number; value: Promise<TreeNode[]>; failed?: boolean }>();
   private scope?: { at: number; value: Promise<NodeRef[]> };
+  private routineList?: { at: number; value: Promise<RoutineInfo[]>; failed?: boolean };
 
   constructor(private readonly source: CatalogSource, options: CatalogOptions = {}) {
     this.ttl = options.ttlMs ?? 5 * 60_000;
@@ -57,6 +60,7 @@ export class SchemaCatalog {
   invalidate(): void {
     this.cache = new Map();
     this.scope = undefined;
+    this.routineList = undefined;
   }
 
   /** Filhos de um nó (a raiz se omitido). Erros viram lista vazia e são lembrados só por alguns segundos. */
@@ -72,6 +76,21 @@ export class SchemaCatalog {
       }),
     };
     this.cache.set(key, entry);
+    return entry.value;
+  }
+
+  /** Funções e procedimentos do banco, lidos uma vez e guardados como o resto. */
+  routines(): Promise<RoutineInfo[]> {
+    const hit = this.routineList;
+    if (hit && this.now() - hit.at < (hit.failed ? 10_000 : this.ttl)) return hit.value;
+    const entry: { at: number; value: Promise<RoutineInfo[]>; failed?: boolean } = {
+      at: this.now(),
+      value: (async () => (await this.source.routines?.()) ?? [])().catch(() => {
+        entry.failed = true;
+        return [];
+      }),
+    };
+    this.routineList = entry;
     return entry.value;
   }
 

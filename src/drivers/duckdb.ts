@@ -8,8 +8,9 @@ import type {
   ExecuteOptions,
   IndexInfo,
   NodeRef,
-  TableDdl,
   QueryResult,
+  RoutineInfo,
+  TableDdl,
   TableInfo,
   TreeNode,
 } from '../core/types';
@@ -19,6 +20,7 @@ import { t, tn } from '../core/i18n';
 import { planText } from '../core/explain';
 import { browse as duckBrowse, definition as duckDefinition, SYSTEM_SCHEMAS } from './duckdbBrowse';
 import { erdFromTree } from './erdFromTree';
+import { duckdbRoutines } from './routines';
 import { duckdbDialect } from '../core/dialects';
 import { listSheets } from '../core/xlsx';
 import { quoteIdent, quoteLiteral } from '../core/values';
@@ -44,6 +46,8 @@ const FILE_READERS: Record<string, string> = {
 };
 
 export const FILE_EXTENSIONS = Object.keys(FILE_READERS).map((e) => e.slice(1));
+
+export const DUCKDB_EXTENSIONS = ['duckdb', 'db', 'ddb'];
 
 type Mode = 'database' | 'files';
 
@@ -185,6 +189,11 @@ class DuckDbDriver implements Driver, PipelineEngine {
 
   private async rows(sql: string, params?: unknown[]): Promise<unknown[][]> {
     return (await this.connection().runAndReadAll(sql, params as never)).getRowsJson() as unknown[][];
+  }
+
+  /** Funções e procedimentos do banco, para o autocomplete e o Parameter Info (ver routines.ts). */
+  routines(): Promise<RoutineInfo[]> {
+    return duckdbRoutines((sql) => this.rows(sql));
   }
 
   /** A árvore em detalhe (ver duckdbBrowse.ts). Arquivos (CSV, Parquet...) não têm esquemas nem objetos: seguem a lista plana. */
@@ -500,7 +509,7 @@ export const duckdbFactory: DriverFactory = {
       type: 'file',
       required: true,
       allowNew: true,
-      filters: { DuckDB: ['duckdb', 'db', 'ddb'] },
+      filters: { DuckDB: DUCKDB_EXTENSIONS },
     },
   ],
   create: (config) => new DuckDbDriver(config, 'database'),

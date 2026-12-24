@@ -90,6 +90,8 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 | `dbaser.csv.bom` | `false` | Grava a marca BOM do UTF-8 no CSV (o Excel só reconhece acentos com ela). |
 | `dbaser.zebraRows` | `false` | Linhas zebradas na grade de resultados e nas abas de dados (também liga e desliga pelo botão Zebrado da grade). |
 | `dbaser.keepUnsavedQueries` | `true` | Guarda uma cópia das consultas sem nome (ainda não salvas num arquivo) e as recupera depois de recarregar a janela ou reabrir o VS Code, mesmo onde o VS Code não guarda arquivos não salvos (a janela de desenvolvimento de extensão, ou com files.hotExit desligado). A cópia some quando a aba é fechada ou a consulta é salva. |
+| `dbaser.autocomplete.enabled` | `true` | Autocomplete em arquivos SQL, nas células de notebook e nos editores do MongoDB e do Redis (ao digitar e com `Ctrl+Espaço`): nomes do banco, funções, palavras-chave e tipos, com a documentação de cada um. |
+| `dbaser.parameterInfo.enabled` | `true` | Parameter Info em arquivos SQL e nas células de notebook (ao digitar `(` ou `,` e com `Ctrl+Shift+Espaço`): a assinatura da função em volta do cursor, com o parâmetro atual destacado. |
 | `dbaser.historyLimit` | `500` | Quantas consultas o histórico guarda (as mais antigas são descartadas). |
 | `dbaser.mcp.enabled` | `false` | Liga o servidor MCP do DBaser (só em 127.0.0.1, com token), para agentes de IA como o Claude Code e o Copilot usarem as conexões que você liberar em "DBaser: Escolher conexões do MCP". Leituras rodam na hora; o que pode escrever espera a sua aprovação. |
 | `dbaser.mcp.port` | `47317` | Porta do servidor MCP (em 127.0.0.1). Depois de mudar, rode de novo "DBaser: Conectar o Claude Code ao servidor MCP"; o Copilot se ajusta sozinho. |

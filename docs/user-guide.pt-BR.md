@@ -15,7 +15,7 @@
 - [Histórico de consultas](#histórico-de-consultas)
 - [Excel: uma tabela por planilha](#excel-uma-tabela-por-planilha)
 - [PostgreSQL: todos os bancos do servidor](#postgresql-todos-os-bancos-do-servidor)
-- [Autocomplete](#autocomplete)
+- [Autocomplete e Parameter Info](#autocomplete-e-parameter-info)
 - [Plano de execução (EXPLAIN)](#plano-de-execução-explain)
 - [Túnel SSH](#túnel-ssh)
 - [Comparar dados](#comparar-dados)
@@ -259,6 +259,8 @@ Botão direito num arquivo Parquet, CSV, TSV, Excel ou JSON (`.json`, `.jsonl`, 
 - Para um tipo abrir com o DBaser **por padrão** ao clicar nele: botão direito → **Abrir Com…** → *Configurar editor padrão*. Essa lista tem o DBaser também para `.txt`.
 - Para escrever SQL sobre arquivos, ou cruzá-los, crie uma conexão de **Arquivos** ([Criar e editar conexões](#criar-e-editar-conexões)).
 
+Um **banco em arquivo** abre na conexão dele: SQLite (`.sqlite`, `.sqlite3`, `.db`, `.db3`, `.s3db`) e DuckDB (`.duckdb`, `.ddb`, `.db`). Se já existe uma conexão com o arquivo, **Abrir com o DBaser** vai até ela na árvore e conecta; se não existe, cria uma com o nome do arquivo. Um `.db` pode ser dos dois tipos: o DBaser olha o conteúdo, e avisa quando não é nenhum.
+
 ## A grade: colunas, seleção, busca e painel de valor
 
 Tudo abaixo vale para o painel de resultados, para a aba de dados **e** para as saídas de notebook.
@@ -401,16 +403,37 @@ Num arquivo `.xlsx` com várias planilhas visíveis, cada uma vira uma tabela `a
 
 Na conexão, **Bancos mostrados na árvore → Todos os bancos do servidor** (padrão: só o informado). A raiz da árvore passa a listar os bancos (os de template e os sem permissão de conexão ficam de fora); cada um abre numa **sessão própria** (o PostgreSQL não troca de banco dentro da sessão), então nova consulta, abrir dados e preview num banco rodam nele. Desconectar a conexão derruba todas as sessões.
 
-## Autocomplete
+## Autocomplete e Parameter Info
 
-Nos editores de consulta, as sugestões vêm do **schema do banco** (lido pela mesma árvore da barra lateral e guardado por 5 min):
+As sugestões aparecem ao digitar e com `Ctrl+Espaço`, nos arquivos SQL e nas células de notebook. Os nomes vêm do **schema do banco** (lido pela mesma árvore da barra lateral e guardado por 5 min):
 
-- **SQL** — depois de `FROM`/`JOIN`/`INTO`/`UPDATE`: tabelas, views e esquemas (o esquema/banco padrão da conexão, e os outros para digitar `esquema.`). Depois de `SELECT`/`WHERE`/`ON`/`BY`/`SET`: colunas das tabelas **citadas no comando** (com tipo; colunas de mesmo nome em duas tabelas também aparecem como `alias.coluna`), apelidos, funções do banco e palavras-chave. `alias.` e `esquema.tabela.` listam colunas; `INSERT INTO t (` lista as colunas de `t`. Nomes que precisam de aspas entram com elas (`"Pedidos"` no PostgreSQL, `[meu campo]` no SQL Server, crases no MySQL).
+- **SQL** — depois de `FROM`/`JOIN`/`INTO`/`UPDATE`: tabelas, views e esquemas (o esquema/banco padrão da conexão, e os outros para digitar `esquema.`). Depois de `SELECT`/`WHERE`/`ON`/`BY`/`SET`: colunas das tabelas **citadas no comando** (com tipo; colunas de mesmo nome em duas tabelas também aparecem como `alias.coluna`), apelidos, funções e palavras-chave. `alias.` e `esquema.tabela.` listam colunas; `INSERT INTO t (` lista as colunas de `t`. Nomes que precisam de aspas entram com elas (`"Pedidos"` no PostgreSQL, `[meu campo]` no SQL Server, crases no MySQL).
 - **MongoDB** — `db.` → coleções e métodos; `db.colecao.` → métodos da coleção; dentro de `find({ … })`/`aggregate([…])`/`updateOne(…)`: **campos** (amostrados dos primeiros documentos) e operadores `$…`; também `db.getSiblingDB("outro").…` e `"$campo"` em pipelines.
 - **Redis** — nomes de comando no começo da linha (com a sintaxe ao lado).
-- **Notebooks** — dentro das células, com a conexão do notebook.
+- **Notebooks** — dentro das células, com a conexão de cada uma: a dela, a do notebook ou o motor Local (em que as tabelas são os nós do notebook).
 
-`CREATE`/`ALTER`/`DROP` executados pelo DBaser e o botão **Atualizar** esquecem o que foi lido. Se o servidor demorar mais de 3 s, entram só as palavras-chave e o resto aparece na tecla seguinte.
+### Documentação de funções, palavras-chave e tipos
+
+A sugestão selecionada mostra a **documentação ao lado da lista**: como se escreve, o que faz e um exemplo com o resultado (se o painel estiver fechado, aperte `Ctrl+Espaço` de novo). Ela cobre:
+
+- **Comandos e palavras-chave** — `CREATE TABLE`, `MERGE INTO`, `ON CONFLICT`, `DELIMITER`, `PARTITION BY`…, com a sintaxe. Depois de uma palavra que começa um nome maior, o resto vem primeiro: `CREATE ` → `TABLE`, `VIEW`, `INDEX`…
+- **Funções** — com os parâmetros e o que devolvem. Aceitar uma deixa o cursor no primeiro parâmetro.
+- **Tipos de dados** — em `CREATE TABLE`, `ALTER TABLE … ADD`, `CAST(x AS …)`, `x::…`, `DECLARE` e parâmetros de rotinas.
+- **As funções e os procedimentos do seu banco**, com os parâmetros e o comentário guardado no banco: em expressões, depois de `FROM` (as que devolvem linhas) e depois de `CALL`/`EXEC`. No PostgreSQL e no DuckDB, também as que vêm com o servidor.
+
+Cada banco mostra o **SQL dele**: `DATEDIFF` tem a forma do MySQL no MySQL e a do SQL Server no SQL Server. Em um editor **sem conexão**, a lista tem o SQL de todos os bancos e cada item diz em quais existe.
+
+### Parameter Info
+
+`Ctrl+Shift+Espaço` dentro dos parênteses de uma função mostra a assinatura dela com o **parâmetro atual destacado**; também abre sozinho ao digitar `(` ou `,`. Quando há várias formas, as setas da caixa trocam entre elas. Vale para as funções acima, para as suas funções e procedimentos, e para `EXEC procedimento @a = 1, …` no SQL Server.
+
+### Ligar e desligar
+
+Cada recurso tem a sua configuração, ligada por padrão, e a mudança vale na hora: **`dbaser.autocomplete.enabled`** (vale também para os editores do MongoDB e do Redis) e **`dbaser.parameterInfo.enabled`**. Para mantê-los, mas abrir só com os atalhos, use as configurações do próprio VS Code: `editor.quickSuggestions`, `editor.suggestOnTriggerCharacters` e `editor.parameterHints.enabled`.
+
+### Quando o schema muda
+
+`CREATE`/`ALTER`/`DROP` executados pelo DBaser e o botão **Atualizar** esquecem o que foi lido. Se o servidor demorar mais de 3 s, entra só o que não depende dele (palavras-chave, funções, tipos) e o resto aparece na tecla seguinte.
 
 ## Plano de execução (EXPLAIN)
 
@@ -533,7 +556,7 @@ A lista completa, por área. A versão curta está no [README](../README.pt-BR.m
 
 - **PostgreSQL**: por padrão uma conexão = um banco; para ver todos, escolha "Todos os bancos do servidor" na conexão.
 - **Aba de dados**: não edita Databricks (sem aba ainda); no **MongoDB** não é transacional (as alterações de um Salvar são conferidas antes, mas se o servidor falhar no meio as anteriores ficam gravadas; o aviso diz quantas), não cria campos novos pela grade (use o editor) nem remove um campo (NULL grava `null`), e as colunas vêm dos documentos da página (um campo que só existe em outras páginas não aparece); no **Redis** lê só os primeiros 10 000 elementos de cada chave e não edita stream, JSON nem TTL; não edita colunas binárias, calculadas nem arrays; sem desfazer (Ctrl+Z) célula a célula (use **Descartar**); fechar a aba descarta alterações pendentes sem perguntar; filtro é a condição do `WHERE` em texto (sem construtor visual); o resultado de uma consulta digitada no editor só é editável quando é uma leitura simples de uma tabela com a chave primária (veja [Editar um resultado de consulta](#editar-um-resultado-de-consulta)), e a ordenação dele vale só para as linhas carregadas (a aba de dados ordena no servidor).
-- **Autocomplete**: não conhece CTEs nem colunas de subconsultas (`FROM (SELECT …) x`); com o PostgreSQL em "todos os bancos" só completa dentro de um banco aberto pela árvore (a conexão da raiz não tem esquema padrão); o catálogo vale 5 min (DDL feito fora do DBaser só aparece depois, ou com **Atualizar**).
+- **Autocomplete**: não conhece CTEs nem colunas de subconsultas (`FROM (SELECT …) x`); com o PostgreSQL em "todos os bancos" só completa dentro de um banco aberto pela árvore (a conexão da raiz não tem esquema padrão); o catálogo vale 5 min (DDL feito fora do DBaser só aparece depois, ou com **Atualizar**). A documentação das funções é uma seleção das mais usadas; no MySQL, no SQL Server, no SQLite e no Databricks, as outras funções do servidor não são listadas. Os exemplos são conferidos em cada banco, menos no Databricks. As células Python usam o autocomplete da extensão do Python.
 - **EXPLAIN**: Mongo e Redis não têm; no SQL Server e no SQLite só o plano estimado.
 - **Túnel SSH**: testado com um servidor SSH montado pelo próprio teste (`ssh2`) e **não com um OpenSSH real**; sem `ProxyJump`/vários saltos, sem `~/.ssh/config`; frase da chave só por campo (não pergunta na hora).
 - **Comparar dados**: só tabelas/views de bancos SQL e arquivos (não Redis/Mongo/Databricks); as duas tabelas vão para a memória; datas com fuso diferente de UTC não são normalizadas (aparecem como diferentes); o script não trata dependências entre tabelas (FKs).

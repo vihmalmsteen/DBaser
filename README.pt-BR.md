@@ -36,7 +36,7 @@ O DBaser é um cliente de dados que mora dentro do VS Code. Você tem uma árvor
 
 ## Destaques
 
-- **Um cliente, muitas fontes.** PostgreSQL, MySQL / MariaDB, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks e arquivos CSV, Excel, Parquet e JSON (por um DuckDB embutido: dá para cruzar arquivos com SQL comum). **Abrir com o DBaser**, no Explorer, mostra um arquivo de dados na grade, sem criar conexão.
+- **Um cliente, muitas fontes.** PostgreSQL, MySQL / MariaDB, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks e arquivos CSV, Excel, Parquet e JSON (por um DuckDB embutido: dá para cruzar arquivos com SQL comum). **Abrir com o DBaser**, no Explorer, mostra um arquivo de dados na grade, sem criar conexão, e leva um arquivo SQLite ou DuckDB à conexão dele (criada na primeira vez).
 - **Uma árvore que diz o que está onde.** Pastas por tipo de objeto (tabelas, views, funções, tipos, triggers…) com contagens, tamanhos e linhas estimadas, um ponto verde e a versão do servidor quando conectado, e conectar/desconectar com um clique.
 - **Editores de consulta por linguagem.** SQL, um shell no estilo `mongosh` para o MongoDB e comandos no estilo `redis-cli` para o Redis; `Ctrl+Enter` executa o comando sob o cursor; o autocomplete lê o seu schema ao vivo; o `EXPLAIN` abre o plano ao lado; o histórico e as consultas sem nome sobrevivem a uma reinicialização.
 - **Uma grade de resultados que não atrapalha.** Virtualizada (dezenas de milhares de linhas não pesam), colunas redimensionáveis e reordenáveis, ordenação, busca com `Ctrl+F`, painel de valor para texto longo e JSON, somas exatas na seleção, copiar em 12 formatos e exportar para CSV, Excel, Parquet, JSON, Markdown, HTML, XML e SQL.
@@ -126,12 +126,12 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 
 ### Consultar
 
-- Editores por linguagem com **autocomplete que conhece o schema** (tabelas, colunas das tabelas que você citou, aliases, campos do Mongo, comandos do Redis).
+- Editores por linguagem com **autocomplete que conhece o schema** (tabelas, colunas das tabelas que você citou, aliases, campos do Mongo, comandos do Redis), com a **documentação** de funções, palavras-chave e tipos ao lado da lista, e **Parameter Info** para funções e procedimentos, inclusive os seus. Nos arquivos SQL e nas células de notebook; cada recurso pode ser desligado.
 - **Sessão por conexão**: transações, tabelas temporárias e `SET` persistem entre execuções, como num terminal. **Cancelar** funciona em todos os bancos.
 - Um **placeholder com tempo decorrido, o comando que está rodando e um botão Cancelar** enquanto a consulta roda; comandos que não devolvem tabela (INSERT, UPDATE, DDL…) mostram a mensagem de sucesso **e o comando que foi executado**.
 - **Histórico de consultas** (com quantas vezes cada uma rodou) e **consultas sem nome que voltam** depois de recarregar ou reiniciar.
 - **Planos de execução** com `EXPLAIN` / `EXPLAIN ANALYZE`.
-- Veja [O que escrever em cada editor](docs/user-guide.pt-BR.md#o-que-escrever-em-cada-editor), [Autocomplete](docs/user-guide.pt-BR.md#autocomplete) e [Histórico de consultas](docs/user-guide.pt-BR.md#histórico-de-consultas).
+- Veja [O que escrever em cada editor](docs/user-guide.pt-BR.md#o-que-escrever-em-cada-editor), [Autocomplete e Parameter Info](docs/user-guide.pt-BR.md#autocomplete-e-parameter-info) e [Histórico de consultas](docs/user-guide.pt-BR.md#histórico-de-consultas).
 
 ### A grade
 

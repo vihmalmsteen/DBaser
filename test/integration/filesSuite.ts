@@ -1,14 +1,16 @@
 // Arquivos de dados abertos com o DBaser a partir do Explorer, DENTRO do VS Code (npm run test:files): o editor mostra o arquivo sem criar
 // conexão, filtra e ordena, relê quando o arquivo muda no disco, troca de planilha no Excel, explica arquivo vazio, ilegível ou apagado, e
-// solta tudo ao fechar. Exceção lançada = teste falhou.
+// solta tudo ao fechar. Um banco (SQLite, DuckDB) vai para a conexão dele, criada se não existe. Exceção lançada = teste falhou.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import * as vscode from 'vscode';
 import pkg from '../../package.json';
 import { writeExport } from '../../src/core/exportFile';
-import { FILE_EXTENSIONS } from '../../src/drivers/duckdb';
+import { duckdbFactory, FILE_EXTENSIONS } from '../../src/drivers/duckdb';
+import { DATABASE_EXTENSIONS } from '../../src/extension/databaseFiles';
 import type { DbaserApi } from '../../src/extension/extension';
 import { FileEditors } from '../../src/extension/fileEditor';
 import { workbook } from '../workbook';
@@ -43,14 +45,14 @@ export async function run(): Promise<void> {
     return String((await probe()!.tab.test({ op: 'state' })).note);
   };
   const win = vscode.window as unknown as Record<string, unknown>;
-  const pick = win.showQuickPick;
+  const { showQuickPick: pick, showErrorMessage: showError } = win;
   try {
     // ---- o manifesto cobre o que o driver lê ----
     const { customEditors, menus } = pkg.contributes;
     assert.equal(customEditors[0]!.viewType, FileEditors.viewType);
     assert.deepEqual(customEditors[0]!.selector.map((s) => s.filenamePattern).sort(), FILE_EXTENSIONS.map((e) => `*.${e}`).sort());
     const when = /=~ \/(.+)\/i/.exec(menus['explorer/context'][0]!.when)![1]!;
-    assert.deepEqual(FILE_EXTENSIONS.filter((e) => !new RegExp(when, 'i').test(`.${e}`)), ['txt'], 'um .txt quase nunca é uma tabela: só no "Abrir Com…"');
+    assert.deepEqual([...FILE_EXTENSIONS, ...DATABASE_EXTENSIONS].filter((e) => !new RegExp(when, 'i').test(`.${e}`)), ['txt'], 'um .txt quase nunca é uma tabela: só no "Abrir Com…"');
     step('"Abrir com o DBaser" e "Abrir Com…" cobrem os formatos que o DBaser lê');
 
     // ---- Parquet: abre num editor do arquivo, só leitura, sem criar conexão ----
@@ -156,10 +158,62 @@ export async function run(): Promise<void> {
     const ids = fileEditors.list().map((f) => f.connectionId);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await waitFor('soltar as conexões', () => fileEditors.list().length === 0 && ids.every((id) => !manager.isEphemeral(id)));
-    rmSync(dir, { recursive: true }); // no Windows, um arquivo ainda aberto daria erro aqui
+    for (const f of readdirSync(dir)) rmSync(join(dir, f)); // no Windows, um arquivo ainda aberto daria erro aqui
     step('fechar a aba solta a conexão temporária e o arquivo');
+
+    // ---- bancos: vão para a conexão ----
+    const errors: string[] = [];
+    win.showErrorMessage = async (message: string) => void errors.push(message);
+    const openFiles = (...names: string[]) => vscode.commands.executeCommand('dbaser.openFile', uri(names[0]!), names.map(uri));
+    const names = () => manager.list().map((c) => `${c.kind}:${c.name}`);
+    const selected = () => api.treeView.selection.map((el) => (el.type === 'connection' ? el.config.name : el.type));
+    const db = new DatabaseSync(join(dir, 'loja.db'));
+    db.exec("CREATE TABLE cliente(id INTEGER PRIMARY KEY, nome TEXT); INSERT INTO cliente VALUES (1, 'Ana')");
+    db.close();
+    await openFiles('loja.db');
+    assert.deepEqual([names(), errors], [['sqlite:loja.db'], []]);
+    const loja = manager.list()[0]!;
+    assert.deepEqual(loja.options, { path: uri('loja.db').fsPath });
+    assert.equal(manager.status(loja.id), 'connected');
+    await waitFor('selecionar na árvore', () => selected().join() === 'loja.db');
+    assert.equal(api.treeView.visible, true, 'a barra do DBaser abre');
+    assert.deepEqual((await api.runSql(loja.id, 'SELECT nome FROM cliente'))?.rows, [['Ana']]);
+    assert.equal(fileEditors.list().length, 0, 'não abre na grade');
+    step('SQLite: cria a conexão com o nome do arquivo, conecta e a mostra na árvore');
+
+    writeFileSync(join(dir, 'novo.sqlite'), '');
+    await openFiles('novo.sqlite');
+    await waitFor('selecionar a nova', () => selected().join() === 'novo.sqlite');
+    await manager.update(loja.id, { name: 'Minha loja' }); // também desconecta
+    await vscode.commands.executeCommand('workbench.view.explorer');
+    await waitFor('esconder a árvore', () => !api.treeView.visible);
+    await openFiles('loja.db');
+    assert.deepEqual(names(), ['sqlite:Minha loja', 'sqlite:novo.sqlite'], 'não cria outra');
+    assert.equal(manager.status(loja.id), 'connected');
+    await waitFor('selecionar a que já existe', () => selected().join() === 'Minha loja' && api.treeView.visible);
+    step('já existe conexão com o arquivo: vai para ela (com o Explorer na frente) e conecta, sem criar outra');
+
+    const duck = duckdbFactory.create({ id: 'x', name: 'x', kind: 'duckdb', options: { path: join(dir, 'vendas.db') } }, {});
+    await duck.connect();
+    await duck.execute('CREATE TABLE fato AS SELECT 1 AS n');
+    await duck.disconnect();
+    writeFileSync(join(dir, 'vazio.duckdb'), '');
+    writeFileSync(join(dir, 'Thumbs.db'), 'não é um banco de dados');
+    await parquet('df_1.parquet', ['id'], [[1]]);
+    await openFiles('Thumbs.db', 'vendas.db', 'vazio.duckdb', 'df_1.parquet', 'novo.sqlite', 'sumiu.db');
+    assert.deepEqual(names(), ['sqlite:Minha loja', 'sqlite:novo.sqlite', 'duckdb:vendas.db']);
+    assert.deepEqual(errors, ['Thumbs.db is not a SQLite or DuckDB database (or it is encrypted).', 'vazio.duckdb is empty.', 'sumiu.db no longer exists.']);
+    assert.ok(manager.list().every((c) => manager.status(c.id) === 'connected'));
+    await waitFor('o Parquet abrir na grade', () => fileOf('df_1.parquet'));
+    await openFiles('vendas.db'); // o DuckDB não abre duas vezes o mesmo arquivo: com a conexão aberta, nem o começo dele se lê
+    assert.deepEqual([manager.list().length, errors.length], [3, 3]);
+    step('DuckDB num .db pelo conteúdo; vários de uma vez, com o que não é banco explicado e o arquivo de dados na grade');
+
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await waitFor('fechar o Parquet', () => fileEditors.list().length === 0);
   } finally {
-    win.showQuickPick = pick;
+    Object.assign(win, { showQuickPick: pick, showErrorMessage: showError });
+    for (const c of manager.list()) await manager.remove(c.id); // um banco ainda aberto não deixaria apagar a pasta, e esconderia o erro do teste
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   console.log('Arquivos OK');

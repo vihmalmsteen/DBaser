@@ -12,11 +12,17 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - **Dump Database… on the connection of a server** (PostgreSQL, MySQL, SQL Server), not only on its databases and schemas: it asks which database when there are several.
 - **Show Definition button on views**, as on procedures and triggers.
 - **Open with DBaser** in the Explorer's context menu, for Parquet, CSV, TSV, Excel and JSON files: the file opens in the data tab (read-only, with filter, sort and export) without creating a connection, and rereads itself when it changes on disk. **Choose Sheet…** switches sheets in Excel files. DBaser is also in *Open With…*, where it can be made the default editor of a file type.
+- **Open with DBaser** on a SQLite (`.sqlite`, `.db`…) or DuckDB (`.duckdb`, `.db`…) file goes to the connection that already uses it, or creates one.
+- **Documentation in the autocomplete** (`Ctrl+Space`), in SQL files and notebook cells: functions, keywords and types show how they are written, what they do and an example, for the database of the connection (or for all of them, without a connection). It also suggests the functions and procedures of your database, types and constraints in `CREATE TABLE`, and works inside the body of PostgreSQL and MySQL routines.
+- **Parameter Info** (`Ctrl+Shift+Space`, or when typing `(` and `,`): the signature of the function or procedure around the cursor, with the current parameter highlighted.
+- `dbaser.autocomplete.enabled` and `dbaser.parameterInfo.enabled` turn each one on and off.
 - **Standalone nodes** checkbox in the pipeline graph: hides the cells that use no other cell and that no other cell uses, such as DDL and one-off queries (`dbaser.pipeline.showStandaloneNodes`).
 
 ### Fixed
 
 - The connections shared with the MCP server could be forgotten when they were chosen right after running queries.
+- Autocomplete in notebook cells only worked when there was a single SQL connection; it now uses the connection of each cell.
+- Autocomplete wrote `CURRENT_DATE()` and `CURRENT_TIMESTAMP()`, with parentheses that PostgreSQL refuses.
 - A Files connection reread after a notebook writes one of its files now also shows the new columns of tables that were already expanded.
 
 ## [0.1.8] - 2026-12-23

@@ -4,5 +4,3 @@ out/
 .vscode-test/
 *.rec.gif
 *.kanban.md
-*.test.parquet
-*.test.dbnb

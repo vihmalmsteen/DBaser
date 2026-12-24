@@ -35,7 +35,7 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 
 ## Highlights
 
-- **One client, many sources.** PostgreSQL, MySQL / MariaDB, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks, and CSV, Excel, Parquet and JSON files (through an embedded DuckDB, so you can join files with plain SQL). **Open with DBaser** in the Explorer shows a data file in the grid, without creating a connection.
+- **One client, many sources.** PostgreSQL, MySQL / MariaDB, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks, and CSV, Excel, Parquet and JSON files (through an embedded DuckDB, so you can join files with plain SQL). **Open with DBaser** in the Explorer shows a data file in the grid, without creating a connection, and takes a SQLite or DuckDB file to its connection (creating it the first time).
 - **A tree that tells you what is where.** Folders by object type (tables, views, functions, types, triggers…) with counts, sizes and estimated rows, a green dot and the server version when connected, and a one-click connect/disconnect.
 - **Query editors per language.** SQL, a `mongosh`-style shell for MongoDB and `redis-cli`-style commands for Redis; `Ctrl+Enter` runs the statement under the cursor; autocomplete reads your live schema; `EXPLAIN` opens the plan beside the editor; history and unsaved queries survive a restart.
 - **A results grid that gets out of the way.** Virtualized (tens of thousands of rows are fine), resizable and reorderable columns, sorting, `Ctrl+F` search, a value panel for long text and JSON, exact sums over selections, copy as 12 formats and export to CSV, Excel, Parquet, JSON, Markdown, HTML, XML and SQL.
@@ -125,12 +125,12 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 
 ### Query
 
-- Editors per language with **schema-aware autocomplete** (tables, columns of the tables you named, aliases, Mongo fields, Redis commands).
+- Editors per language with **schema-aware autocomplete** (tables, columns of the tables you named, aliases, Mongo fields, Redis commands), with the **documentation** of functions, keywords and types beside the list, and **Parameter Info** for functions and procedures, including your own. In SQL files and notebook cells; each one can be turned off.
 - **Per-connection session**: transactions, temp tables and `SET` persist between runs, as in a terminal. **Cancel** works on every database.
 - A **placeholder with elapsed time, the running command and a Cancel button** while a query runs; commands that return no table (INSERT, UPDATE, DDL…) show the success message **and the command that was executed**.
 - **Query history** (with how many times each ran) and **unsaved queries that come back** after a reload or restart.
 - **Execution plans** with `EXPLAIN` / `EXPLAIN ANALYZE`.
-- See [What to write in each editor](docs/user-guide.md#what-to-write-in-each-editor), [Autocomplete](docs/user-guide.md#autocomplete) and [Query history](docs/user-guide.md#query-history).
+- See [What to write in each editor](docs/user-guide.md#what-to-write-in-each-editor), [Autocomplete and Parameter Info](docs/user-guide.md#autocomplete-and-parameter-info) and [Query history](docs/user-guide.md#query-history).
 
 ### The grid
 

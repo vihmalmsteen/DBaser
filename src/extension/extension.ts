@@ -5,13 +5,15 @@ import { ConnectionManager, scopedId } from '../core/connections';
 import { dumpFlavor } from '../core/dump';
 import { t, tn } from '../core/i18n';
 import { splitStatements, statementAt } from '../core/sql';
-import type { NodeRef, QueryResult } from '../core/types';
+import type { ConnectionConfig, NodeRef, QueryResult } from '../core/types';
 import { tokenOptionsFor } from '../core/completion';
 import { builtinFactories } from '../drivers';
 import { CompletionProvider } from './completion';
+import { ParameterInfoProvider } from './parameterInfo';
 import { DataCompare } from './compareView';
 import { ErdPanels } from './erdView';
 import { FileEditors } from './fileEditor';
+import { isDatabaseFile, openDatabaseFiles } from './databaseFiles';
 import { EditorBindings } from './editorBindings';
 import { Exporter } from './exporter';
 import { GRID_PREF_KEYS } from './gridMessages';
@@ -249,6 +251,30 @@ ${out.text}
     );
     return pick?.el;
   };
+  /** Conecta, se ainda não está conectada, e abre a conexão na árvore (se não conseguir, diz por quê). */
+  const connect = async (el: TreeElement & { type: 'connection' }): Promise<void> => {
+    const { id, name } = el.config;
+    if (mgr.status(id) !== 'connected') {
+      let ok = true;
+      await vscode.window.withProgress({ location: { viewId: 'dbaser.connections' } }, async () => {
+        try {
+          await mgr.connect(id);
+        } catch (e) {
+          ok = false;
+          void vscode.window.showErrorMessage(t('Could not connect to "{0}": {1}', name, e instanceof Error ? e.message : e));
+        }
+      });
+      if (!ok) return;
+    }
+    await treeView.reveal(el, { expand: true, select: false, focus: false }).then(undefined, () => undefined);
+  };
+  /** Vai até a conexão na árvore (abrindo a barra do DBaser, se estiver em outra) e a conecta. */
+  const showConnection = async (config: ConnectionConfig): Promise<void> => {
+    const el = tree.connectionElement(config.id);
+    if (el?.type !== 'connection') return;
+    await treeView.reveal(el, { select: true, focus: true }).then(undefined, () => undefined);
+    await connect(el);
+  };
   const connectionIdOf = (el?: TreeElement) =>
     el?.type === 'connection' ? el.config.id : el?.type === 'node' ? (el.node.scope ? scopedId(el.connectionId, el.node.scope) : el.connectionId) : undefined;
 
@@ -268,7 +294,12 @@ ${out.text}
     erd,
     fileEditors,
     vscode.window.registerCustomEditorProvider(FileEditors.viewType, fileEditors, { webviewOptions: { retainContextWhenHidden: true } }),
-    cmd('dbaser.openFile', (uri?: vscode.Uri, selected?: readonly vscode.Uri[]) => fileEditors.open(selected?.length ? selected : uri ? [uri] : [])),
+    // um arquivo de dados abre na grade; um banco (SQLite, DuckDB), na conexão dele, que é criada se ainda não existe
+    cmd('dbaser.openFile', async (uri?: vscode.Uri, selected?: readonly vscode.Uri[]) => {
+      const uris = selected?.length ? selected : uri ? [uri] : [];
+      await fileEditors.open(uris);
+      await openDatabaseFiles(uris.filter(isDatabaseFile), { manager: mgr, show: showConnection });
+    }),
     cmd('dbaser.chooseSheet', (uri?: vscode.Uri) => fileEditors.chooseSheet(uri)),
     vscode.workspace.registerTextDocumentContentProvider(PlanDocs.scheme, plans),
     mgr.onDidChange(syncContext),
@@ -291,6 +322,7 @@ ${out.text}
     vscode.window.registerWebviewPanelSerializer(ConnectionForms.viewType, { deserializeWebviewPanel: async (panel, state) => void forms.restore(panel, state) }),
     vscode.languages.registerCodeLensProvider([{ language: 'sql' }, { language: 'javascript' }, { language: 'dbaser-redis' }], bindings),
     vscode.languages.registerCompletionItemProvider({ language: 'sql' }, completion, '.', ' ', '('),
+    vscode.languages.registerSignatureHelpProvider({ language: 'sql' }, new ParameterInfoProvider(completion), { triggerCharacters: ['(', ','], retriggerCharacters: [')'] }),
     vscode.languages.registerCompletionItemProvider({ language: 'javascript' }, completion, '.', '$', '{', ',', ' '),
     vscode.languages.registerCompletionItemProvider({ language: 'dbaser-redis' }, completion),
 
@@ -421,21 +453,7 @@ ${out.text}
       if (ok) await mgr.remove(el.config.id);
     }),
     cmd('dbaser.connect', async (el: TreeElement) => {
-      if (el?.type !== 'connection') return;
-      const { id, name } = el.config;
-      if (mgr.status(id) !== 'connected') {
-        let ok = true;
-        await vscode.window.withProgress({ location: { viewId: 'dbaser.connections' } }, async () => {
-          try {
-            await mgr.connect(id);
-          } catch (e) {
-            ok = false;
-            void vscode.window.showErrorMessage(t('Could not connect to "{0}": {1}', name, e instanceof Error ? e.message : e));
-          }
-        });
-        if (!ok) return;
-      }
-      await treeView.reveal(el, { expand: true, select: false, focus: false }).then(undefined, () => undefined);
+      if (el?.type === 'connection') await connect(el);
     }),
     cmd('dbaser.disconnect', async (el: TreeElement) => {
       const id = connectionIdOf(el);

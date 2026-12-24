@@ -61,8 +61,8 @@ Os editores baseados no VS Code que leem o registro Open VSX (VSCodium e outros)
 
 ```bash
 npm run typecheck
-npm test                  # núcleo, aba de dados (dialetos/edição), lógica do grid (larguras, ordem, soma exata, ordenação, busca, JSON), exportação e formatos de cópia (Markdown, HTML, XML, SQL INSERT/IN), histórico, Excel, autocomplete, EXPLAIN, comparar dados, notebooks, túnel SSH (partes puras), SQLite, DuckDB/arquivos, Redis/Mongo (partes puras), Databricks (SDK de mentira) — sem Docker
-npm run test:db           # sobe PostgreSQL, MySQL, SQL Server, Redis e MongoDB em Docker: contrato dos drivers, aba de dados (tableInfo + edição transacional nos 5 SQL), conexões derivadas, EXPLAIN e diagrama ER nos 5 SQL, túnel SSH (servidor SSH de teste montado com `ssh2`) na frente dos bancos, Redis/Mongo (e autocomplete de campos do Mongo)
+npm test                  # núcleo, aba de dados (dialetos/edição), lógica do grid (larguras, ordem, soma exata, ordenação, busca, JSON), exportação e formatos de cópia (Markdown, HTML, XML, SQL INSERT/IN), histórico, Excel, autocomplete, referência de SQL, EXPLAIN, comparar dados, notebooks, túnel SSH (partes puras), SQLite, DuckDB/arquivos, Redis/Mongo (partes puras), Databricks (SDK de mentira) — sem Docker
+npm run test:db           # sobe PostgreSQL, MySQL, SQL Server, Redis e MongoDB em Docker: contrato dos drivers, aba de dados (tableInfo + edição transacional nos 5 SQL), conexões derivadas, EXPLAIN e diagrama ER nos 5 SQL, os exemplos da referência de SQL, túnel SSH (servidor SSH de teste montado com `ssh2`) na frente dos bancos, Redis/Mongo (e autocomplete de campos do Mongo)
 npm run test:db:down      # derruba esses contêineres
 npm run test:integration  # abre um VS Code isolado (perfil temporário) e dirige a extensão de ponta a ponta
 npm run test:reload       # abre uma janela de DESENVOLVIMENTO do VS Code (a do F5), digita em consultas sem nome, manda *Reload Window* e depois mata e reabre o VS Code: o texto e a conexão têm que voltar (ver "Consultas sem nome não se perdem"). Pula com aviso se o VS Code não for achado (`VSCODE_EXE`)
@@ -89,7 +89,8 @@ src/core        sem `vscode` — roda em Node puro (testes, o servidor MCP, uma 
   exportFile.ts   CSV/JSON; Parquet e Excel pelo DuckDB, com os tipos preservados
   history.ts      histórico de consultas · xlsx.ts: nomes das planilhas direto do ZIP
   sqlContext.ts   onde está o cursor num SQL (tokenizador, tabelas citadas, contexto) · catalog.ts: schema lido da árvore, com validade
-  completion.ts · completionNosql.ts   sugestões de SQL, de campos do Mongo e de comandos Redis
+  completion.ts · completionNosql.ts   sugestões de SQL, de campos do Mongo e de comandos Redis · signatureHelp.ts: em que chamada o cursor está (Parameter Info)
+  sqlReference.ts · reference/   o que o SQL de cada banco tem (funções, palavras-chave, tipos), com assinatura, descrição e exemplo
   explain.ts      texto do plano de execução, "só lê?" para o ANALYZE
   readOnly.ts     "este comando só lê?" para SQL e Redis, e o modo só leitura de sessão de cada banco (usados pelo servidor MCP)
   mcpTools.ts · mcpServer.ts   ferramentas do MCP sobre uma interface de host (conexões liberadas, sessão do MCP, aprovação) e o servidor HTTP (127.0.0.1, token, checagem do Host)
@@ -110,7 +111,7 @@ src/drivers     um arquivo por banco; `index.ts` registra as fábricas
   mongoReadOnly.ts                             o conjunto fechado de scripts do shell que o MCP executa sem perguntar (árvore conferida com o acorn)
   databricks.ts                                SDK injetável (para os testes)
 src/extension   cola com o VS Code: árvore, dump (dumpCommand.ts), formulário de conexão (connectionForm.ts + connectionHtml.ts; criar/editar/descobrir/copiar string), executor, vínculo editor↔conexão, painel de resultados,
-                abas de dados (tableView.ts), arquivos de dados abertos pelo Explorer (fileEditor.ts: um editor personalizado que põe uma aba de dados no painel que o VS Code dá), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
+                abas de dados (tableView.ts), arquivos de dados abertos pelo Explorer (fileEditor.ts: um editor personalizado que põe uma aba de dados no painel que o VS Code dá; os do SQLite e do DuckDB vão para uma conexão: databaseFiles.ts), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
                 notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts),
                 servidor MCP (mcp.ts: liga/desliga, token, provedor do Copilot, `claude mcp add`, diálogo de aprovação)
 renderer        o renderizador das saídas de notebook (index.mjs): empacotado pelo esbuild em out/notebookRenderer.js, monta a mesma grade (media/results.js) num ShadowRoot por saída
@@ -142,7 +143,8 @@ O formulário de "Nova conexão"/"Editar conexão" é gerado dos `fields`, entã
 - **Uma conexão = uma sessão também na aba de dados**: leituras e gravações passam pelo mesmo `QueryRunner` das consultas e **não rodam ao mesmo tempo** na mesma conexão ("Já há uma consulta em execução").
 - **Conexões derivadas** (`base#banco`) herdam as credenciais da base e não aparecem na lista; é assim que o PostgreSQL mostra vários bancos.
 - **Diagrama ER em SVG próprio**, sem biblioteca de grafos: a disposição (camadas + nós virtuais para relações longas + média dos vizinhos) e o SVG de cada peça ficam em `media/erdlogic.js`, o mesmo código que a tela usa para desenhar e para exportar. O teste de integração exporta o PNG pelo próprio renderizador do VS Code, dá para olhar o resultado.
-- **Autocomplete genérico**: só usa `children()` e as espécies de nó (recipiente/relação/coluna), então vale para qualquer driver; o esquema padrão sai das dicas da conexão (banco/esquema/catálogo) e de `public`/`dbo`/`main`.
+- **Autocomplete genérico**: só usa `children()` e as espécies de nó (recipiente/relação/coluna), então vale para qualquer driver; o esquema padrão sai das dicas da conexão (banco/esquema/catálogo) e de `public`/`dbo`/`main`. As funções e os procedimentos vêm do `routines()` do driver, que é opcional (drivers/routines.ts).
+- **Referência de SQL** (core/reference): uma linha por forma de escrever, com letras que dizem em que bancos ela vale e os parâmetros lidos do próprio texto da assinatura. Todo exemplo precisa rodar nos bancos que cita e devolver o resultado escrito ao lado: `test/sqlReference.ts` (parte do `npm run test:db`) confere, então acrescente o exemplo junto com a entrada.
 - **Diferenças no editor de diff do VS Code**, não numa tela própria: ele já alinha, destaca e navega. Os dois lados são lidos para a memória (limite configurável).
 - **Túnel SSH em `ssh2`** (externo ao bundle, em `node_modules`, como o binário do DuckDB): cada conexão abre o próprio túnel; o driver só enxerga `127.0.0.1:porta-local`.
 - **Histórico em memória primeiro**: a lista fica no `QueryHistory` e o `globalState` só a guarda — o eco da gravação anterior perdia entradas em execuções em sequência rápida.

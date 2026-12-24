@@ -15,7 +15,7 @@
 - [Query history](#query-history)
 - [Excel: one table per sheet](#excel-one-table-per-sheet)
 - [PostgreSQL: all databases on the server](#postgresql-all-databases-on-the-server)
-- [Autocomplete](#autocomplete)
+- [Autocomplete and Parameter Info](#autocomplete-and-parameter-info)
 - [Execution plan (EXPLAIN)](#execution-plan-explain)
 - [SSH tunnel](#ssh-tunnel)
 - [Compare data](#compare-data)
@@ -259,6 +259,8 @@ Right-click a Parquet, CSV, TSV, Excel or JSON (`.json`, `.jsonl`, `.ndjson`) fi
 - To open a type with DBaser **by default** when you click it: right-click → **Open With…** → *Configure default editor*. That list also has DBaser for `.txt`.
 - To write SQL over files, or join them, create a **Files** connection ([Creating and editing connections](#creating-and-editing-connections)).
 
+A **database in a file** opens in its connection instead: SQLite (`.sqlite`, `.sqlite3`, `.db`, `.db3`, `.s3db`) and DuckDB (`.duckdb`, `.ddb`, `.db`). If a connection already uses the file, **Open with DBaser** goes to it in the tree and connects; if not, it creates one with the file's name. A `.db` can be either type: DBaser looks at the content, and says so when it is neither.
+
 ## The grid: columns, selection, search and value panel
 
 Everything below applies to the results panel, to the data tab **and** to notebook outputs.
@@ -401,16 +403,37 @@ In an `.xlsx` file with several visible sheets, each one becomes a table `file_S
 
 On the connection, **Databases shown in the tree → All databases on the server** (default: only the given one). The root of the tree starts listing the databases (template ones and the ones without connect permission are left out); each opens in **its own session** (PostgreSQL does not switch databases inside a session), so new query, open data and preview on a database run on it. Disconnecting the connection drops all the sessions.
 
-## Autocomplete
+## Autocomplete and Parameter Info
 
-In the query editors, suggestions come from the **database schema** (read through the same tree as the sidebar and kept for 5 min):
+Suggestions appear while you type and with `Ctrl+Space`, in SQL files and in notebook cells. The names come from the **database schema** (read through the same tree as the sidebar and kept for 5 min):
 
-- **SQL** — after `FROM`/`JOIN`/`INTO`/`UPDATE`: tables, views and schemas (the connection's default schema/database, and the others so you can type `schema.`). After `SELECT`/`WHERE`/`ON`/`BY`/`SET`: columns of the tables **named in the command** (with type; columns of the same name in two tables also appear as `alias.column`), aliases, database functions and keywords. `alias.` and `schema.table.` list columns; `INSERT INTO t (` lists the columns of `t`. Names that need quotes come with them (`"Pedidos"` in PostgreSQL, `[meu campo]` in SQL Server, backticks in MySQL).
+- **SQL** — after `FROM`/`JOIN`/`INTO`/`UPDATE`: tables, views and schemas (the connection's default schema/database, and the others so you can type `schema.`). After `SELECT`/`WHERE`/`ON`/`BY`/`SET`: columns of the tables **named in the command** (with type; columns of the same name in two tables also appear as `alias.column`), aliases, functions and keywords. `alias.` and `schema.table.` list columns; `INSERT INTO t (` lists the columns of `t`. Names that need quotes come with them (`"Pedidos"` in PostgreSQL, `[meu campo]` in SQL Server, backticks in MySQL).
 - **MongoDB** — `db.` → collections and methods; `db.collection.` → the collection's methods; inside `find({ … })`/`aggregate([…])`/`updateOne(…)`: **fields** (sampled from the first documents) and `$…` operators; also `db.getSiblingDB("other").…` and `"$field"` in pipelines.
 - **Redis** — command names at the start of the line (with the syntax alongside).
-- **Notebooks** — inside the cells, with the notebook's connection.
+- **Notebooks** — inside the cells, with the connection of each cell: its own, the notebook's, or the Local engine (whose tables are the notebook's nodes).
 
-`CREATE`/`ALTER`/`DROP` run by DBaser and the **Refresh** button forget what was read. If the server takes longer than 3 s, only keywords are offered and the rest appears on the next keystroke.
+### Documentation of functions, keywords and types
+
+The selected suggestion shows its **documentation beside the list**: how it is written, what it does and an example with the result (if the panel is closed, press `Ctrl+Space` again). It covers:
+
+- **Commands and keywords** — `CREATE TABLE`, `MERGE INTO`, `ON CONFLICT`, `DELIMITER`, `PARTITION BY`…, with the syntax. After a word that starts a longer name, the rest comes first: `CREATE ` → `TABLE`, `VIEW`, `INDEX`…
+- **Functions** — with the parameters and what they return. Accepting one leaves the cursor in the first parameter.
+- **Data types** — in `CREATE TABLE`, `ALTER TABLE … ADD`, `CAST(x AS …)`, `x::…`, `DECLARE` and routine parameters.
+- **The functions and procedures of your database**, with their parameters and the comment stored in the database: in expressions, after `FROM` (the ones that return rows), and after `CALL`/`EXEC`. In PostgreSQL and DuckDB, the ones that come with the server too.
+
+Each database shows **its own** SQL: `DATEDIFF` has the MySQL form in MySQL and the SQL Server form in SQL Server. In an editor **without a connection**, the list has the SQL of all databases and each item says which ones have it.
+
+### Parameter Info
+
+`Ctrl+Shift+Space` inside the parentheses of a function shows its signature with the **current parameter highlighted**; it also opens by itself when you type `(` or `,`. With several forms, the arrows of the box switch between them. It works for the functions above, your own functions and procedures, and for `EXEC procedure @a = 1, …` in SQL Server.
+
+### Turning them on and off
+
+Each one has its setting, on by default, and changes take effect right away: **`dbaser.autocomplete.enabled`** (also covers the MongoDB and Redis editors) and **`dbaser.parameterInfo.enabled`**. To keep them but open only with the shortcuts, use VS Code's own `editor.quickSuggestions`, `editor.suggestOnTriggerCharacters` and `editor.parameterHints.enabled`.
+
+### When the schema changes
+
+`CREATE`/`ALTER`/`DROP` run by DBaser and the **Refresh** button forget what was read. If the server takes longer than 3 s, only what does not depend on it is offered (keywords, functions, types) and the rest appears on the next keystroke.
 
 ## Execution plan (EXPLAIN)
 
@@ -533,7 +556,7 @@ The complete list, by area. The short version is in the [README](../README.md#kn
 
 - **PostgreSQL**: by default one connection = one database; to see them all, choose "All databases on the server" on the connection.
 - **Data tab**: it does not edit Databricks (no tab yet); in **MongoDB** it is not transactional (the changes in a Save are checked beforehand, but if the server fails midway the earlier ones stay written; the notice says how many), it does not create new fields through the grid (use the editor) nor remove a field (NULL writes `null`), and the columns come from the page's documents (a field that only exists on other pages does not appear); in **Redis** it reads only the first 10,000 elements of each key and does not edit stream, JSON or TTL; it does not edit binary, computed or array columns; no cell-by-cell undo (Ctrl+Z) (use **Discard**); closing the tab discards pending changes without asking; the filter is the `WHERE` condition as text (no visual builder); the result of a query typed in the editor is editable only when it is a plain read of one table with its primary key (see [Editing a query result](#editing-a-query-result)), and its sorting only applies to the loaded rows (the data tab sorts on the server).
-- **Autocomplete**: it does not know CTEs or subquery columns (`FROM (SELECT …) x`); with PostgreSQL on "all databases" it only completes inside a database opened through the tree (the root connection has no default schema); the catalog is valid for 5 min (DDL done outside DBaser only shows up later, or with **Refresh**).
+- **Autocomplete**: it does not know CTEs or subquery columns (`FROM (SELECT …) x`); with PostgreSQL on "all databases" it only completes inside a database opened through the tree (the root connection has no default schema); the catalog is valid for 5 min (DDL done outside DBaser only shows up later, or with **Refresh**). The documentation of the functions is a selection of the most used ones; in MySQL, SQL Server, SQLite and Databricks, the server's other functions are not listed. The examples are checked against each database, except Databricks. Python cells use the autocomplete of the Python extension.
 - **EXPLAIN**: Mongo and Redis do not have it; in SQL Server and SQLite only the estimated plan.
 - **SSH tunnel**: tested with an SSH server built by the test itself (`ssh2`) and **not with a real OpenSSH**; no `ProxyJump`/multiple hops, no `~/.ssh/config`; the key's passphrase only by field (it does not ask on the spot).
 - **Compare data**: only tables/views from SQL databases and files (not Redis/Mongo/Databricks); both tables go into memory; dates with a time zone other than UTC are not normalized (they appear as different); the script does not handle dependencies between tables (FKs).

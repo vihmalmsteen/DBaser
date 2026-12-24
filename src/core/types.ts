@@ -164,6 +164,22 @@ export interface IndexInfo {
   definition?: string;
 }
 
+/** Uma função ou um procedimento que o banco tem, para o autocomplete e o Parameter Info. */
+export interface RoutineInfo {
+  name: string;
+  schema?: string;
+  kind: 'function' | 'procedure' | 'table';
+  params: { name?: string; type?: string; mode?: 'in' | 'out' | 'inout'; optional?: boolean; variadic?: boolean; default?: string }[];
+  returns?: string;
+  /** O comentário guardado no banco, ou a descrição que ele traz da função. */
+  doc?: string;
+  example?: string;
+  /** Vem com o banco (não foi criada por alguém). */
+  builtin?: boolean;
+  /** Pode ser chamada sem o esquema na frente. */
+  visible?: boolean;
+}
+
 /** O que muda de um banco SQL para outro na hora de montar SELECT/UPDATE/INSERT/DELETE. */
 export interface SqlDialect {
   quote(name: string): string;
@@ -213,6 +229,8 @@ export interface Driver {
   ddl?(ref: NodeRef, options?: DdlOptions): Promise<TableDdl>;
   /** Dados editáveis que não são SQL (coleções do MongoDB, chaves do Redis): a aba de dados lê e grava por aqui. */
   readonly records?: RecordStore;
+  /** Funções e procedimentos do banco da conexão, de todos os esquemas, com os parâmetros. */
+  routines?(): Promise<RoutineInfo[]>;
   /** Índices de uma tabela (o painel do diagrama ER lê sob demanda, ao selecionar a tabela). */
   indexes?(ref: NodeRef): Promise<IndexInfo[]>;
   /** Diagrama ER do escopo `ref` (esquema/banco; sem `ref`, o que o driver considera a raiz): tabelas, colunas e relações de uma vez. */

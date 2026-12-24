@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { hintsFor, SchemaCatalog } from '../core/catalog';
 import { flavorFor, suggestSql, tokenOptionsFor, type Suggestion, type SuggestionKind } from '../core/completion';
+import { ANY_KIND, docMarkdown } from '../core/sqlReference';
 import { analyzeMongo, suggestMongo, suggestRedis } from '../core/completionNosql';
 import type { ConnectionManager } from '../core/connections';
 import type { NodeRef } from '../core/types';
@@ -20,18 +21,34 @@ const KINDS: Record<SuggestionKind, vscode.CompletionItemKind> = {
   field: vscode.CompletionItemKind.Field,
   operator: vscode.CompletionItemKind.Operator,
   method: vscode.CompletionItemKind.Method,
+  type: vscode.CompletionItemKind.TypeParameter,
+  procedure: vscode.CompletionItemKind.Method,
 };
 
 /** Quanto esperar o servidor responder antes de entregar só o que já se sabe (e deixar o resto carregar para a próxima vez). */
 const WAIT_MS = 3000;
 
+/** As opções que ligam e desligam cada recurso (o VS Code relê a cada pergunta: vale na hora, sem recarregar). */
+export const featureOn = (feature: 'autocomplete' | 'parameterInfo'): boolean => vscode.workspace.getConfiguration('dbaser').get<boolean>(`${feature}.enabled`, true);
+
+/** O painel de documentação de uma sugestão ou assinatura. */
+export function documentation(...args: Parameters<typeof docMarkdown>): vscode.MarkdownString {
+  const md = new vscode.MarkdownString(docMarkdown(...args));
+  md.supportHtml = false;
+  md.isTrusted = false;
+  return md;
+}
+
 /**
- * Autocomplete dos editores de consulta: nomes de tabelas, colunas e esquemas lidos do banco (SQL, campos do Mongo) e
- * comandos do Redis. Cada conexão tem um catálogo que guarda o que leu; mudanças de schema (DDL) e "Atualizar" o esquecem.
+ * Autocomplete dos editores de consulta: nomes de tabelas, colunas e esquemas lidos do banco (SQL, campos do Mongo), funções,
+ * palavras reservadas e tipos com documentação, e comandos do Redis. Cada conexão tem um catálogo que guarda o que leu;
+ * mudanças de schema (DDL) e "Atualizar" o esquecem.
  */
 export class CompletionProvider implements vscode.CompletionItemProvider, vscode.Disposable {
   private readonly catalogs = new Map<string, SchemaCatalog>();
   private readonly subscription: vscode.Disposable;
+  /** De onde sai a documentação de cada item da lista: só é montada para o que a pessoa seleciona. */
+  private readonly sources = new WeakMap<vscode.CompletionItem, { suggestion: Suggestion; kind: string }>();
 
   constructor(private readonly manager: ConnectionManager, private readonly bindings: EditorBindings) {
     this.subscription = manager.onDidChange(() => this.invalidate());
@@ -52,50 +69,77 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
     if (!config) return undefined;
     let catalog = this.catalogs.get(connectionId);
     if (!catalog) {
-      const children = async (parent?: NodeRef) => {
+      const driver = async () => {
         // digitar uma consulta não pode abrir a pergunta da senha: sem ela nesta máquina, só as palavras-chave até a pessoa conectar
         if (this.manager.status(connectionId) !== 'connected' && (await this.manager.needsSecrets(connectionId))) throw new Error('credentials are not on this machine');
-        return (await this.manager.driver(connectionId)).children(parent);
+        return this.manager.driver(connectionId);
       };
-      catalog = new SchemaCatalog({ children }, { hints: hintsFor(config) });
+      const children = async (parent?: NodeRef) => (await driver()).children(parent);
+      const routines = async () => (await (await driver()).routines?.()) ?? [];
+      catalog = new SchemaCatalog({ children, routines }, { hints: hintsFor(config) });
       this.catalogs.set(connectionId, catalog);
     }
     return catalog;
   }
 
-  async provideCompletionItems(doc: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken, context: vscode.CompletionContext): Promise<vscode.CompletionList | undefined> {
-    const connectionId = this.bindings.isQueryDoc(doc) ? this.bindings.get(doc) : this.bindings.notebookConnection(doc);
-    const config = connectionId ? this.manager.get(connectionId) : undefined;
-    if (!connectionId || !config) return undefined;
-    const language = this.bindings.languageOf(config);
-    if (language !== doc.languageId) return undefined;
+  /** A conexão em que o texto roda: a do editor ou, em uma célula, a da célula (a dela, a do notebook ou o DuckDB local). */
+  connectionOf(doc: vscode.TextDocument): string | undefined {
+    if (doc.uri.scheme === 'vscode-notebook-cell') return this.bindings.notebookConnection(doc);
+    return this.bindings.isQueryDoc(doc) ? this.bindings.get(doc) : undefined;
+  }
 
+  /** O banco cujo SQL vale em um documento SQL e o catálogo dele; sem conexão, o SQL de todos. */
+  sqlTarget(doc: vscode.TextDocument): { kind: string; catalog?: SchemaCatalog } | undefined {
+    const connectionId = this.connectionOf(doc);
+    const config = connectionId ? this.manager.get(connectionId) : undefined;
+    if (!connectionId || !config) return { kind: ANY_KIND };
+    if (this.bindings.languageOf(config) !== 'sql') return undefined;
+    return { kind: config.kind, catalog: this.catalogFor(connectionId)! };
+  }
+
+  resolveCompletionItem(item: vscode.CompletionItem): vscode.CompletionItem {
+    const source = this.sources.get(item);
+    if (source?.suggestion.docs) item.documentation = documentation(source.suggestion.docs, { databases: source.kind === ANY_KIND });
+    return item;
+  }
+
+  async provideCompletionItems(doc: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken, context: vscode.CompletionContext): Promise<vscode.CompletionList | undefined> {
+    if (!featureOn('autocomplete')) return undefined;
     const text = doc.getText();
     const offset = doc.offsetAt(position);
-    const catalog = this.catalogFor(connectionId)!;
     const byTrigger = context.triggerKind === vscode.CompletionTriggerKind.TriggerCharacter;
 
     let range: { prefix: string; from: number; to: number; quote?: string } | undefined;
     let load: Promise<Suggestion[]> | undefined;
     let quick: Suggestion[] = [];
+    let kind = '';
 
-    if (language === 'sql') {
-      const ctx = analyzeSql(text, offset, tokenOptionsFor(config.kind));
-      // Espaço e "(" só disparam onde há um nome a escolher; palavras-chave a cada espaço seria ruído.
-      if (byTrigger && context.triggerCharacter !== '.' && !(ctx.kind === 'table' || ctx.kind === 'column')) return undefined;
+    if (doc.languageId === 'sql') {
+      const target = this.sqlTarget(doc);
+      if (!target) return undefined;
+      kind = target.kind;
+      const ctx = analyzeSql(text, offset, tokenOptionsFor(kind));
+      // Espaço e "(" só disparam onde há um nome a escolher; palavras-chave a cada espaço seria ruído. Sem conexão não há nomes.
+      if (byTrigger && (kind === ANY_KIND || (context.triggerCharacter !== '.' && !(ctx.kind === 'table' || ctx.kind === 'column')))) return undefined;
       range = ctx;
-      load = suggestSql(ctx, { catalog, flavor: flavorFor(config.kind) });
-      quick = ctx.kind === 'keyword' || ctx.kind === 'start' ? await load : [];
-    } else if (language === 'javascript' && config.kind === 'mongodb') {
-      const ctx = analyzeMongo(text, offset);
-      if (ctx.kind === 'none') return undefined;
-      range = ctx;
-      load = suggestMongo(ctx, catalog);
-    } else if (language === 'dbaser-redis') {
-      const hit = suggestRedis(text, offset);
-      if (!hit || byTrigger) return undefined;
-      range = hit;
-      load = Promise.resolve(hit.items);
+      const flavor = flavorFor(kind);
+      load = suggestSql(ctx, { ...(target.catalog ? { catalog: target.catalog } : {}), flavor });
+      quick = await suggestSql(ctx, { flavor });
+    } else {
+      const connectionId = this.connectionOf(doc);
+      const config = connectionId ? this.manager.get(connectionId) : undefined;
+      if (!connectionId || !config || this.bindings.languageOf(config) !== doc.languageId) return undefined;
+      if (doc.languageId === 'javascript' && config.kind === 'mongodb') {
+        const ctx = analyzeMongo(text, offset);
+        if (ctx.kind === 'none') return undefined;
+        range = ctx;
+        load = suggestMongo(ctx, this.catalogFor(connectionId)!);
+      } else if (doc.languageId === 'dbaser-redis') {
+        const hit = suggestRedis(text, offset);
+        if (!hit || byTrigger) return undefined;
+        range = hit;
+        load = Promise.resolve(hit.items);
+      }
     }
     if (!range || !load) return undefined;
 
@@ -105,6 +149,8 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
     const items = loaded ?? quick;
     const { from, to, quote } = range;
     const at = (o: number) => doc.positionAt(o);
+    // aceitar uma função já mostra os parâmetros dela (a menos que a pessoa tenha desligado isso, aqui ou no VS Code)
+    const hints = featureOn('parameterInfo') && vscode.workspace.getConfiguration('editor', doc).get<boolean>('parameterHints.enabled', true);
     return new vscode.CompletionList(
       items.map((s, index) => {
         const item = new vscode.CompletionItem(s.label, KINDS[s.kind]);
@@ -114,6 +160,8 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
         // Mantém a ordem do banco (colunas na ordem da tabela) dentro de cada grupo.
         item.sortText = `${s.rank}${String(index).padStart(5, '0')}`;
         if (quote) item.filterText = s.insert;
+        if (s.docs) this.sources.set(item, { suggestion: s, kind });
+        if (hints && s.hints) item.command = { command: 'editor.action.triggerParameterHints', title: '' };
         return item;
       }),
       // Passou do tempo: o que carregar depois fica guardado, e o editor pergunta de novo a cada tecla.

@@ -12,6 +12,8 @@ import { READ_ONLY_SESSION, sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
+export const SQLITE_EXTENSIONS = ['sqlite', 'sqlite3', 'db', 'db3', 's3db'];
+
 /** Onde está o worker: ao lado do bundle (extensão instalada) ou em out/ (rodando os testes direto dos fontes). */
 function workerPath(): string {
   const found = [join(__dirname, 'sqliteWorker.js'), join(__dirname, '..', '..', 'out', 'sqliteWorker.js')].find(existsSync);
@@ -239,7 +241,7 @@ export const sqliteFactory: DriverFactory = {
       type: 'file',
       required: true,
       allowNew: true,
-      filters: { SQLite: ['sqlite', 'sqlite3', 'db', 'db3', 's3db'] },
+      filters: { SQLite: SQLITE_EXTENSIONS },
     },
   ],
   create: (config) => new SqliteDriver(config),

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { SchemaCatalog } from '../src/core/catalog';
-import { identifier, suggestSql, type Flavor } from '../src/core/completion';
+import { flavorFor, identifier, suggestSql, tokenOptionsFor, type Flavor } from '../src/core/completion';
 import { REDIS_COMMAND_LIST, analyzeMongo, suggestMongo, suggestRedis } from '../src/core/completionNosql';
 import { analyzeSql, extractTables, tokenize } from '../src/core/sqlContext';
-import type { NodeRef, TreeNode } from '../src/core/types';
+import type { NodeRef, RoutineInfo, TreeNode } from '../src/core/types';
 import { test as check } from 'node:test';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -78,12 +78,57 @@ check('contexto: coluna depois de SELECT/WHERE/ON/AND/BY/SET', () => {
   assert.equal(at('select * from t limit |').kind, 'keyword');
 });
 
-check('contexto: INSERT INTO t (| → colunas de t; CREATE TABLE t (| → nada', () => {
+check('contexto: INSERT INTO t (| → colunas de t', () => {
   const c = at('insert into s.t (a, |');
   assert.equal(c.kind, 'column');
   assert.deepEqual(c.intoTable, { parts: ['s', 't'] });
-  assert.equal(at('create table t (|').kind, 'none');
   assert.equal(at('select * from a join b using (|').kind, 'column');
+});
+
+check('contexto: definição de tabela → tipos, restrições, a tabela e as colunas da chave estrangeira', () => {
+  for (const sql of ['create table t (id |', 'create table t (id in|', 'create table if not exists s.t (id int, name |', 'alter table t add column c |', 'alter table t add c |']) assert.equal(at(sql).kind, 'type', sql);
+  for (const sql of ['create table t (|', 'create table t (id int |', 'create table t (id decimal(10, 2) |', 'create table t (id int, primary |']) assert.equal(at(sql).kind, 'constraint', sql);
+  for (const sql of ['create table t (id decimal(|', 'create table t (id int, primary key (|', 'create table t (id int, constraint |', 'alter table t add column |']) assert.equal(at(sql).kind, 'none', sql);
+  assert.equal(at('create table t (id int default |').kind, 'column');
+  assert.equal(at('create table t (id int check (|').kind, 'column');
+  assert.equal(at('create table t (id int references |').kind, 'table');
+  assert.deepEqual(at('create table t (id int references s.x (|').intoTable, { parts: ['s', 'x'] });
+  assert.deepEqual(at('alter table s.t drop column |').intoTable, { parts: ['s', 't'] });
+});
+
+check('contexto: tipo em CAST, ::, DECLARE e parâmetros; nome novo não sugere nada', () => {
+  for (const sql of ['select cast(a as |', "select '1'::|", 'create function f(a |', 'create function f(a int, b |', 'create function f(a int) returns |', 'create procedure p(in a |']) assert.equal(at(sql).kind, 'type', sql);
+  const ms = tokenOptionsFor('mssql');
+  for (const sql of ['declare @x |', 'create procedure p @a |', 'create procedure p @a int, @b |', 'select convert(|']) assert.equal(at(sql, ms).kind, 'type', sql);
+  for (const sql of ['create function f(|', 'select a as |', 'select a from t as |']) assert.equal(at(sql).kind, 'none', sql);
+});
+
+check('contexto: corpo de rotina (entre $$, depois de AS, BEGIN e THEN) e DELIMITER do MySQL', () => {
+  const body = at('create function f() returns int language plpgsql as $$ begin select o.| from orders o; end $$');
+  assert.equal(body.kind, 'member');
+  assert.deepEqual(body.tables, [{ parts: ['orders'], alias: 'o' }]);
+  // o trecho a trocar é medido no texto inteiro, não no corpo
+  const typed = 'do $body$ begin sel| end $body$';
+  assert.equal(at(typed).kind, 'start');
+  assert.deepEqual([at(typed).from, at(typed).to], [typed.indexOf('sel'), typed.indexOf('|')]);
+  assert.equal(at('select $$ texto | qualquer $$').kind, 'none');
+  for (const sql of ['create view v as |', 'create procedure p() begin |', 'do $$ begin if a then | end if; end $$']) assert.equal(at(sql).kind, 'start', sql);
+  assert.equal(at('select case when a then |').kind, 'column');
+  const my = tokenOptionsFor('mysql');
+  assert.equal(at('DELIMITER $$\nCREATE PROCEDURE p()\nBEGIN\n  SELECT 1;\n  SELECT o.| FROM orders o;\nEND$$\nDELIMITER ;', my).kind, 'member');
+  assert.equal(at('DELIMITER $$\n|', my).kind, 'start');
+  assert.equal(at('DELIMITER |', my).kind, 'none');
+  assert.equal(at('DELIM|', my).kind, 'start');
+});
+
+check('contexto: CALL/EXEC → procedimento; o qualificador guarda o que se esperava; IS → NULL', () => {
+  assert.equal(at('call |').kind, 'procedure');
+  assert.equal(at('exec |').kind, 'procedure');
+  assert.equal(at('exec dbo.|').expects, 'procedure');
+  assert.equal(at('select * from dbo.|').expects, 'table');
+  assert.equal(at('select dbo.|').expects, 'column');
+  assert.equal(at('select * from t where a is |').kind, 'keyword');
+  assert.deepEqual(at('create unique |').lead, ['CREATE', 'UNIQUE']);
 });
 
 check('contexto: qualificador (alias., esquema., esquema.tabela.)', () => {
@@ -251,7 +296,8 @@ async function sugg(tree: Fake[], flavor: Flavor, sqlWithCursor: string, hints: 
   });
 
   check('sugestões: FROM → tabelas e views do esquema padrão + outros esquemas', async () => {
-    const items = await sugg(pgTree, pg, 'select * from |');
+    // (as funções que devolvem linhas vêm depois, na mesma lista)
+    const items = (await sugg(pgTree, pg, 'select * from |')).filter((i) => i.kind !== 'function');
     assert.deepEqual(labels(items).sort(), ['Vendas', 'audit', 'orders', 'public', 'users'].sort());
     const vendas = items.find((i) => i.label === 'Vendas')!;
     assert.equal(vendas.insert, '"Vendas"'); // PG: maiúscula exige aspas
@@ -259,7 +305,7 @@ async function sugg(tree: Fake[], flavor: Flavor, sqlWithCursor: string, hints: 
     assert.equal(items.find((i) => i.label === 'users')!.insert, 'users');
     assert.equal(items.find((i) => i.label === 'audit')!.kind, 'schema');
     // SQLite: só as tabelas
-    assert.deepEqual(labels(await sugg(sqliteTree, { kind: 'sqlite', quote: (n) => `"${n}"`, foldsToLower: false }, 'select * from |')), ['t1', 't2']);
+    assert.deepEqual(labels(await sugg(sqliteTree, { kind: 'sqlite', quote: (n) => `"${n}"`, foldsToLower: false }, 'select * from |')), ['t1', 't2', 'JSON_EACH']);
   });
 
   check('sugestões: esquema. → tabelas do esquema; tabela. → colunas', async () => {
@@ -293,6 +339,93 @@ async function sugg(tree: Fake[], flavor: Flavor, sqlWithCursor: string, hints: 
     // nenhuma tabela resolvida: só funções/palavras (sem erro)
     const none = await sugg(pgTree, pg, 'select | from naoexiste');
     assert.ok(none.every((i) => i.kind !== 'column'));
+  });
+
+  // ---- palavras, tipos e funções, com documentação ----
+  const plain = (kind: string, sql: string, options = {}) => suggestSql(at(sql, { ...tokenOptionsFor(kind), ...options }), { flavor: flavorFor(kind) });
+
+  check('sugestões: cada palavra e função traz a documentação dela, e só do banco da conexão', async () => {
+    const start = await plain('mysql', '|');
+    const delimiter = start.find((i) => i.label === 'DELIMITER')!;
+    assert.match(delimiter.docs![0]!.text, /mysql program/);
+    assert.ok(labels(start).includes('CREATE TABLE'));
+    assert.ok(!labels(await plain('postgres', '|')).includes('DELIMITER'), 'DELIMITER é só do MySQL');
+    const select = await plain('postgres', 'select |');
+    assert.equal(select.find((i) => i.label === 'LPAD')!.docs![0]!.code, 'LPAD(text, length [, fill]) → text');
+    assert.ok(!labels(select).includes('GETDATE'));
+    // arquivos (CSV, Parquet...) são lidos pelo DuckDB
+    assert.deepEqual(labels(await plain('files', 'select |')), labels(await plain('duckdb', 'select |')));
+  });
+
+  check('sugestões: o que é inserido deixa o cursor no lugar de continuar', async () => {
+    const pgItems = await plain('postgres', 'select |');
+    const insert = (l: string) => pgItems.find((i) => i.label === l)!;
+    assert.equal(insert('CURRENT_DATE').insert, 'CURRENT_DATE'); // com parênteses o PostgreSQL recusa
+    assert.equal(insert('CURRENT_DATE').snippet, undefined);
+    assert.equal(insert('NOW').insert, 'NOW()$0');
+    assert.equal(insert('LPAD').insert, 'LPAD($0)');
+    assert.equal(insert('LPAD').hints, true);
+    assert.equal(insert('ROW_NUMBER').insert, 'ROW_NUMBER() OVER ($0)');
+    assert.equal(insert('LAG').insert, 'LAG($1) OVER ($0)');
+    assert.equal(insert('NOW').hints, undefined);
+  });
+
+  check('sugestões: o resto de um nome composto que já começou vem primeiro', async () => {
+    assert.equal((await plain('postgres', 'select * from t group |'))[0]!.label, 'BY');
+    assert.equal((await plain('postgres', 'create unique |'))[0]!.label, 'INDEX');
+    assert.equal((await plain('postgres', 'create unique i|'))[0]!.label, 'index');
+    assert.deepEqual(labels(await plain('postgres', 'select * from t where a is |')).slice(0, 2), ['NULL', 'NOT NULL']);
+    const create = await plain('postgres', 'create |');
+    assert.ok(['TABLE', 'VIEW', 'FUNCTION'].every((l) => create.find((i) => i.label === l)?.rank === 0));
+    assert.equal(new Set(labels(create)).size, create.length, 'sem repetidas');
+  });
+
+  check('sugestões: tipos, restrições e funções que devolvem linhas, cada um no seu lugar', async () => {
+    assert.ok(labels(await plain('postgres', 'create table t (id |')).includes('JSONB'));
+    assert.ok(labels(await plain('mssql', 'declare @x |')).includes('NVARCHAR'));
+    const my = labels(await plain('mysql', 'create table t (id int |'));
+    assert.ok(my.includes('AUTO_INCREMENT') && my.includes('NOT NULL') && !my.includes('IDENTITY'));
+    assert.ok(labels(await plain('duckdb', 'select * from |')).includes('READ_CSV'));
+    assert.deepEqual(await plain('duckdb', 'insert into |'), []);
+  });
+
+  check('sugestões sem conexão: o SQL de todos os bancos, dizendo de quais é cada item', async () => {
+    const any = await plain('any', 'select |');
+    assert.equal(any.find((i) => i.label === 'GETDATE')!.detail, 'SQL Server, Databricks');
+    assert.equal(any.find((i) => i.label === 'COALESCE')!.detail, 'all databases');
+    assert.equal(any.filter((i) => i.label === 'DATEDIFF').length, 1, 'uma sugestão por nome');
+    assert.ok(any.find((i) => i.label === 'DATEDIFF')!.docs!.length > 1);
+  });
+
+  const ROUTINES: RoutineInfo[] = [
+    { name: 'add_tax', schema: 'public', kind: 'function', params: [{ name: 'price', type: 'numeric' }], returns: 'numeric', doc: 'Adds the tax', visible: true },
+    { name: 'total', schema: 'audit', kind: 'function', params: [] },
+    { name: 'last_logs', schema: 'audit', kind: 'table', params: [{ name: 'days', type: 'integer' }] },
+    { name: 'clean', schema: 'audit', kind: 'procedure', params: [] },
+    { name: 'lpad', schema: 'pg_catalog', kind: 'function', params: [{ type: 'text' }], builtin: true, visible: true },
+    { name: 'cot', schema: 'pg_catalog', kind: 'function', params: [{ type: 'double precision' }], builtin: true, visible: true },
+  ];
+  const withRoutines = (tree: Fake[], flavor: Flavor, sql: string) => {
+    const cat = new SchemaCatalog({ ...fakeSource(tree), routines: async () => ROUTINES });
+    return suggestSql(at(sql, tokenOptionsFor(flavor.kind)), { catalog: cat, flavor });
+  };
+
+  check('sugestões: funções e procedimentos do banco, com o esquema quando ele é preciso', async () => {
+    const items = await withRoutines(pgTree, pg, 'select |');
+    const find = (l: string) => items.filter((i) => i.label === l);
+    assert.equal(find('add_tax')[0]!.insert, 'add_tax($0)');
+    assert.equal(find('add_tax')[0]!.detail, 'public');
+    assert.equal(find('add_tax')[0]!.docs![0]!.text, 'Adds the tax');
+    assert.equal(find('total')[0]!.insert, 'audit.total()$0');
+    assert.equal(find('cot')[0]!.rank, 4);
+    assert.equal(find('lpad').length, 0, 'a da referência (LPAD) já está na lista');
+    assert.equal(find('clean').length, 0, 'procedimento não entra em uma expressão');
+    assert.ok(labels(await withRoutines(pgTree, pg, 'select * from |')).includes('last_logs'));
+    assert.ok(!labels(await withRoutines(pgTree, pg, 'insert into |')).includes('last_logs'));
+    assert.deepEqual(labels(await withRoutines(pgTree, pg, 'call audit.|')), ['clean']);
+    assert.deepEqual(labels(await withRoutines(pgTree, pg, 'select audit.|')), ['total', 'last_logs', 'log']);
+    // EXEC não leva parênteses
+    assert.equal((await withRoutines(msTree, ms, 'exec |')).find((i) => i.label === 'clean')!.insert, 'audit.clean');
   });
 
   check('sugestões: INSERT INTO t (| → só as colunas de t; keywords e start', async () => {

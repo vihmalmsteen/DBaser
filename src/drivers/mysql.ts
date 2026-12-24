@@ -4,15 +4,16 @@ import { t, tn } from '../core/i18n';
 import { affectedMessage, isDml } from '../core/sql';
 import type {
   ConnectionConfig,
+  DdlOptions,
   Driver,
   DriverFactory,
   ExecuteOptions,
-  NodeRef,
-  DdlOptions,
   IndexInfo,
-  TableDdl,
+  NodeRef,
   QueryResult,
+  RoutineInfo,
   Secrets,
+  TableDdl,
   TableInfo,
   TreeNode,
 } from '../core/types';
@@ -23,6 +24,7 @@ import { mysqlDialect } from '../core/dialects';
 import { toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
 import { browse as mysqlBrowse, definition as mysqlDefinition } from './mysqlBrowse';
+import { mysqlRoutines } from './routines';
 import { READ_ONLY_SESSION, sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
@@ -183,6 +185,11 @@ class MySqlDriver implements Driver {
     } catch (e) {
       throw new Error(describeError(e));
     }
+  }
+
+  /** Funções e procedimentos do banco, para o autocomplete e o Parameter Info (ver routines.ts). */
+  routines(): Promise<RoutineInfo[]> {
+    return mysqlRoutines((sql) => this.rows(sql));
   }
 
   /** A árvore em detalhe (ver mysqlBrowse.ts); as colunas de tabelas e views seguem sendo as de `children`. */

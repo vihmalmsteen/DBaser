@@ -34,6 +34,11 @@ node_modules/**/examples/**
 saidas/**
 *.dbnb
 *.parquet
+*.xlsx
+*.csv
+*.db
+*.sqlite
+*.duckdb
 *.vsix
 .dockerignore
 # opcionais do ssh2 que o npm só instala em Linux, como fonte: sem os scripts de instalação não são compilados e o ssh2 segue sem eles

@@ -3,16 +3,17 @@ import { t, tn } from '../core/i18n';
 import { affectedMessage, isDml } from '../core/sql';
 import type {
   ConnectionConfig,
+  DdlOptions,
   Driver,
   DriverFactory,
   ExecuteOptions,
+  IndexInfo,
   NodeRef,
   QueryResult,
-  DdlOptions,
-  IndexInfo,
+  RoutineInfo,
   Secrets,
-  TableDdl,
   TableColumn,
+  TableDdl,
   TableInfo,
   TreeNode,
 } from '../core/types';
@@ -23,6 +24,7 @@ import { postgresDialect } from '../core/dialects';
 import { quoteIdent, quoteLiteral, toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
 import { browse as pgBrowse, definition as pgDefinition } from './postgresBrowse';
+import { postgresRoutines } from './routines';
 import { READ_ONLY_SESSION, sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
@@ -159,6 +161,11 @@ class PostgresDriver implements Driver {
     } catch (e) {
       throw new Error(describeError(e));
     }
+  }
+
+  /** Funções e procedimentos do banco, para o autocomplete e o Parameter Info (ver routines.ts). */
+  routines(): Promise<RoutineInfo[]> {
+    return postgresRoutines((sql) => this.rows(sql));
   }
 
   async children(parent?: NodeRef): Promise<TreeNode[]> {

@@ -2,16 +2,17 @@ import { t, tn } from '../core/i18n';
 import { affectedMessage, isDml } from '../core/sql';
 import type {
   ConnectionConfig,
+  DdlOptions,
   Driver,
   DriverFactory,
   ExecuteOptions,
+  IndexInfo,
   JsonValue,
   NodeRef,
-  DdlOptions,
-  IndexInfo,
-  TableDdl,
   QueryResult,
+  RoutineInfo,
   Secrets,
+  TableDdl,
   TableInfo,
   TreeNode,
 } from '../core/types';
@@ -22,6 +23,7 @@ import { mssqlDialect } from '../core/dialects';
 import { toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
 import { browse as mssqlBrowse, definition as mssqlDefinition, showsSystemObjects } from './mssqlBrowse';
+import { mssqlRoutines } from './routines';
 import { sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
@@ -187,6 +189,11 @@ class MsSqlDriver implements Driver {
     const run = this.queue.then(job, job);
     this.queue = run.catch(() => undefined);
     return run;
+  }
+
+  /** Funções e procedimentos do banco, para o autocomplete e o Parameter Info (ver routines.ts). */
+  routines(): Promise<RoutineInfo[]> {
+    return mssqlRoutines((sql) => this.rows(sql));
   }
 
   /** Consulta de metadados com parâmetros; devolve linhas como arrays de valores simples. */

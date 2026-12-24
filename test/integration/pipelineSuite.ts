@@ -154,6 +154,24 @@ export async function run(): Promise<void> {
   assert.ok(session.has('por_cliente'));
   step('célula Local junta as duas fontes com SQL e vira o nó por_cliente');
 
+  // autocomplete e Parameter Info em cada célula, com o SQL e os nomes da conexão DELA (há duas conexões SQL salvas e o motor Local)
+  const suggest = async (cell: vscode.NotebookCell, after: string) => {
+    const at = cell.document.positionAt(cell.document.getText().indexOf(after) + after.length);
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', cell.document.uri, at, undefined, 2000);
+    return list.items.map((i) => ({ label: typeof i.label === 'string' ? i.label : i.label.label, doc: i.documentation instanceof vscode.MarkdownString ? i.documentation.value : '' }));
+  };
+  const inSqlite = await suggest(clientes!, 'SELECT ');
+  assert.ok(inSqlite.some((i) => i.label === 'nome'), 'coluna da tabela do SQLite');
+  assert.match(inSqlite.find((i) => i.label === 'STRFTIME')!.doc, /STRFTIME\(\s*format,\s*date/);
+  const inDuck = await suggest(pedidos!, 'SELECT * FROM ');
+  assert.ok(inDuck.some((i) => i.label === 'pedidos') && inDuck.some((i) => i.label === 'READ_PARQUET'), inDuck.map((i) => i.label).join(', '));
+  const inLocal = await suggest(porCliente!, ' FROM ');
+  assert.ok(inLocal.some((i) => i.label === 'clientes') && inLocal.some((i) => i.label === 'por_cliente'), 'os nós do pipeline são as tabelas do motor Local');
+  const sum = porCliente!.document.positionAt(porCliente!.document.getText().indexOf('sum(') + 4);
+  const help = await vscode.commands.executeCommand<vscode.SignatureHelp>('vscode.executeSignatureHelpProvider', porCliente!.document.uri, sum);
+  assert.equal(help.signatures[0]!.label, 'SUM([DISTINCT] number) → number');
+  step('autocomplete e Parameter Info nas células: nomes e funções da conexão de cada uma, e os nós no motor Local');
+
   assert.equal(stdout(enriquecido!), 'linhas 2\n');
   const enr = grid(enriquecido!);
   assert.deepEqual(enr.columns.map((c) => c.name), ['nome', 'total', 'dobro']);

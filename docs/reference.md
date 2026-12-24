@@ -90,6 +90,8 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 | `dbaser.csv.bom` | `false` | Writes the UTF-8 BOM mark in the CSV (Excel only recognizes accented characters with it). |
 | `dbaser.zebraRows` | `false` | Zebra-striped rows in the results grid and in the data tabs (also toggled by the grid's Zebra button). |
 | `dbaser.keepUnsavedQueries` | `true` | Keeps a copy of untitled queries (not yet saved to a file) and recovers them after reloading the window or reopening VS Code, even where VS Code does not keep unsaved files (the extension development window, or with files.hotExit turned off). The copy goes away when the tab is closed or the query is saved. |
+| `dbaser.autocomplete.enabled` | `true` | Autocomplete in SQL files, in notebook cells and in the MongoDB and Redis editors (while typing and with `Ctrl+Space`): names from the database, functions, keywords and types, with their documentation. |
+| `dbaser.parameterInfo.enabled` | `true` | Parameter Info in SQL files and notebook cells (when typing `(` or `,` and with `Ctrl+Shift+Space`): the signature of the function around the cursor, with the current parameter highlighted. |
 | `dbaser.historyLimit` | `500` | How many queries the history keeps (the oldest are discarded). |
 | `dbaser.mcp.enabled` | `false` | Runs the DBaser MCP server (only on 127.0.0.1, with a token), so AI agents such as Claude Code and Copilot can use the connections you share with "DBaser: Choose MCP Connections". Reads run right away; anything that may write waits for your approval. |
 | `dbaser.mcp.port` | `47317` | Port of the MCP server (on 127.0.0.1). After changing it, run "DBaser: Connect Claude Code to the MCP Server" again; Copilot picks it up by itself. |

@@ -61,8 +61,8 @@ Editors based on VS Code that read the Open VSX registry (VSCodium and others) a
 
 ```bash
 npm run typecheck
-npm test                  # core, data tab (dialects/editing), grid logic (widths, order, exact sum, sorting, search, JSON), export and copy formats (Markdown, HTML, XML, SQL INSERT/IN), history, Excel, autocomplete, EXPLAIN, compare data, notebooks, SSH tunnel (pure parts), SQLite, DuckDB/files, Redis/Mongo (pure parts), Databricks (fake SDK) — no Docker
-npm run test:db           # starts PostgreSQL, MySQL, SQL Server, Redis and MongoDB in Docker: driver contract, data tab (tableInfo + transactional editing on the 5 SQL), derived connections, EXPLAIN and ER diagram on the 5 SQL, SSH tunnel (a test SSH server built with `ssh2`) in front of the databases, Redis/Mongo (and Mongo field autocomplete)
+npm test                  # core, data tab (dialects/editing), grid logic (widths, order, exact sum, sorting, search, JSON), export and copy formats (Markdown, HTML, XML, SQL INSERT/IN), history, Excel, autocomplete, SQL reference, EXPLAIN, compare data, notebooks, SSH tunnel (pure parts), SQLite, DuckDB/files, Redis/Mongo (pure parts), Databricks (fake SDK) — no Docker
+npm run test:db           # starts PostgreSQL, MySQL, SQL Server, Redis and MongoDB in Docker: driver contract, data tab (tableInfo + transactional editing on the 5 SQL), derived connections, EXPLAIN and ER diagram on the 5 SQL, the examples of the SQL reference, SSH tunnel (a test SSH server built with `ssh2`) in front of the databases, Redis/Mongo (and Mongo field autocomplete)
 npm run test:db:down      # tears those containers down
 npm run test:integration  # opens an isolated VS Code (temporary profile) and drives the extension end to end
 npm run test:reload       # opens a VS Code DEVELOPMENT window (the F5 one), types into untitled queries, sends *Reload Window* and then kills and reopens VS Code: the text and the connection must come back (see "Unsaved queries are not lost"). Skips with a warning if VS Code is not found (`VSCODE_EXE`)
@@ -91,7 +91,8 @@ src/core        no `vscode` — runs in plain Node (tests, the MCP server, a fut
   exportFile.ts   CSV/JSON; Parquet and Excel through DuckDB, with the types preserved
   history.ts      query history · xlsx.ts: sheet names straight from the ZIP
   sqlContext.ts   where the cursor is in a SQL (tokenizer, named tables, context) · catalog.ts: schema read from the tree, with expiry
-  completion.ts · completionNosql.ts   suggestions for SQL, Mongo fields and Redis commands
+  completion.ts · completionNosql.ts   suggestions for SQL, Mongo fields and Redis commands · signatureHelp.ts: which call the cursor is in (Parameter Info)
+  sqlReference.ts · reference/   what each database's SQL has (functions, keywords, types), with signature, description and example
   explain.ts      execution plan text, "read-only?" for ANALYZE
   readOnly.ts     "does this command only read?" for SQL and Redis, and each database's session read-only mode (used by the MCP server)
   mcpTools.ts · mcpServer.ts   MCP tools over a host interface (shared connections, MCP session, approval) and the HTTP server (127.0.0.1, token, Host check)
@@ -112,7 +113,7 @@ src/drivers     one file per database; `index.ts` registers the factories
   mongoReadOnly.ts                             the closed set of shell scripts the MCP runs without asking (AST checked with acorn)
   databricks.ts                                injectable SDK (for the tests)
 src/extension   glue with VS Code: tree, dump (dumpCommand.ts), connection form (connectionForm.ts + connectionHtml.ts; create/edit/discover/copy string), executor, editor↔connection binding, results panel,
-                data tabs (tableView.ts), data files opened from the Explorer (fileEditor.ts: a custom editor that puts a data tab in the panel VS Code gives it), export, history, autocomplete, plan (planView.ts), comparison (compareView.ts),
+                data tabs (tableView.ts), data files opened from the Explorer (fileEditor.ts: a custom editor that puts a data tab in the panel VS Code gives it; SQLite and DuckDB files go to a connection instead: databaseFiles.ts), export, history, autocomplete, plan (planView.ts), comparison (compareView.ts),
                 notebooks (notebook.ts; the output grid in notebookOutputs.ts), editable results (resultEdit.ts, resultCommit.ts), SSH server keys (sshHosts.ts), ER diagram (erdView.ts),
                 MCP server (mcp.ts: on/off, token, Copilot provider, `claude mcp add`, approval dialog)
 renderer        the notebook output renderer (index.mjs): bundled by esbuild into out/notebookRenderer.js and mounts the same grid (media/results.js) in a ShadowRoot per output
@@ -144,7 +145,8 @@ The "New Connection"/"Edit Connection" form is generated from the `fields`, so t
 - **One connection = one session in the data tab too**: reads and writes go through the same `QueryRunner` as the queries and **do not run at the same time** on the same connection ("A query is already running").
 - **Derived connections** (`base#database`) inherit the base's credentials and do not appear in the list; that is how PostgreSQL shows several databases.
 - **ER diagram in its own SVG**, without a graph library: the layout (layers + virtual nodes for long relations + neighbor averaging) and each piece's SVG live in `media/erdlogic.js`, the same code the screen uses to draw and to export. The integration test exports the PNG through VS Code's own renderer, so you can look at the result.
-- **Generic autocomplete**: it only uses `children()` and the node kinds (container/relation/column), so it works for any driver; the default schema comes from the connection's hints (database/schema/catalog) and from `public`/`dbo`/`main`.
+- **Generic autocomplete**: it only uses `children()` and the node kinds (container/relation/column), so it works for any driver; the default schema comes from the connection's hints (database/schema/catalog) and from `public`/`dbo`/`main`. The functions and procedures come from the driver's optional `routines()` (drivers/routines.ts).
+- **SQL reference** (core/reference): one line per form, with letters saying which databases it is valid in and the parameters read from the signature text itself. Every example has to run on the databases it names and return the result written next to it: `test/sqlReference.ts` (part of `npm run test:db`) checks it, so add the example together with the entry.
 - **Differences in VS Code's diff editor**, not on a screen of its own: it already aligns, highlights and navigates. Both sides are read into memory (configurable limit).
 - **SSH tunnel in `ssh2`** (outside the bundle, in `node_modules`, like the DuckDB binary): each connection opens its own tunnel; the driver only sees `127.0.0.1:local-port`.
 - **History in memory first**: the list lives in `QueryHistory` and `globalState` only stores it — the echo of the previous write lost entries in quick successive executions.
