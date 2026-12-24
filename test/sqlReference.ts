@@ -1,9 +1,10 @@
 // A referência de SQL do autocomplete contra bancos de verdade: todo exemplo roda no banco a que diz pertencer e devolve o
-// resultado escrito nele; todo tipo cria uma coluna. E as funções e os procedimentos que cada driver lê do banco. SQLite e DuckDB
+// resultado escrito nele, também depois de passar pelo formatador; todo tipo cria uma coluna. E as funções e os procedimentos que cada driver lê do banco. SQLite e DuckDB
 // rodam em processo; PostgreSQL, MySQL e SQL Server precisam dos contêineres (npm run test:db). O Databricks não é conferido aqui.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { ConnectionManager } from '../src/core/connections';
+import { formatted, type FormatOptions } from '../src/core/format';
 import { splitStatements } from '../src/core/sql';
 import { docsFor, routineDoc } from '../src/core/sqlReference';
 import type { Driver, RoutineInfo, Secrets } from '../src/core/types';
@@ -45,7 +46,7 @@ const SPECS: Spec[] = [
   {
     title: 'PostgreSQL', kind: 'postgres', port: Number(PG_PORT), secrets: { password: 'dbaser' },
     options: () => ({ host: '127.0.0.1', port: PG_PORT, user: 'postgres', database: 'dbaser', ssl: 'prefer' }),
-    reset: ['DROP SCHEMA IF EXISTS dbaser_ref CASCADE', 'DROP SCHEMA IF EXISTS sales CASCADE', 'CREATE SCHEMA dbaser_ref', 'SET search_path = dbaser_ref'],
+    reset: ['DROP SCHEMA IF EXISTS dbaser_ref CASCADE', 'DROP SCHEMA IF EXISTS sales CASCADE', 'CREATE SCHEMA dbaser_ref', 'SET search_path = dbaser_ref', 'DROP TABLE IF EXISTS scratch'],
     cleanup: ['DROP SCHEMA IF EXISTS dbaser_ref CASCADE', 'DROP SCHEMA IF EXISTS sales CASCADE'],
     number: 'NUMERIC(10, 2)', text: 'TEXT', moment: 'TIMESTAMP',
     routines: {
@@ -70,7 +71,7 @@ const SPECS: Spec[] = [
   {
     title: 'MySQL', kind: 'mysql', port: Number(MY_PORT), secrets: { password: 'dbaser' },
     options: () => ({ host: '127.0.0.1', port: MY_PORT, user: 'root', database: 'dbaser', ssl: 'prefer' }),
-    reset: ['DROP DATABASE IF EXISTS dbaser_ref', 'DROP DATABASE IF EXISTS sales', 'CREATE DATABASE dbaser_ref', 'USE dbaser_ref'],
+    reset: ['DROP DATABASE IF EXISTS dbaser_ref', 'DROP DATABASE IF EXISTS sales', 'CREATE DATABASE dbaser_ref', 'USE dbaser_ref', 'DROP TEMPORARY TABLE IF EXISTS scratch'],
     cleanup: ['DROP DATABASE IF EXISTS dbaser_ref', 'DROP DATABASE IF EXISTS sales'],
     number: 'DECIMAL(10, 2)', text: 'VARCHAR(80)', moment: 'DATETIME',
     routines: {
@@ -139,6 +140,8 @@ const runAll = async (d: Driver, sql: string) => {
   for (const s of splitStatements(sql, d.splitOptions)) last = await d.execute(s.text);
   return last;
 };
+/** Largura curta: quebra a linha em todo lugar em que o formatador pode quebrar. */
+const FORMAT: Omit<FormatOptions, 'kind'> = { keywordCase: 'lower', functionCase: 'lower', lineWidth: 20, indent: '  ', tabSize: 2, eol: '\n' };
 const isStatement = (sql: string): boolean => /^(SELECT|WITH|INSERT|UPDATE|DELETE)\b/.test(sql);
 
 /** O valor devolvido e o resultado escrito são o mesmo, sem contar como cada driver mostra números, datas e booleanos. */
@@ -181,11 +184,13 @@ for (const spec of SPECS) {
         if (NOT_RUN.has(d.name)) continue;
         assert.ok(d.example, `${d.name} sem exemplo`);
         const sql = isStatement(d.example) ? d.example : `SELECT ${d.example}`;
-        try {
-          const r = await driver.execute(sql);
-          if (d.result !== undefined && plain(r.rows[0]?.[0]) !== plain(d.result)) problems.push(`${d.name}: ${sql} devolveu ${plain(r.rows[0]?.[0])}, não ${d.result}`);
-        } catch (e) {
-          problems.push(`${d.name}: ${sql} → ${e instanceof Error ? e.message : String(e)}`);
+        for (const text of [sql, formatted(sql, { ...FORMAT, kind: spec.kind })]) {
+          try {
+            const r = await driver.execute(text);
+            if (d.result !== undefined && plain(r.rows[0]?.[0]) !== plain(d.result)) problems.push(`${d.name}: ${text} devolveu ${plain(r.rows[0]?.[0])}, não ${d.result}`);
+          } catch (e) {
+            problems.push(`${d.name}: ${text} → ${e instanceof Error ? e.message : String(e)}`);
+          }
         }
       }
       assert.deepEqual(problems, []);
@@ -196,14 +201,16 @@ for (const spec of SPECS) {
       for (const d of docsFor('keywords', spec.kind)) {
         if (!d.example) continue;
         // cada um em um banco limpo: um exemplo cria o que outro também cria
-        const one = spec.port ? { driver, mgr: undefined } : await connect(spec);
-        try {
-          for (const s of fixture(spec)) await one.driver.execute(s);
-          await runAll(one.driver, d.example);
-        } catch (e) {
-          problems.push(`${d.name}: ${d.example} → ${e instanceof Error ? e.message : String(e)}`);
-        } finally {
-          await one.mgr?.disposeAll();
+        for (const text of [d.example, formatted(d.example, { ...FORMAT, kind: spec.kind })]) {
+          const one = spec.port ? { driver, mgr: undefined } : await connect(spec);
+          try {
+            for (const s of fixture(spec)) await one.driver.execute(s);
+            await runAll(one.driver, text);
+          } catch (e) {
+            problems.push(`${d.name}: ${text} → ${e instanceof Error ? e.message : String(e)}`);
+          } finally {
+            await one.mgr?.disposeAll();
+          }
         }
       }
       assert.deepEqual(problems, []);

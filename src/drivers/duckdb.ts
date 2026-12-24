@@ -74,6 +74,8 @@ export const isPipelineEngine = (d: Driver): d is Driver & PipelineEngine => typ
 class DuckDbDriver implements Driver, PipelineEngine {
   readonly kind: string;
   readonly dialect = duckdbDialect;
+  /** E'...' aceita \' dentro do texto, como no PostgreSQL. */
+  readonly splitOptions = { escapeStrings: true };
   private instance?: DuckDBInstance;
   private conn?: DuckDBConnection;
   /** Modo arquivos: os que ainda não existem (o pipeline de um notebook vai gravá-los); aparecem na árvore como "ainda não existe". */

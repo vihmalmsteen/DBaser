@@ -127,11 +127,12 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 ### Consultar
 
 - Editores por linguagem com **autocomplete que conhece o schema** (tabelas, colunas das tabelas que você citou, aliases, campos do Mongo, comandos do Redis), com a **documentação** de funções, palavras-chave e tipos ao lado da lista, e **Parameter Info** para funções e procedimentos, inclusive os seus. Nos arquivos SQL e nas células de notebook; cada recurso pode ser desligado.
+- Um **formatador de SQL** (`Shift+Alt+F`, em uma seleção ou ao salvar) que conhece o SQL de cada banco, inclusive procedimentos e gatilhos, e nunca muda o que o comando faz.
 - **Sessão por conexão**: transações, tabelas temporárias e `SET` persistem entre execuções, como num terminal. **Cancelar** funciona em todos os bancos.
 - Um **placeholder com tempo decorrido, o comando que está rodando e um botão Cancelar** enquanto a consulta roda; comandos que não devolvem tabela (INSERT, UPDATE, DDL…) mostram a mensagem de sucesso **e o comando que foi executado**.
 - **Histórico de consultas** (com quantas vezes cada uma rodou) e **consultas sem nome que voltam** depois de recarregar ou reiniciar.
 - **Planos de execução** com `EXPLAIN` / `EXPLAIN ANALYZE`.
-- Veja [O que escrever em cada editor](docs/user-guide.pt-BR.md#o-que-escrever-em-cada-editor), [Autocomplete e Parameter Info](docs/user-guide.pt-BR.md#autocomplete-e-parameter-info) e [Histórico de consultas](docs/user-guide.pt-BR.md#histórico-de-consultas).
+- Veja [O que escrever em cada editor](docs/user-guide.pt-BR.md#o-que-escrever-em-cada-editor), [Autocomplete e Parameter Info](docs/user-guide.pt-BR.md#autocomplete-e-parameter-info), [Formatador de SQL](docs/user-guide.pt-BR.md#formatador-de-sql) e [Histórico de consultas](docs/user-guide.pt-BR.md#histórico-de-consultas).
 
 ### A grade
 

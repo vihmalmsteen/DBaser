@@ -1516,6 +1516,52 @@ export async function run(): Promise<void> {
   await settings.update('parameterInfo.enabled', undefined, vscode.ConfigurationTarget.Global);
   assert.ok((await ask())!.items.length > 0);
   step('sem conexão, o autocomplete mostra o SQL de todos os bancos; cada recurso liga e desliga nas configurações');
+  // formatador: pelo comando do VS Code (documento e seleção), com o SQL da conexão, o recuo do editor e as opções
+  // (as edições são pedidas e aplicadas aqui: com outro VS Code de teste aberto ao lado, os comandos `editor.action.*` às vezes não fazem nada)
+  const formatWith = async (el: Parameters<typeof write>[0], sql: string, select?: string) => {
+    const { document } = await write(el, sql);
+    const editor = { tabSize: 4, insertSpaces: true };
+    const range = select && new vscode.Range(document.positionAt(sql.indexOf(select)), document.positionAt(sql.indexOf(select) + select.length));
+    const edits = range
+      ? await vscode.commands.executeCommand<vscode.TextEdit[] | undefined>('vscode.executeFormatRangeProvider', document.uri, range, editor)
+      : await vscode.commands.executeCommand<vscode.TextEdit[] | undefined>('vscode.executeFormatDocumentProvider', document.uri, editor);
+    const change = new vscode.WorkspaceEdit();
+    change.set(document.uri, edits ?? []);
+    await vscode.workspace.applyEdit(change);
+    return document.getText().replace(/\r\n/g, '\n');
+  };
+  /** As edições que o formatador faria; `undefined` quando não há formatador ou nada a mudar. */
+  const formatEdits = async (el: Parameters<typeof write>[0], sql: string) => {
+    const { document } = await write(el, sql);
+    return vscode.commands.executeCommand<vscode.TextEdit[] | undefined>('vscode.executeFormatDocumentProvider', document.uri, { tabSize: 4, insertSpaces: true });
+  };
+  const messy = "select id,nome,(select count(*) from pedido p where p.cliente_id=c.id) as pedidos from cliente c where nome like 'A%' and id>1 order by nome";
+  const tidy = ['SELECT', '    id,', '    nome,', '    (SELECT count(*) FROM pedido p WHERE p.cliente_id = c.id) AS pedidos', 'FROM cliente c', "WHERE nome LIKE 'A%' AND id > 1", 'ORDER BY nome'].join('\n');
+  assert.equal(await formatWith(sqEl, messy), tidy);
+  assert.ok((await formatEdits(sqEl, messy))?.length);
+  assert.ok(!(await formatEdits(sqEl, tidy))?.length, 'já formatado: o arquivo não fica modificado');
+  assert.equal(await formatWith(sqEl, 'select 1 as a;\nselect 2 as b;\nselect 3 as c;', '2 as'), 'select 1 as a;\nSELECT 2 AS b;\nselect 3 as c;');
+  // sem conexão, o jeito de ler sai do texto: a crase e o DELIMITER são do MySQL
+  assert.equal(await formatWith(undefined, 'DELIMITER $$\ncreate procedure p() begin select `Nome` from t; end$$\nDELIMITER ;'), 'DELIMITER $$\nCREATE PROCEDURE p()\nBEGIN\n    SELECT `Nome`\n    FROM t;\nEND$$\nDELIMITER ;');
+  await settings.update('format.keywordCase', 'lower', vscode.ConfigurationTarget.Global);
+  await settings.update('format.functionCase', 'upper', vscode.ConfigurationTarget.Global);
+  await settings.update('format.lineWidth', 30, vscode.ConfigurationTarget.Global);
+  assert.equal(await formatWith(sqEl, 'SELECT Max(id) AS Maior FROM cliente WHERE id > 1'), 'select MAX(id) as Maior\nfrom cliente\nwhere id > 1');
+  for (const key of ['keywordCase', 'functionCase', 'lineWidth']) await settings.update(`format.${key}`, undefined, vscode.ConfigurationTarget.Global);
+  await settings.update('format.enabled', false, vscode.ConfigurationTarget.Global);
+  assert.equal(await formatEdits(sqEl, messy), undefined, 'formatador desligado');
+  await settings.update('format.enabled', undefined, vscode.ConfigurationTarget.Global);
+  assert.equal(await formatWith(sqEl, messy), tidy, 'ligado de novo, sem recarregar');
+  // ao salvar, com a opção do próprio VS Code
+  const onSave = vscode.Uri.file(join(dir, 'ao salvar.sql'));
+  writeFileSync(onSave.fsPath, '');
+  await vscode.workspace.getConfiguration('editor').update('formatOnSave', true, vscode.ConfigurationTarget.Global);
+  const saved = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(onSave));
+  await saved.edit((b) => b.insert(new vscode.Position(0, 0), 'select 1 as a'));
+  await saved.document.save();
+  assert.equal(readFileSync(onSave.fsPath, 'utf8'), 'SELECT 1 AS a');
+  await vscode.workspace.getConfiguration('editor').update('formatOnSave', undefined, vscode.ConfigurationTarget.Global);
+  step('formatador: documento, seleção e ao salvar; caixa, largura e recuo pelas opções; desligar vale na hora');
   // (o VS Code junta palavras de outros editores às sugestões: aqui pergunta direto ao provedor do DBaser)
   await complete(sqEl, "SELECT 'cli|'");
   const strEditor = vscode.window.activeTextEditor!;

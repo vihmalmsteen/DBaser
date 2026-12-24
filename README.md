@@ -126,11 +126,12 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 ### Query
 
 - Editors per language with **schema-aware autocomplete** (tables, columns of the tables you named, aliases, Mongo fields, Redis commands), with the **documentation** of functions, keywords and types beside the list, and **Parameter Info** for functions and procedures, including your own. In SQL files and notebook cells; each one can be turned off.
+- A **SQL formatter** (`Shift+Alt+F`, a selection or on save) that knows each database's SQL, procedures and triggers included, and never changes what the command does.
 - **Per-connection session**: transactions, temp tables and `SET` persist between runs, as in a terminal. **Cancel** works on every database.
 - A **placeholder with elapsed time, the running command and a Cancel button** while a query runs; commands that return no table (INSERT, UPDATE, DDL…) show the success message **and the command that was executed**.
 - **Query history** (with how many times each ran) and **unsaved queries that come back** after a reload or restart.
 - **Execution plans** with `EXPLAIN` / `EXPLAIN ANALYZE`.
-- See [What to write in each editor](docs/user-guide.md#what-to-write-in-each-editor), [Autocomplete and Parameter Info](docs/user-guide.md#autocomplete-and-parameter-info) and [Query history](docs/user-guide.md#query-history).
+- See [What to write in each editor](docs/user-guide.md#what-to-write-in-each-editor), [Autocomplete and Parameter Info](docs/user-guide.md#autocomplete-and-parameter-info), [SQL formatter](docs/user-guide.md#sql-formatter) and [Query history](docs/user-guide.md#query-history).
 
 ### The grid
 

@@ -69,7 +69,7 @@ class MySqlDriver implements Driver {
   readonly kind = 'mysql';
   readonly dialect = mysqlDialect;
   /** MySQL aceita \' dentro de string. */
-  readonly splitOptions = { backslashEscapes: true, compoundBlocks: true };
+  readonly splitOptions = { backslashEscapes: true, hashComments: true, compoundBlocks: true };
   private conn?: PromiseConnection;
   private alive = false;
   private cancelRequested = false;

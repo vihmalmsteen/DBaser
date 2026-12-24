@@ -329,6 +329,14 @@ export async function run(): Promise<void> {
   await waitFor('todos de volta', () => api.pipelineView.drawn?.nodes === 6 || undefined);
   step('nós avulsos: esconder e mostrar, guardado na configuração');
 
+  // formatar as células: cada uma com o SQL da conexão dela; o comando é o mesmo, então nada fica desatualizado
+  const unformatted = porCliente!.document.getText();
+  await vscode.commands.executeCommand('notebook.format');
+  await waitFor('células formatadas', () => porCliente!.document.getText() !== unformatted || undefined);
+  assert.deepEqual(porCliente!.document.getText().split(/\r?\n/), ['SELECT c.nome, sum(p.total) AS total', 'FROM clientes c', 'JOIN pedidos p ON p.cliente_id = c.id', 'GROUP BY ALL', 'ORDER BY c.nome']);
+  assert.ok(graph().nodes.every((n) => !n.stale), 'formatar não desatualiza os nós');
+  step('formatar o notebook: as células SQL são formatadas e os nós continuam em dia');
+
   // editar por_cliente: ele e tudo depois dele ficam desatualizados; "com o que vem antes" no enriquecido roda a cadeia
   const ed = new vscode.WorkspaceEdit();
   ed.insert(porCliente!.document.uri, new vscode.Position(0, 0), '-- ajuste\n');

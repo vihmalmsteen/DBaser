@@ -22,6 +22,8 @@ export interface TokenizeOptions {
   brackets?: boolean;
   /** MySQL: `\'` não encerra a string. */
   backslashEscapes?: boolean;
+  /** MySQL: `#` começa um comentário até o fim da linha. */
+  hashComments?: boolean;
   /** `false` onde `$$` não abre um texto: no MySQL ele costuma ser a marca de `DELIMITER $$`. */
   dollarQuotes?: boolean;
 }
@@ -64,7 +66,7 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
     const c = text[i]!;
     if (/\s/.test(c)) {
       i++;
-    } else if (c === '-' && text[i + 1] === '-') {
+    } else if ((c === '-' && text[i + 1] === '-') || (c === '#' && options.hashComments)) {
       let j = i;
       while (j < n && text[j] !== '\n') j++;
       push('comment', i, j, text.slice(i, j));
@@ -75,11 +77,14 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
       push('comment', i, end, text.slice(i, end), close < 0);
       i = end;
     } else if (c === "'") {
-      const [end, content, closed] = readUntil(i, "'", options.backslashEscapes === true);
+      // E'...' (PostgreSQL) aceita `\'`; r'...' (Databricks) não
+      const before = out[out.length - 1];
+      const prefix = before?.kind === 'word' && before.end === i ? before.text.toLowerCase() : '';
+      const [end, content, closed] = readUntil(i, "'", prefix === 'e' || (options.backslashEscapes === true && prefix !== 'r'));
       push('string', i, end, content, !closed);
       i = end;
     } else if (c === '"' || c === '`') {
-      const [end, content, closed] = readUntil(i, c, false);
+      const [end, content, closed] = readUntil(i, c, c === '"' && options.backslashEscapes === true);
       push('quoted', i, end, content, !closed);
       i = end;
     } else if (c === '[' && options.brackets) {

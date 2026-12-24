@@ -10,6 +10,7 @@ import { tokenOptionsFor } from '../core/completion';
 import { builtinFactories } from '../drivers';
 import { CompletionProvider } from './completion';
 import { ParameterInfoProvider } from './parameterInfo';
+import { SqlFormatter } from './formatting';
 import { DataCompare } from './compareView';
 import { ErdPanels } from './erdView';
 import { FileEditors } from './fileEditor';
@@ -323,6 +324,7 @@ ${out.text}
     vscode.languages.registerCodeLensProvider([{ language: 'sql' }, { language: 'javascript' }, { language: 'dbaser-redis' }], bindings),
     vscode.languages.registerCompletionItemProvider({ language: 'sql' }, completion, '.', ' ', '('),
     vscode.languages.registerSignatureHelpProvider({ language: 'sql' }, new ParameterInfoProvider(completion), { triggerCharacters: ['(', ','], retriggerCharacters: [')'] }),
+    new SqlFormatter(completion),
     vscode.languages.registerCompletionItemProvider({ language: 'javascript' }, completion, '.', '$', '{', ',', ' '),
     vscode.languages.registerCompletionItemProvider({ language: 'dbaser-redis' }, completion),
 

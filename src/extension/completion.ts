@@ -29,7 +29,7 @@ const KINDS: Record<SuggestionKind, vscode.CompletionItemKind> = {
 const WAIT_MS = 3000;
 
 /** As opções que ligam e desligam cada recurso (o VS Code relê a cada pergunta: vale na hora, sem recarregar). */
-export const featureOn = (feature: 'autocomplete' | 'parameterInfo'): boolean => vscode.workspace.getConfiguration('dbaser').get<boolean>(`${feature}.enabled`, true);
+export const featureOn = (feature: 'autocomplete' | 'parameterInfo' | 'format'): boolean => vscode.workspace.getConfiguration('dbaser').get<boolean>(`${feature}.enabled`, true);
 
 /** O painel de documentação de uma sugestão ou assinatura. */
 export function documentation(...args: Parameters<typeof docMarkdown>): vscode.MarkdownString {

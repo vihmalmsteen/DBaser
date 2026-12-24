@@ -3,6 +3,7 @@ import { basename, dirname, extname, isAbsolute, relative as relativePath, resol
 import * as vscode from 'vscode';
 import type { ConnectionManager } from '../core/connections';
 import { fileFormatOf, writeFileFromDuck } from '../core/fileWrite';
+import { onlyReformatted } from '../core/format';
 import { num, t, tn } from '../core/i18n';
 import { NODE_NAME, parseNotebook, resultToHtml, resultToText, serializeNotebook, type CellConnection, type NotebookFile } from '../core/notebook';
 import {
@@ -71,8 +72,8 @@ type Target =
 interface RunInfo {
   state: RunState;
   seq?: number;
-  /** Versão do documento da célula quando rodou (mudou = editada desde então). */
-  version?: number;
+  /** O texto da célula quando rodou (mudou = editada desde então). */
+  source?: string;
   rows?: number;
   more?: boolean;
 }
@@ -845,7 +846,7 @@ export class NotebookSupport implements vscode.Disposable {
     exec.executionOrder = (cell.executionSummary?.executionOrder ?? 0) + 1;
     exec.start(Date.now());
     this.outputs.forgetCell(cell);
-    const version = cell.document.version;
+    const source = cell.document.getText();
     this.setRun(cell, { ...this.runs.get(cell.document.uri.toString()), state: 'running' });
     let outcome: CellOutcome = { ok: false };
     try {
@@ -863,7 +864,7 @@ export class NotebookSupport implements vscode.Disposable {
     }
     this.outputs.stopRunning(cell);
     exec.end(outcome.ok, Date.now());
-    this.setRun(cell, { state: outcome.ok ? 'ok' : 'error', seq: ++this.runSeq, version, rows: outcome.rows, more: outcome.more });
+    this.setRun(cell, { state: outcome.ok ? 'ok' : 'error', seq: ++this.runSeq, source, rows: outcome.rows, more: outcome.more });
     return outcome.ok;
   }
 
@@ -1330,13 +1331,20 @@ export class NotebookSupport implements vscode.Disposable {
         where,
         state: run?.state ?? 'idle',
         ...(run?.seq !== undefined ? { seq: run.seq } : {}),
-        edited: run?.version !== undefined && run.version !== n.cell.document.version,
+        edited: run?.source !== undefined && !this.sameCode(n.cell, n.target, run.source),
         ...(rows !== undefined ? { rows } : {}),
         ...(run?.more && !stored ? { more: true } : {}),
         stored,
       };
     });
     return buildGraph(cells);
+  }
+
+  /** A célula ainda é a que rodou? Formatar o SQL não muda o que ela faz, então não a deixa desatualizada. */
+  private sameCode(cell: vscode.NotebookCell, target: Target, ran: string): boolean {
+    const now = cell.document.getText();
+    if (now === ran || cell.document.languageId !== 'sql') return now === ran;
+    return onlyReformatted(ran, now, (target.engine === 'remote' && this.manager.get(target.connectionId)?.kind) || 'duckdb');
   }
 
   // -------------------------------------------------------------------------------------------------------------------

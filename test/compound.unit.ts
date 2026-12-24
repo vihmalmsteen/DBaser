@@ -71,6 +71,23 @@ END`;
     assert.ok(statementAt(stmts, sql.indexOf('SET b = 2'))!.text.startsWith('CREATE TRIGGER'));
   });
 
+  it('aspas escapadas com barra e comentários com # não confundem a divisão (MySQL)', () => {
+    const mysql = { backslashEscapes: true, hashComments: true, compoundBlocks: true };
+    assert.deepEqual(texts(`SELECT "a\\"; b"; SELECT 'c\\'; d'; SELECT 1`, mysql), [`SELECT "a\\"; b"`, `SELECT 'c\\'; d'`, 'SELECT 1']);
+    assert.deepEqual(texts("SELECT 1; # it's; one\nSELECT 2 # fim; 'x\n;# só comentário", mysql), ['SELECT 1', "# it's; one\nSELECT 2 # fim; 'x"]);
+    assert.deepEqual(texts('SELECT `a\\`; SELECT 2', mysql), ['SELECT `a\\`', 'SELECT 2']); // na crase a barra é um caractere comum
+    assert.deepEqual(texts('SELECT 1; /* # -- ; */', mysql), ['SELECT 1']);
+    // sem a opção, `#` continua sendo um caractere comum (tabela temporária do SQL Server, operador do PostgreSQL)
+    assert.deepEqual(texts('SELECT * FROM #t; SELECT 5 # 3', {}), ['SELECT * FROM #t', 'SELECT 5 # 3']);
+  });
+
+  it("PostgreSQL e DuckDB: só E'...' aceita \\' dentro do texto", () => {
+    const pg = { escapeStrings: true };
+    assert.deepEqual(texts(`SELECT E'a\\'; b'; SELECT 1`, pg), [`SELECT E'a\\'; b'`, 'SELECT 1']);
+    assert.deepEqual(texts(`SELECT 'c:\\'; SELECT e'\\\\'; SELECT 2`, pg), [`SELECT 'c:\\'`, `SELECT e'\\\\'`, 'SELECT 2']);
+    assert.deepEqual(texts(`SELECT DATE'2026-01-01\\'; SELECT 2`, pg), [`SELECT DATE'2026-01-01\\'`, 'SELECT 2']); // o E é o fim de outra palavra
+  });
+
   it('PostgreSQL (aspas de dólar) e MySQL antigo (sem a opção) não mudam', () => {
     assert.deepEqual(texts('CREATE FUNCTION f() RETURNS int AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql; SELECT 1', {}), ['CREATE FUNCTION f() RETURNS int AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql', 'SELECT 1']);
   });

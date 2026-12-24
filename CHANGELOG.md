@@ -16,6 +16,7 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - **Documentation in the autocomplete** (`Ctrl+Space`), in SQL files and notebook cells: functions, keywords and types show how they are written, what they do and an example, for the database of the connection (or for all of them, without a connection). It also suggests the functions and procedures of your database, types and constraints in `CREATE TABLE`, and works inside the body of PostgreSQL and MySQL routines.
 - **Parameter Info** (`Ctrl+Shift+Space`, or when typing `(` and `,`): the signature of the function or procedure around the cursor, with the current parameter highlighted.
 - `dbaser.autocomplete.enabled` and `dbaser.parameterInfo.enabled` turn each one on and off.
+- **SQL formatter** for SQL files and notebook cells, through VS Code's own commands: Format Document (`Shift+Alt+F`), Format Selection, Format Notebook and format on save. It reads the SQL of the connection's database, including procedures, triggers, `DELIMITER` and `GO`, and changes only spacing, line breaks and the case of keywords. Settings: `dbaser.format.enabled`, `dbaser.format.keywordCase`, `dbaser.format.functionCase` and `dbaser.format.lineWidth`.
 - **Standalone nodes** checkbox in the pipeline graph: hides the cells that use no other cell and that no other cell uses, such as DDL and one-off queries (`dbaser.pipeline.showStandaloneNodes`).
 
 ### Fixed
@@ -23,6 +24,8 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - The connections shared with the MCP server could be forgotten when they were chosen right after running queries.
 - Autocomplete in notebook cells only worked when there was a single SQL connection; it now uses the connection of each cell.
 - Autocomplete wrote `CURRENT_DATE()` and `CURRENT_TIMESTAMP()`, with parentheses that PostgreSQL refuses.
+- Scripts were split in the wrong place at a `;` after an escaped quote in a MySQL or Databricks `"text"` or a PostgreSQL or DuckDB `E'text'`, and after a quote or a `;` in a MySQL `#` comment.
+- A notebook cell edited and then put back as it was is no longer marked as outdated in the pipeline.
 - A Files connection reread after a notebook writes one of its files now also shows the new columns of tables that were already expanded.
 
 ## [0.1.8] - 2026-12-23

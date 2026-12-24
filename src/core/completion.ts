@@ -302,6 +302,6 @@ export function tokenOptionsFor(kind: string): TokenizeOptions {
   return {
     ...(kind === 'mssql' ? { brackets: true } : {}),
     ...(kind === 'mysql' || kind === 'databricks' ? { backslashEscapes: true } : {}),
-    ...(kind === 'mysql' ? { dollarQuotes: false } : {}),
+    ...(kind === 'mysql' ? { dollarQuotes: false, hashComments: true } : {}),
   };
 }

@@ -16,6 +16,7 @@
 - [Excel: one table per sheet](#excel-one-table-per-sheet)
 - [PostgreSQL: all databases on the server](#postgresql-all-databases-on-the-server)
 - [Autocomplete and Parameter Info](#autocomplete-and-parameter-info)
+- [SQL formatter](#sql-formatter)
 - [Execution plan (EXPLAIN)](#execution-plan-explain)
 - [SSH tunnel](#ssh-tunnel)
 - [Compare data](#compare-data)
@@ -434,6 +435,53 @@ Each one has its setting, on by default, and changes take effect right away: **`
 ### When the schema changes
 
 `CREATE`/`ALTER`/`DROP` run by DBaser and the **Refresh** button forget what was read. If the server takes longer than 3 s, only what does not depend on it is offered (keywords, functions, types) and the rest appears on the next keystroke.
+
+## SQL formatter
+
+DBaser is a formatter for VS Code's own commands, in SQL files and in the SQL cells of notebooks:
+
+| To format | Command |
+| --- | --- |
+| the file, or the cell you are writing in | **Format Document** / **Format Cell**: `Shift+Alt+F` (`Ctrl+Shift+I` on Linux) |
+| part of it | select it and **Format Selection**: `Ctrl+K Ctrl+F` |
+| every cell of a notebook | **Format Notebook**, in the Command Palette, or the same shortcut with the cursor outside the cells' text (`Esc` leaves it) |
+| when saving | turn on VS Code's `editor.formatOnSave` (files) or `notebook.formatOnSave.enabled` (notebooks) |
+
+```sql
+-- before
+select c.name,count(*) as orders,sum(case when o.status='paid' then o.total else 0 end) as paid from customers c left join orders o on o.customer_id=c.id where c.active and o.status<>'canceled' group by c.name order by paid desc limit 10;
+
+-- after
+SELECT
+    c.name,
+    count(*) AS orders,
+    sum(CASE WHEN o.status = 'paid' THEN o.total ELSE 0 END) AS paid
+FROM customers c
+LEFT JOIN orders o ON o.customer_id = c.id
+WHERE c.active AND o.status <> 'canceled'
+GROUP BY c.name
+ORDER BY paid DESC
+LIMIT 10;
+```
+
+One clause per line; what fits in the line width stays together, and what does not is broken into one item (or one condition) per line. The SQL is read the way the **database of the connection** writes it, including the bodies of procedures, functions and triggers, `DELIMITER`, `GO`, and PostgreSQL's `$$ … $$` when the language is SQL or PL/pgSQL. Without a connection, the database is guessed from the text. A selection formats the **whole commands** it touches, and leaves the others alone.
+
+### It never changes the command
+
+Only spaces, line breaks and the case of keywords change. The names of tables, columns and aliases, texts, quoted names and comments stay as you wrote them. Each formatted command is read again and compared with the original; if anything else would change, that command is left as it was. So is one with a quote, a comment or a `$$` that was never closed, and everything after it.
+
+One detail: MySQL and SQLite name a column without an alias after its text, so `SELECT a+b` returns a column called `a+b` before formatting and `a + b` after. Give it an alias (`AS total`) if something depends on that name.
+
+### Formatter settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `dbaser.format.enabled` | on | Turns the formatter on and off, right away |
+| `dbaser.format.keywordCase` | `upper` | Keywords and data types: `upper`, `lower` or `preserve` (as written) |
+| `dbaser.format.functionCase` | `preserve` | Built-in functions: `upper`, `lower` or `preserve` |
+| `dbaser.format.lineWidth` | `80` | The width it tries to keep |
+
+The indentation is the editor's (`editor.tabSize` and `editor.insertSpaces`, or what the status bar shows). If another extension also formats SQL, VS Code asks which one to use; to choose again, **Format Document With…** → **Configure Default Formatter…**, or in `settings.json`: `"[sql]": { "editor.defaultFormatter": "vitor-malmsteen.dbaser" }`.
 
 ## Execution plan (EXPLAIN)
 

@@ -63,6 +63,8 @@ const typeParsers = {
 class PostgresDriver implements Driver {
   readonly kind = 'postgres';
   readonly dialect = postgresDialect;
+  /** E'...' aceita \' dentro do texto. */
+  readonly splitOptions = { escapeStrings: true };
   private client?: Client;
   private alive = false;
   private cancelRequested = false;

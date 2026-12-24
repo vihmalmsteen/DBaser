@@ -82,18 +82,9 @@ const NOT_AN_ALIAS = new Set(
 
 const JOIN_WORDS = new Set('JOIN INNER LEFT RIGHT FULL CROSS NATURAL OUTER STRAIGHT_JOIN APPLY LATERAL'.split(' '));
 
-/** MySQL: `# comentário` vai até o fim da linha (o tokenizador do núcleo não conhece). */
+/** Os tokens sem os comentários (no MySQL, `# comentário` também vai até o fim da linha). */
 function lex(sql: string, options: TokenizeOptions): Token[] {
-  let text = sql;
-  for (let guard = 0; guard < 100; guard++) {
-    const all = tokenize(text, options);
-    const hash = options.backslashEscapes ? all.find((t) => t.kind === 'symbol' && t.text === '#') : undefined;
-    if (!hash) return all.filter((t) => t.kind !== 'comment');
-    const eol = text.indexOf('\n', hash.start);
-    const end = eol < 0 ? text.length : eol;
-    text = text.slice(0, hash.start) + ' '.repeat(end - hash.start) + text.slice(end);
-  }
-  return [];
+  return tokenize(sql, options.backslashEscapes ? { ...options, hashComments: true } : options).filter((t) => t.kind !== 'comment');
 }
 
 /**

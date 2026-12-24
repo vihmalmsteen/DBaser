@@ -8,8 +8,12 @@ export interface Statement {
 }
 
 export interface SplitOptions {
-  /** MySQL/MariaDB tratam \' como aspas escapada dentro de string; Postgres e SQL Server não. */
+  /** MySQL/MariaDB tratam \' como aspas escapada dentro de string (e \" nas de aspas duplas); Postgres e SQL Server não. */
   backslashEscapes?: boolean;
+  /** PostgreSQL e DuckDB: só em E'...' o \' é uma aspas escapada. */
+  escapeStrings?: boolean;
+  /** MySQL: `#` começa um comentário até o fim da linha. */
+  hashComments?: boolean;
   /** SQL Server: uma linha só com `GO` (ou `GO 5`) separa lotes, como no SSMS/sqlcmd. */
   goSeparator?: boolean;
   /**
@@ -53,7 +57,7 @@ export function splitStatements(sql: string, options: SplitOptions = {}): Statem
   const push = (end: number) => {
     const raw = sql.slice(start, end);
     const trimmed = raw.trim();
-    if (trimmed && !isOnlyComments(trimmed)) {
+    if (trimmed && !isOnlyComments(trimmed, options.hashComments)) {
       const lead = raw.length - raw.trimStart().length;
       out.push({ text: trimmed, start: start + lead, end: start + lead + trimmed.length });
     }
@@ -78,15 +82,16 @@ export function splitStatements(sql: string, options: SplitOptions = {}): Statem
         continue;
       }
     }
-    if (c === '-' && next === '-') {
+    if ((c === '-' && next === '-') || (c === '#' && options.hashComments)) {
       while (i < n && sql[i] !== '\n') i++;
     } else if (c === '/' && next === '*') {
       const close = sql.indexOf('*/', i + 2);
       i = close === -1 ? n : close + 2;
     } else if (c === "'" || c === '"' || c === '`') {
+      const escapes = c !== '`' && (options.backslashEscapes || (options.escapeStrings && c === "'" && /(?:^|[^\w$])e$/i.test(sql.slice(Math.max(0, i - 2), i))));
       i++;
       while (i < n) {
-        if (options.backslashEscapes && sql[i] === '\\' && c === "'") { i += 2; continue; }
+        if (escapes && sql[i] === '\\') { i += 2; continue; }
         if (sql[i] === c) {
           if (sql[i + 1] === c) { i += 2; continue; } // aspas duplicadas = escape
           break;
@@ -201,7 +206,8 @@ export function affectedMessage(n: number): string {
   return tn('{0} row affected.', '{0} rows affected.', n);
 }
 
-function isOnlyComments(text: string): boolean {
-  const stripped = text.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
-  return stripped === '';
+function isOnlyComments(text: string, hash = false): boolean {
+  // uma passada só: um `--` dentro de /* ... */ não começa outro comentário
+  const comments = hash ? /(?:--|#)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g : /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+  return text.replace(comments, '').trim() === '';
 }
