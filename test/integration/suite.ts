@@ -376,7 +376,9 @@ export async function run(): Promise<void> {
       await run();
       for (let i = 0; i < 200 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
       assert.ok(existsSync(out), 'o arquivo exportado não apareceu');
-      return readFileSync(out, 'utf8').trimEnd().split(/\r?\n/);
+      const text = readFileSync(out, 'utf8');
+      assert.equal(text[0], '\ufeff', 'marcado como UTF-8 por padrão: sem isso o Excel lê os acentos em Latin-1');
+      return text.slice(1).trimEnd().split(/\r?\n/);
     };
     try {
       await api.runSql(sq.id, "SELECT 3 AS n, 'c' AS t UNION ALL SELECT 1, 'a' UNION ALL SELECT 2, 'b'");
@@ -415,7 +417,7 @@ export async function run(): Promise<void> {
     }
   }
 
-  // Copiar como / exportar só a seleção (painel de resultados) e linhas zebradas
+  // Copiar como / exportar só a seleção (painel de resultados)
   {
     const win = vscode.window as unknown as Record<string, unknown>;
     const saved = { save: win.showSaveDialog, info: win.showInformationMessage, input: win.showInputBox };
@@ -441,7 +443,6 @@ export async function run(): Promise<void> {
     };
     const out = join(dir, 'selecao.md');
     const out2 = join(dir, 'tela.json');
-    const zebra = vscode.workspace.getConfiguration('dbaser');
     win.showInformationMessage = async () => undefined;
     try {
       await api.runSql(sq.id, 'SELECT id, nome FROM cliente ORDER BY id');
@@ -477,27 +478,27 @@ export async function run(): Promise<void> {
       win.showInputBox = async () => 'main.minha_tab';
       text = await clip(() => api.resultsTest({ op: 'rows', action: 'copy', format: 'sqlInsert', scope: 'all' }));
       assert.equal(text, `INSERT INTO "main"."minha_tab" ("a", "b") VALUES (1, 'x');`);
+      // a grade acende o que foi copiado, quando a extensão confirma (aqui e no Ctrl+C)
+      const flashes = async (): Promise<number> => (await api.resultsTest({ op: 'noop' })).flashed;
+      let lit = 0;
+      for (let i = 0; i < 40 && lit === 0; i++) { lit = await flashes(); if (!lit) await sleep(50); }
+      assert.ok(lit > 0, 'copiar como acende as células');
+      await api.resultsTest({ op: 'click', r: 0, col: 'b' });
+      assert.equal(await clip(() => api.resultsTest({ op: 'key', key: 'c', ctrl: true })), 'x');
+      for (let i = 0; i < 40 && (await flashes()) === lit; i++) await sleep(50);
+      assert.equal(await flashes(), lit + 1, 'Ctrl+C também, uma vez');
       win.showInputBox = async () => undefined;
       await vscode.env.clipboard.writeText(sentinel);
       await api.resultsTest({ op: 'rows', action: 'copy', format: 'sqlInsert', scope: 'all' });
       await sleep(600);
       assert.equal(await vscode.env.clipboard.readText(), sentinel, 'desistir do nome da tabela não copia nada');
+      assert.equal(await flashes(), lit + 1, 'e não acende nada');
 
-      // linhas zebradas: é uma configuração; a grade a recebe, e o botão da grade a grava
-      assert.notEqual(zebra.get('zebraRows'), true);
-      await zebra.update('zebraRows', true, vscode.ConfigurationTarget.Global);
-      let st: Record<string, any> = {};
-      for (let i = 0; i < 60 && !st.zebra; i++) { st = await api.resultsTest({ op: 'noop' }); if (!st.zebra) await sleep(100); }
-      assert.equal(st.zebra, true, 'ligar a configuração liga o zebrado na grade');
-      await api.resultsTest({ op: 'zebra' }); // o botão da grade desliga
-      for (let i = 0; i < 60 && vscode.workspace.getConfiguration('dbaser').get('zebraRows') !== false; i++) await sleep(100);
-      assert.equal(vscode.workspace.getConfiguration('dbaser').get('zebraRows'), false, 'o botão grava na configuração');
-      step('painel de resultados: copiar como (SQL INSERT/IN, CSV, Markdown), exportar a seleção e a tela, nome da tabela, zebrado pela configuração');
+      step('painel de resultados: copiar como (SQL INSERT/IN, CSV, Markdown), exportar a seleção e a tela, nome da tabela');
     } finally {
       win.showSaveDialog = saved.save;
       win.showInformationMessage = saved.info;
       win.showInputBox = saved.input;
-      await zebra.update('zebraRows', undefined, vscode.ConfigurationTarget.Global);
       rmSync(out, { force: true });
       rmSync(out2, { force: true });
     }
@@ -1488,7 +1489,13 @@ export async function run(): Promise<void> {
     return item?.documentation instanceof vscode.MarkdownString ? item.documentation.value : undefined;
   };
   const fnItems = await suggestions(sqEl, 'SELECT |');
-  assert.match(docOf(fnItems, 'SUBSTR')!, /^```sql\nSUBSTR\(text, start \[, length\]\) → text\n```[\s\S]*---[\s\S]*\*\*Example\*\*/);
+  assert.match(docOf(fnItems, 'SUBSTR')!, /^```sql\nSUBSTR\(text, start \[, length\]\)\s+→ text\n```[\s\S]*---[\s\S]*\*\*Example\*\*/);
+  // o painel não quebra código: o que passa da largura some, então as linhas seguem o tamanho da fonte do editor
+  const widest = (list: vscode.CompletionItem[]) => Math.max(...list.flatMap((i) => (i.documentation instanceof vscode.MarkdownString ? [...i.documentation.value.matchAll(/```sql\n([\s\S]*?)\n```/g)].flatMap((m) => m[1]!.split('\n').map((l) => l.length)) : [])));
+  assert.equal(widest(fnItems), 36);
+  await vscode.workspace.getConfiguration('editor').update('fontSize', 18, vscode.ConfigurationTarget.Global);
+  assert.equal(widest(await suggestions(sqEl, 'SELECT |')), 28);
+  await vscode.workspace.getConfiguration('editor').update('fontSize', undefined, vscode.ConfigurationTarget.Global);
   assert.equal(fnItems.find((i) => labelOf(i) === 'SUBSTR')!.command?.command, 'editor.action.triggerParameterHints');
   assert.match(docOf(await suggestions(sqEl, '|'), 'CREATE TABLE')!, /CREATE TABLE \[IF NOT EXISTS\] name/);
   const sqHelp = await signature(sqEl, "SELECT SUBSTR('abc', |)");
@@ -1705,10 +1712,9 @@ export async function run(): Promise<void> {
       const reply = (type: string) => waitFor(`resposta ${type} da saída`, () => sent.find(([k, m]) => k === key && m.type === type)?.[1]);
       const send = (message: Record<string, unknown>) => api.notebookOutputs.dispatch(undefined, { key, ...message });
       try {
-        // a grade avisa que está pronta: chegam as preferências (zebra e limites)
+        // a grade avisa que está pronta: chegam as preferências (limites)
         await send({ type: 'ready' });
         const prefs = await reply('prefs');
-        assert.equal(typeof prefs.zebraRows, 'boolean');
         assert.equal(prefs.maxRows.rows, 200);
 
         // salvar edição: UPDATE pela chave primária, a consulta é repetida só nessa saída e a grade recebe o resultado com o aviso
@@ -2028,7 +2034,8 @@ export async function run(): Promise<void> {
     const before = { ...st.tables.find((t: any) => t.name === 'config') };
     st = await panel.test({ op: 'drag', name: 'config', dx: 333, dy: -17 });
     assert.deepEqual([st.tables.find((t: any) => t.name === 'config').x, st.tables.find((t: any) => t.name === 'config').y], [before.x + 333, before.y - 17]);
-    await new Promise((r) => setTimeout(r, 700)); // a gravação da disposição é adiada ~350 ms
+    // a página espera ~350 ms antes de mandar a disposição (mais, com a máquina ocupada): fechar antes disso perderia a posição
+    await waitFor('disposição do diagrama guardada', () => Object.values(api.erd.layouts()[panel.key]?.positions ?? {}).some(([x, y]) => x === before.x + 333 && y === before.y - 17));
     panel.dispose();
     await vscode.commands.executeCommand('dbaser.openDiagram', liteEl);
     const again = api.erd.list().find((p) => p.connectionId === lite.id)!;
@@ -2090,7 +2097,17 @@ export async function run(): Promise<void> {
         assert.equal(api.erd.restore(raw, bad), undefined, JSON.stringify(bad));
         assert.ok(closed, `fechou: ${JSON.stringify(bad)}`);
       }
+      // a largura do painel lateral vale para os próximos diagramas, até a pessoa voltar ao padrão
+      assert.equal((await restored.test({ op: 'select', name: 'pedido' })).side.width, 320);
+      assert.equal((await restored.test({ op: 'side-width', width: 360 })).side.width, 360);
       restored.dispose();
+      for (const width of [360, 320]) {
+        const next = api.erd.open(lite.id, undefined);
+        await next.settled();
+        assert.equal((await next.test({ op: 'select', name: 'pedido' })).side.width, width);
+        await next.test({ op: 'side-width' }); // sem largura: o padrão
+        next.dispose();
+      }
       // diagrama e aba de dados da MESMA conexão reabrem juntos e disputam a conexão: os dois carregam (antes a aba mostrava "ocupada")
       const erdBoth = api.erd.restore(recreate(), saved)!;
       const tabRaw = vscode.window.createWebviewPanel('dbaser.table', '…', vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });

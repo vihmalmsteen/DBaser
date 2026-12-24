@@ -96,13 +96,17 @@ body {
 #tip[hidden] { display: none; }
 
 /* painel lateral */
+#sidesplit { flex: none; width: 5px; margin: 0 -2px; z-index: 2; cursor: col-resize; touch-action: none; }
+#sidesplit[hidden] { display: none; }
+#sidesplit:hover, #sidesplit.active { background: var(--vscode-focusBorder); opacity: .6; }
 #side {
   flex: none; width: 320px; overflow: auto; box-sizing: border-box; padding: 0 12px 16px;
+  overflow-wrap: anywhere; /* nomes de tabela e coluna não têm espaço: sem isto um comprido sai cortado */
   border-left: 1px solid var(--vscode-panel-border); background: var(--vscode-sideBar-background, var(--vscode-editor-background));
 }
 #side[hidden] { display: none; }
 #side header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 0 6px; position: sticky; top: 0; background: inherit; z-index: 1; }
-#side .side-title { font-weight: 600; font-size: 1.15em; word-break: break-all; }
+#side .side-title { font-weight: 600; font-size: 1.15em; }
 #side .side-sub, #side .muted, #side .tags { opacity: .7; font-size: .9em; }
 #side .err { color: var(--vscode-errorForeground); opacity: 1; }
 #side h3 { margin: 14px 0 4px; font-size: .85em; text-transform: uppercase; letter-spacing: .04em; opacity: .75; font-weight: 600; }
@@ -114,20 +118,23 @@ body {
 #side .icon:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground); }
 #side .link { background: transparent; color: var(--vscode-textLink-foreground); padding: 0; text-align: left; }
 #side .link:hover { text-decoration: underline; color: var(--vscode-textLink-activeForeground); }
-#side .crow { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; }
+/* o nome e o tipo ficam na mesma linha quando cabem; senão o tipo desce inteiro para a linha de baixo, à direita */
+#side .crow { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; padding: 2px 0; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; }
+#side .crow .cn, #side .crow .cmeta { max-width: calc(100% - 24px); }
+#side .crow .cmeta { margin-left: auto; text-align: right; }
 #side .crow .flag { width: 18px; font: 700 9px var(--vscode-editor-font-family, monospace); }
 #side .flag.pk { color: var(--vscode-charts-yellow, #d7ba7d); }
 #side .flag.fk { color: var(--vscode-charts-blue, #4fa3ff); }
 #side .cn.pk { font-weight: 700; }
-#side .ct { margin-left: auto; opacity: .65; font-size: 11px; text-align: right; }
-#side .crow .tags { white-space: nowrap; }
-#side .csub { padding-left: 24px; font-size: 11px; font-family: var(--vscode-editor-font-family, monospace); opacity: .9; }
+#side .ct { opacity: .65; font-size: 11px; }
+#side .crow .tags { white-space: nowrap; margin-left: 6px; }
+#side .csub { display: flex; align-items: baseline; gap: 6px; padding: 1px 0 1px 24px; font-size: 11px; font-family: var(--vscode-editor-font-family, monospace); opacity: .9; }
 #side .rrow { padding: 2px 0; font-size: .95em; }
 #side .rtxt { opacity: .75; font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; }
 #side .ix { padding: 4px 0; border-bottom: 1px solid var(--vscode-panel-border); }
-#side .ixn { font-weight: 600; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; word-break: break-all; }
+#side .ixn { font-weight: 600; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; }
 #side .ixh { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-#side .ixc, #side .ixd { font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; opacity: .8; word-break: break-all; }
+#side .ixc, #side .ixd { font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; opacity: .8; }
 
 /* grupos por esquema */
 .gbox { fill: var(--vscode-editorWidget-background); fill-opacity: .35; stroke: var(--vscode-panel-border); stroke-width: 1.2; stroke-dasharray: 7 4; }

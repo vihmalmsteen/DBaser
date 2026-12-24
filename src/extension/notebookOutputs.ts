@@ -157,7 +157,7 @@ export class NotebookOutputs implements vscode.Disposable {
     return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message, pageSize: notebookPageSize() }, RESULT_MIME);
   }
 
-  /** As preferências da grade (linhas zebradas, limites) mudaram na configuração: todas as saídas abertas recebem de novo. */
+  /** As preferências da grade (limites de linhas) mudaram na configuração: todas as saídas abertas recebem de novo. */
   pushPrefs(): void {
     for (const s of this.sessions.values()) if (s.editor) this.send(s, { type: 'prefs', ...gridPrefs() });
   }
@@ -188,13 +188,14 @@ export class NotebookOutputs implements vscode.Disposable {
           break;
         case 'copy':
           if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
+          this.send(session, { type: 'copied' });
           break;
         case 'view':
           session.gridView = m.view;
           break;
         case 'rows': {
           const request = parseRowsRequest(m);
-          if (request) await this.exporter.panelRows(request, session);
+          if (request && (await this.exporter.panelRows(request, session))) this.send(session, { type: 'copied' });
           break;
         }
         case 'export':

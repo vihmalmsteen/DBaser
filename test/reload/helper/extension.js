@@ -101,6 +101,13 @@ async function panels(api) {
   const phase = !fs.existsSync(m1) ? 1 : !fs.existsSync(m2) ? 2 : 3;
   trace(`abas, fase ${phase}: início`);
 
+  const place = (s) => s.tables.filter((t) => t.name === 'cliente').map((t) => [t.x, t.y].join()).join();
+  // o comando volta antes de o grupo novo ser o ativo: sem esperar, com a máquina ocupada a aba seguinte abria no grupo anterior
+  const newGroup = async () => {
+    const n = vscode.window.tabGroups.all.length;
+    await vscode.commands.executeCommand('workbench.action.newGroupRight');
+    for (let i = 0; i < 100 && !(vscode.window.tabGroups.all.length > n && vscode.window.tabGroups.activeTabGroup.tabs.length === 0); i++) await sleep(50);
+  };
   if (phase === 1) {
     const conn = await api.manager.add({ name: 'abas', kind: 'sqlite', options: { path: path.join(dir, 'abas.sqlite') } });
     for (const sql of [
@@ -110,14 +117,17 @@ async function panels(api) {
       'INSERT INTO pedido VALUES (1, 1, 10), (2, 2, 20), (3, 1, 30)',
     ]) await api.runSql(conn.id, sql);
     const erd = api.erd.open(conn.id, undefined);
-    const es = await erd.settled();
-    await vscode.commands.executeCommand('workbench.action.newGroupRight');
+    await erd.settled();
+    // logo depois das consultas (o histórico ainda está sendo gravado): a tabela arrastada e a largura do painel não podem se perder
+    await erd.test({ op: 'side-width', width: 240 });
+    const es = await erd.test({ op: 'drag', name: 'cliente', dx: 37, dy: 21 });
+    await newGroup();
     const tab = await api.tableTabs.open(conn.id, { kind: 'table', path: ['pedido'] }, { filter: 'cliente_id = 1' });
     const ts = await tab.settled();
-    await vscode.commands.executeCommand('workbench.action.newGroupRight');
+    await newGroup();
     api.forms.openEdit(api.manager.get(conn.id));
     await sleep(3000); // as páginas guardam o estado (setState) e o VS Code o recebe
-    fs.writeFileSync(m1, JSON.stringify({ connectionId: conn.id, antes: { tabelas: es.tables.length, linhas: ts.rows, grupos: vscode.window.tabGroups.all.length } }));
+    fs.writeFileSync(m1, JSON.stringify({ connectionId: conn.id, antes: { tabelas: es.tables.length, cliente: place(es), linhas: ts.rows, grupos: vscode.window.tabGroups.all.length } }));
     trace('abas, fase 1: fechando o VS Code');
     vscode.commands.executeCommand('workbench.action.quit').then(undefined, () => undefined);
     return;
@@ -137,7 +147,8 @@ async function panels(api) {
   try {
     const erd = await until('diagrama ER', () => api.erd.list().find((p) => p.connectionId === before.connectionId));
     const es = await erd.settled();
-    result.diagrama = { tabelas: es.tables ? es.tables.length : null, relacoes: es.relations, titulo: erd.panel.title, nota: es.note || '' };
+    result.diagrama = { tabelas: es.tables ? es.tables.length : null, relacoes: es.relations, titulo: erd.panel.title, nota: es.note || '', cliente: es.tables ? place(es) : null };
+    result.diagrama.painel = es.side.chosen; // a escolhida: com três grupos lado a lado não cabe inteira
     const tab = await until('aba de dados', () => api.tableTabs.list().find((t) => t.connectionId === before.connectionId));
     const ts = await tab.settled();
     result.aba = { tabela: tab.ref.path.join('.'), filtro: ts.filter, linhas: ts.rows, titulo: tab.panel.title };
@@ -147,6 +158,8 @@ async function panels(api) {
     result.ok =
       result.diagrama.tabelas === 2 &&
       result.diagrama.relacoes === 1 &&
+      result.diagrama.cliente === before.antes.cliente &&
+      result.diagrama.painel === 240 &&
       result.aba.filtro === 'cliente_id = 1' &&
       result.aba.linhas === 2 &&
       result.grupos.length === 3 &&

@@ -139,7 +139,7 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 - **Colunas:** arraste para redimensionar (duplo clique ajusta ao conteúdo) e para reordenar; o arranjo sobrevive a executar a consulta de novo.
 - **Ordenar e buscar:** ordenação por várias colunas (números pelo valor, texto em ordem natural, NULL por último), `Ctrl+F` com opções de maiúsculas e regex.
 - **Seleção:** contagem, soma, média, mínimo e máximo com aritmética **exata** (inteiros de 64 bits e decimais nunca passam por ponto flutuante).
-- **Painel de valor:** o valor inteiro de uma célula, JSON formatado e colorido sem reler os números.
+- **Painel de valor:** a linha inteira ao lado da grade, com a célula selecionada completa e JSON formatado e colorido sem reler os números.
 - **Limite de linhas:** um botão **Limite** (200 por padrão, até todas as linhas), aviso exato de corte (`200+ linhas`) e um teto de segurança.
 - **Copiar e exportar:** *células selecionadas*, *linhas selecionadas* ou *todas as linhas*, como texto, lista com vírgulas, CSV, JSON, Markdown, HTML, XML, SQL `INSERT` ou SQL `IN`; **Excel e Parquet** mantêm os tipos das colunas.
 - Veja [A grade](docs/user-guide.pt-BR.md#a-grade-colunas-seleção-busca-e-painel-de-valor) e [Exportar](docs/user-guide.pt-BR.md#exportar).
@@ -183,7 +183,6 @@ Algumas das mais úteis; a lista completa, todos os comandos e os atalhos de tec
 | `dbaser.previewRows` | `200` | Linhas por página numa aba de tabela |
 | `dbaser.exportMaxRows` | `1000000` | No máximo quantas linhas um "exportar tudo" lê |
 | `dbaser.csv.delimiter` | `","` | Separador do CSV: `,` `;` ou tabulação |
-| `dbaser.zebraRows` | `false` | Linhas zebradas em todas as grades |
 | `dbaser.keepUnsavedQueries` | `true` | Guarda consultas sem nome entre recarregamentos |
 | `dbaser.mcp.enabled` | `false` | Liga o servidor MCP para agentes de IA |
 

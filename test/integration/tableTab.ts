@@ -416,13 +416,13 @@ export async function tableTabTests(api: DbaserApi, spec: TabSpec): Promise<void
     for (let i = 0; i < 200 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
     assert.ok(existsSync(out), 'o arquivo exportado não apareceu');
     const csv = readFileSync(out, 'utf8').trimEnd().split(/\r?\n/);
-    assert.equal(csv[0], 'id,pai_id,texto,valor');
+    assert.equal(csv[0], '\ufeffid,pai_id,texto,valor', 'marcado como UTF-8 (BOM), para o Excel');
     assert.equal(csv.length, 6, 'cabeçalho + as 5 linhas da tabela (não só a página)');
     assert.match(csv[1]!, /^1,1,ed'itado,/);
     rmSync(out, { force: true });
     step(`${spec.title}: exportar a tabela inteira para CSV pelo botão da aba`);
 
-    // --- copiar como / exportar só a seleção, e o zebrado, na aba de dados ---
+    // --- copiar como / exportar só a seleção, na aba de dados ---
     {
       const dialect = (await api.manager.driver(connectionId)).dialect!;
       const table = dialect.table(spec.path('filho'));
@@ -455,14 +455,8 @@ export async function tableTabTests(api: DbaserApi, spec: TabSpec): Promise<void
       assert.ok(existsSync(file), 'o arquivo exportado não apareceu');
       assert.equal(readFileSync(file, 'utf8'), insert + '\n');
       rmSync(file, { force: true });
-      // zebrado: a configuração chega à aba
-      await cfg.update('zebraRows', true, vscode.ConfigurationTarget.Global);
-      let zs: S = {};
-      for (let i = 0; i < 60 && !zs.zebra; i++) { zs = await tab.test({ op: 'noop' }); if (!zs.zebra) await new Promise((r) => setTimeout(r, 100)); }
-      assert.equal(zs.zebra, true, 'a configuração de linhas zebradas chega à aba de dados');
-      await cfg.update('zebraRows', undefined, vscode.ConfigurationTarget.Global);
       await tab.test({ op: 'filter', text: '' }, 'reply');
-      step(`${spec.title}: copiar como (SQL INSERT/IN, Markdown) e exportar a seleção na aba de dados; zebrado pela configuração`);
+      step(`${spec.title}: copiar como (SQL INSERT/IN, Markdown) e exportar a seleção na aba de dados`);
     }
 
     // --- quantas linhas por página: o botão "Por página" grava a configuração e recarrega a página 0 ---

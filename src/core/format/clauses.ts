@@ -120,6 +120,11 @@ export function splitClauses(nodes: Node[]): Clause[] {
       case 'SORT':
       case 'DISTRIBUTE':
         return w(1) === 'BY' ? hit(2, 'list') : w(1) === 'SIBLINGS' && w(2) === 'BY' ? hit(3, 'list') : undefined;
+      case 'ROWS':
+      case 'RANGE':
+      case 'GROUPS':
+        // a moldura de uma janela: OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+        return cur && ['ORDER', 'PARTITION'].includes(cur.key) && (['BETWEEN', 'UNBOUNDED', 'CURRENT'].includes(w(1)) || w(2) === 'PRECEDING') && !EXPECT_VALUE.has(before) && !(isAtom(prev) && prev.up === ',') ? hit(1, 'plain') : undefined;
       case 'LIMIT':
         return free ? hit(1, 'plain') : undefined;
       case 'OFFSET':

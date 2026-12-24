@@ -608,9 +608,90 @@ describe('painel de valor: texto longo e JSON', { skip }, () => {
       s = await g.state();
       assert.deepEqual([s.side.meta, s.side.body], ['NULL', 'NULL']);
       await g.page.keyboard.press('ArrowLeft');
-      assert.equal((await g.state()).side.title, 'preconumeric(10,2)');
+      s = await g.state();
+      assert.deepEqual([s.side.title, s.side.cur, s.side.body], ['Row 1', 'preco', '0.50']);
       await g.page.keyboard.press('Alt+Enter');
       assert.equal((await g.state()).side.open, false);
+    }));
+
+  it('mostra a linha inteira: clicar no número da linha ou numa célula traz todas as colunas, na ordem da grade', () =>
+    withGrid(async (g) => {
+      await ready(g, result(40));
+      await g.page.getByRole('button', { name: 'Value', exact: true }).click();
+      let s = await g.state();
+      assert.deepEqual([s.side.row, /Select a row or a cell/.test(s.side.body)], [[], true], 'nada selecionado: diz o que fazer');
+      // pelo número da linha
+      await g.page.locator('.cell.rn[data-rn="1"]').click();
+      s = await g.state();
+      const row1 = [['id', '2'], ['name', 'beto'], ['email', 'beto_1@gmail.com'], ['preco', '7.85'], ['extra', '{"k":1,"tags":["a","b"],"nested":{"ok":true}}']];
+      assert.deepEqual([s.side.title, s.side.cur, s.side.row], ['Row 2', 'id', row1]);
+      // por uma célula: a coluna dela vem destacada e completa (aqui, o JSON formatado), as outras continuam lá
+      await click(g, 1, RC.name);
+      s = await g.state();
+      assert.deepEqual([s.side.cur, s.side.meta, s.side.row], ['name', 'Text · 4 characters', row1]);
+      await g.page.keyboard.press('ArrowUp'); // outra linha: o painel acompanha
+      s = await g.state();
+      assert.deepEqual([s.side.title, s.side.row.at(-1)], ['Row 1', ['extra', 'NULL']]);
+      assert.equal(await count(g, '.sfv.isnull'), 1);
+      // colunas reordenadas na grade: o painel segue a ordem
+      const from = await hbox(g, RC.email);
+      const to = await hbox(g, RC.id);
+      await drag(g, { x: from.x + 30, y: from.y + 10 }, { x: to.x + 3, y: to.y + 10 });
+      s = await g.state();
+      await click(g, 2, RC.name);
+      s = await g.state();
+      assert.deepEqual([s.order[0], s.side.row.map((f: string[]) => f[0])], ['email', s.order]);
+    }));
+
+  it('clicar numa coluna do painel leva a seleção da grade para ela e mostra o valor completo; marcar um trecho do texto não', () =>
+    withGrid(async (g) => {
+      await ready(g, result(40));
+      await click(g, 1, RC.name);
+      await g.page.keyboard.press('Alt+Enter');
+      const field = (name: string) => g.page.locator('.sf', { has: g.page.locator('.sfn', { hasText: new RegExp('^' + name + '$') }) });
+      await field('extra').click();
+      let s = await g.state();
+      assert.deepEqual([s.sel, s.side.cur, s.side.meta], [{ r: 1, col: 'extra' }, 'extra', 'JSON · 45 characters']);
+      assert.match(s.side.body, /^\{\n {2}"k": 1/);
+      await g.page.locator('#sidecopy').click();
+      assert.equal(await lastCopy(g), '{"k":1,"tags":["a","b"],"nested":{"ok":true}}', '"Copiar valor" leva o da coluna selecionada');
+      // o foco voltou para a grade: as setas continuam andando
+      await field('email').click();
+      await g.page.keyboard.press('ArrowLeft');
+      assert.deepEqual((await g.state()).sel, { r: 1, col: 'name' });
+      const b = (await field('email').locator('.sfv').boundingBox())!;
+      await drag(g, { x: b.x + 2, y: b.y + 8 }, { x: b.x + 60, y: b.y + 8 });
+      s = await g.state();
+      assert.ok(String(await g.page.evaluate('getSelection().toString()')).startsWith('beto'), 'o trecho ficou marcado');
+      assert.equal(s.side.cur, 'name', 'e a seleção da grade não mudou');
+    }));
+
+  it('muitas colunas: a selecionada fica à vista; valores compridos das outras são resumidos e não passam da largura do painel', () =>
+    withGrid(async (g) => {
+      const n = 60;
+      const long = 'palavra '.repeat(200) + 'x'.repeat(3000);
+      await ready(g, {
+        type: 'result', title: 'x',
+        result: { columns: Array.from({ length: n }, (_, i) => ({ name: 'coluna_' + i, type: 'text' })), rows: [0, 1].map((r) => Array.from({ length: n }, (_, c) => (c === 30 ? long : `v${r}.${c}`))), rowCount: 2, durationMs: 1, truncated: false },
+      }, 1);
+      await click(g, 0, 0);
+      await g.page.keyboard.press('Alt+Enter');
+      const view = () => g.page.evaluate(`(() => {
+        const box = document.getElementById('sidefields'), b = box.getBoundingClientRect(), c = box.querySelector('.sf.cur').getBoundingClientRect();
+        return { top: c.top - b.top, below: c.bottom - b.bottom, over: box.scrollWidth - box.clientWidth, long: box.children[30].getBoundingClientRect().height };
+      })()`) as Promise<{ top: number; below: number; over: number; long: number }>;
+      await g.page.keyboard.press('End');
+      let v = await view();
+      assert.ok(v.top >= -1 && v.below <= 1, `a última coluna está à vista: ${JSON.stringify(v)}`);
+      assert.ok(v.over <= 0 && v.long < 130, `resumo de 4 linhas, sem rolar para o lado: ${JSON.stringify(v)}`);
+      await g.state({ op: 'select', r: 0, col: 'coluna_30' }); // não cabe inteira: começa pelo nome dela
+      v = await view();
+      assert.ok(Math.abs(v.top) <= 1 && v.long > 500, `inteira, a partir do nome: ${JSON.stringify(v)}`);
+      assert.equal(await g.page.evaluate("document.getElementById('sidebody').textContent.length"), long.length);
+      await g.page.getByRole('button', { name: 'Wrap' }).click();
+      await g.state({ op: 'select', r: 0, col: 'coluna_29' });
+      v = await view();
+      assert.ok(v.over <= 0 && v.long < 60, `sem quebra, o resumo é uma linha cortada com reticências: ${JSON.stringify(v)}`);
     }));
 
   it('texto com quebras de linha, "Quebrar" liga e desliga, "Copiar" leva o valor como está', () =>
@@ -663,11 +744,13 @@ describe('painel de valor: texto longo e JSON', { skip }, () => {
       await g.page.keyboard.press('Alt+Enter');
       await g.page.getByRole('button', { name: 'Edit' }).click();
       let s = await g.state();
-      assert.deepEqual([s.side.editing, s.side.text], [true, 'ana']);
+      assert.deepEqual([s.side.editing, s.side.text, s.side.title], [true, 'ana', 'nametext']);
+      assert.equal(await g.page.locator('#sidefields').isVisible(), false, 'editando, o painel é todo do editor');
       await g.page.keyboard.type('!');
       await g.page.keyboard.press('Control+Enter');
       s = await g.state();
       assert.deepEqual([s.edits, s.side.editing, s.side.body], [[[0, [['name', 'ana!']]]], false, 'ana!']);
+      assert.deepEqual([s.side.title, s.side.row.length, await count(g, '.sf.cur.dirty')], ['Row 1', 7, 1], 'volta para a linha inteira, com a coluna alterada marcada');
       // coluna inteira: texto inválido fica no painel com a mensagem
       await g.state({ op: 'select', r: 0, col: 'qty' }); // com o painel aberto a coluna fica atrás dele: seleciona pelo gancho
       await g.page.getByRole('button', { name: 'Edit' }).click();
@@ -937,40 +1020,19 @@ describe('linhas zebradas', { skip }, () => {
   const bg = (g: Grid, r: number, c = 1) => g.page.evaluate(`getComputedStyle(document.querySelector('.cell[data-r="${r}"][data-c="${c}"]')).backgroundColor`) as Promise<string>;
   const clear = 'rgba(0, 0, 0, 0)';
 
-  it('o botão Zebrado alterna, avisa a extensão e só as linhas ímpares ganham fundo', () =>
+  it('sempre ligadas, sem botão nem opção: só as linhas ímpares ganham fundo', () =>
     withGrid(async (g) => {
       await ready(g, result(40));
-      await g.page.mouse.move(600, 20);
-      assert.equal(await bg(g, 1), clear);
-      await g.page.getByRole('button', { name: 'Striped' }).click();
       await g.page.mouse.move(600, 20);
       assert.deepEqual(await Promise.all([0, 1, 2, 3].map((r) => bg(g, r).then((c) => c !== clear))), [false, true, false, true]);
-      assert.deepEqual((await g.sent('pref')).at(-1), { type: 'pref', key: 'zebraRows', value: true });
-      const s = await g.state();
-      assert.equal(s.zebra, true);
-      assert.equal(await g.page.locator('#zebra.on').count(), 1);
-      await g.page.getByRole('button', { name: 'Striped' }).click();
-      assert.deepEqual((await g.sent('pref')).at(-1), { type: 'pref', key: 'zebraRows', value: false });
+      assert.equal(await g.page.getByRole('button', { name: 'Striped' }).count(), 0);
+      await ready(g, table(12)); // na aba de dados também
       await g.page.mouse.move(600, 20);
-      assert.equal(await bg(g, 1), clear);
-    }));
-
-  it('a preferência vem da extensão (abrir a grade, mudar a configuração) sem devolver eco', () =>
-    withGrid(async (g) => {
-      await g.send({ type: 'prefs', zebraRows: true });
-      await ready(g, result(40));
-      await g.page.mouse.move(600, 20);
-      assert.notEqual(await bg(g, 1), clear);
-      assert.equal((await g.state()).zebra, true);
-      await g.send({ type: 'prefs', zebraRows: false });
-      assert.equal((await g.state()).zebra, false);
-      assert.equal(await bg(g, 1), clear);
-      assert.equal((await g.sent('pref')).length, 0, 'mensagem da extensão não vira pedido de volta');
+      assert.deepEqual(await Promise.all([0, 1].map((r) => bg(g, r).then((c) => c !== clear))), [false, true]);
     }));
 
   it('a alternância segue o número da linha, não a posição no DOM (rolando), e a seleção/busca/alteração ficam por cima', () =>
     withGrid(async (g) => {
-      await g.send({ type: 'prefs', zebraRows: true });
       await ready(g, table(120), 3);
       await g.page.evaluate("document.getElementById('scroll').scrollTop = 24 * 53 + 7");
       await g.page.waitForSelector('.cell[data-r="60"]');
@@ -996,6 +1058,80 @@ describe('linhas zebradas', { skip }, () => {
       await g.page.mouse.move(600, 20);
       const hit = await g.page.evaluate(`getComputedStyle(document.querySelector('.cell.hit, .cell.hitcur')).backgroundColor`);
       assert.notEqual(hit, clear);
+    }));
+});
+
+// ---- sinal de cópia: as células copiadas acendem e apagam ----------------------------------------------------------------------
+
+describe('sinal de que a cópia foi feita', { skip }, () => {
+  /** As camadas acesas, como [primeira linha, linhas, primeira coluna, colunas] (o que elas cobrem na tela). */
+  const lit = (g: Grid) => g.page.evaluate(`[...document.querySelectorAll('#sizer > .flash')].map((f) => {
+    const b = f.getBoundingClientRect(), mid = (x) => x.left + x.width / 2, on = [...document.querySelectorAll('.cell[data-r]')].filter((c) => { const r = c.getBoundingClientRect(); return mid(r) > b.left && mid(r) < b.right && r.top + 12 > b.top && r.top + 12 < b.bottom; });
+    const rs = [...new Set(on.map((c) => Number(c.dataset.r)))], cs = [...new Set(on.map((c) => c.dataset.c))];
+    return [Math.min(...rs), rs.length, Number(cs[0]), cs.length];
+  })`) as Promise<number[][]>;
+  const copied = (g: Grid) => g.send({ type: 'copied' }); // a extensão avisa depois de gravar na área de transferência
+
+  it('Ctrl+C numa célula, num intervalo e nas linhas escolhidas pelo número: acende o que foi copiado, só depois de copiado, e apaga', () =>
+    withGrid(async (g) => {
+      await ready(g, result(40));
+      await click(g, 2, RC.email);
+      await g.page.keyboard.press('Control+c');
+      assert.equal(await lastCopy(g), 'claudio_2@gmail.com');
+      assert.deepEqual(await lit(g), [], 'ainda não: a extensão não confirmou');
+      await copied(g);
+      await g.page.waitForSelector('.flash', { state: 'attached' });
+      assert.deepEqual(await lit(g), [[2, 1, RC.email, 1]]);
+      const peak = Number(await g.page.evaluate(`(() => { const a = document.querySelector('.flash').getAnimations()[0]; a.pause(); a.currentTime = 250; const o = getComputedStyle(document.querySelector('.flash')).opacity; a.play(); return o; })()`));
+      assert.ok(peak > 0.4, `cor de destaque no meio da transição (${peak})`);
+      await g.page.waitForSelector('.flash', { state: 'detached', timeout: 3000 });
+      // intervalo
+      await click(g, 4, RC.preco, { modifiers: ['Shift'] });
+      await g.page.keyboard.press('Control+c');
+      await copied(g);
+      await g.page.waitForSelector('.flash', { state: 'attached' });
+      assert.deepEqual(await lit(g), [[2, 3, RC.email, 2]]);
+      // linhas pelo número (Ctrl soma): vão inteiras, e cada bloco de linhas seguidas acende
+      await g.page.locator('.cell.rn[data-rn="1"]').click();
+      await g.page.locator('.cell.rn[data-rn="2"]').click({ modifiers: ['Control'] });
+      await g.page.locator('.cell.rn[data-rn="5"]').click({ modifiers: ['Control'] });
+      await g.page.keyboard.press('Control+c');
+      assert.deepEqual((await lastCopy(g)).split('\n').map((l) => l.split('\t').slice(0, 3)), [['2', 'beto', 'beto_1@gmail.com'], ['3', 'claudio', 'claudio_2@gmail.com'], ['6', 'beto', 'beto_5@gmail.com']]);
+      await copied(g);
+      await g.page.waitForFunction('document.querySelectorAll("#sizer > .flash").length === 2');
+      assert.deepEqual(await lit(g), [[1, 2, 0, 5], [5, 1, 0, 5]]);
+      // copiar algo que não é da tabela não acende nada, nem reaproveita o recorte anterior
+      await g.page.waitForSelector('.flash', { state: 'detached', timeout: 3000 });
+      await copied(g);
+      await g.page.waitForTimeout(80);
+      assert.equal(await count(g, '.flash'), 0);
+    }));
+
+  it('"Copiar tudo", "Copiar como" e "Copiar valor" do painel também; com muitas linhas só a parte à vista, sem cobrir os números', () =>
+    withGrid(async (g) => {
+      await ready(g, result(5000));
+      await g.page.evaluate("document.getElementById('scroll').scrollTop = 24 * 1000");
+      await g.page.waitForSelector('.cell[data-r="1005"]');
+      await g.page.getByRole('button', { name: 'Copy all' }).click();
+      await copied(g);
+      await g.page.waitForSelector('.flash', { state: 'attached' });
+      const all = await lit(g);
+      assert.ok(all.length === 1 && all[0]![0]! >= 999 && all[0]![1]! < 40, JSON.stringify(all));
+      const edge = (await g.page.evaluate(`document.querySelector('.flash').getBoundingClientRect().left - document.querySelector('.cell.rn').getBoundingClientRect().right`)) as number;
+      assert.ok(Math.abs(edge) < 1, `começa depois da coluna dos números (${edge})`);
+      await g.page.evaluate("document.getElementById('scroll').scrollTop = 0");
+      await g.page.waitForSelector('.cell[data-r="1"]');
+      await g.state({ op: 'select', r: 1, col: 'name' });
+      await g.state({ op: 'rows', action: 'copy', format: 'json', scope: 'rows' });
+      await copied(g);
+      await g.page.waitForFunction('document.querySelectorAll("#sizer > .flash").length === 1');
+      assert.deepEqual(await lit(g), [[1, 1, 0, 5]]);
+      await g.page.getByRole('button', { name: 'Value', exact: true }).click();
+      await g.page.locator('#sidecopy').click();
+      await copied(g);
+      await g.page.waitForSelector('.sf.cur > .flash', { state: 'attached' });
+      assert.deepEqual(await lit(g), [[1, 1, RC.name, 1]], 'a célula, na tabela e no painel');
+      assert.equal((await g.state()).side.row[1][1], 'beto');
     }));
 });
 
@@ -1075,7 +1211,7 @@ describe('limite de linhas', { skip }, () => {
 
   it('sem o limite no resultado vale o da configuração (que a extensão manda); com ele, o do resultado manda', () =>
     withGrid(async (g) => {
-      await g.send({ type: 'prefs', zebraRows: false, maxRows: { rows: 1000, all: false }, previewRows: { rows: 50, all: false }, allRowsLimit: 250000 });
+      await g.send({ type: 'prefs', maxRows: { rows: 1000, all: false }, previewRows: { rows: 50, all: false }, allRowsLimit: 250000 });
       await ready(g, result(40));
       assert.equal((await lim(g)).label, 'Limit: 1,000 ▾');
       await openMenu(g);
@@ -1084,7 +1220,7 @@ describe('limite de linhas', { skip }, () => {
       await g.page.keyboard.press('Escape');
       // um resultado lido com 200 continua dizendo 200, mesmo que a configuração mude depois
       await ready(g, { ...result(40), limit: { rows: 200, all: false } });
-      await g.send({ type: 'prefs', zebraRows: false, maxRows: { rows: 5000, all: false }, previewRows: { rows: 50, all: false }, allRowsLimit: 250000 });
+      await g.send({ type: 'prefs', maxRows: { rows: 5000, all: false }, previewRows: { rows: 50, all: false }, allRowsLimit: 250000 });
       assert.equal((await lim(g)).label, 'Limit: 200 ▾');
     }));
 

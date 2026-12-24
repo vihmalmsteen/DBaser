@@ -73,7 +73,8 @@ interface Deps {
   /** Exporta o conteúdo da aba (formato e destino são perguntados ao usuário). */
   onExport(tab: TableTab, view?: unknown, format?: FileFormat): Promise<void>;
   /** Copiar/exportar linhas escolhidas na grade (seleção, linhas inteiras ou tudo), no formato pedido. */
-  onRows(tab: TableTab, request: RowsRequest): Promise<void>;
+  /** Devolve se algo foi copiado (a grade acende as células). */
+  onRows(tab: TableTab, request: RowsRequest): Promise<boolean>;
 }
 
 const label = (path: string[]) => path.slice(-2).join('.');
@@ -165,7 +166,7 @@ export class TableTab {
     this.post({ type: 'persist', state });
   }
 
-  /** Manda as preferências da grade (linhas zebradas...) à webview. */
+  /** Manda as preferências da grade (limites de linhas) à webview. */
   pushPrefs(): void {
     this.post({ type: 'prefs', ...gridPrefs() });
   }
@@ -229,6 +230,7 @@ export class TableTab {
           break;
         case 'copy':
           if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
+          this.post({ type: 'copied' });
           break;
         case 'load':
           await this.onLoad(m);
@@ -241,7 +243,7 @@ export class TableTab {
           break;
         case 'rows': {
           const request = parseRowsRequest(m);
-          if (request) await this.deps.onRows(this, request);
+          if (request && (await this.deps.onRows(this, request))) this.post({ type: 'copied' });
           break;
         }
         case 'pref':

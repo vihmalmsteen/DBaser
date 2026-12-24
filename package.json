@@ -64,7 +64,7 @@
     "test:files": "node esbuild.mjs --tests && node test/integration/runFiles.mjs",
     "test:python": "tsx test/python.ts",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
-    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts",
+    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts && tsx test/browser/erd.ts",
     "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/sqlReference.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts && tsx test/mcpDb.ts",
     "test:db:down": "docker compose -f test/docker/compose.yml down",
     "docs": "node scripts/docs.mjs",
@@ -1193,13 +1193,8 @@
         },
         "dbaser.csv.bom": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "description": "%config.csv.bom.description%"
-        },
-        "dbaser.zebraRows": {
-          "type": "boolean",
-          "default": false,
-          "description": "%config.zebraRows.description%"
         },
         "dbaser.keepUnsavedQueries": {
           "type": "boolean",

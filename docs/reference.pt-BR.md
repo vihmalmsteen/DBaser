@@ -87,8 +87,7 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 | `dbaser.compareMaxRows` | `200000` | Máximo de linhas lidas de cada lado ao comparar dados de duas tabelas (as duas são carregadas na memória). |
 | `dbaser.exportMaxRows` | `1000000` | Máximo de linhas ao exportar "todas as linhas" de uma tabela (o resto é descartado e o aviso aparece). |
 | `dbaser.csv.delimiter` | `","` | Separador de campos ao exportar CSV. Valores: `,` vírgula · `;` ponto e vírgula (o Excel em português abre direto) · `\t` tabulação. |
-| `dbaser.csv.bom` | `false` | Grava a marca BOM do UTF-8 no CSV (o Excel só reconhece acentos com ela). |
-| `dbaser.zebraRows` | `false` | Linhas zebradas na grade de resultados e nas abas de dados (também liga e desliga pelo botão Zebrado da grade). |
+| `dbaser.csv.bom` | `true` | Marca o CSV exportado como UTF-8 (BOM), para o Excel mostrar os acentos certos. Desligue se outro programa não aceitar a marca. |
 | `dbaser.keepUnsavedQueries` | `true` | Guarda uma cópia das consultas sem nome (ainda não salvas num arquivo) e as recupera depois de recarregar a janela ou reabrir o VS Code, mesmo onde o VS Code não guarda arquivos não salvos (a janela de desenvolvimento de extensão, ou com files.hotExit desligado). A cópia some quando a aba é fechada ou a consulta é salva. |
 | `dbaser.autocomplete.enabled` | `true` | Autocomplete em arquivos SQL, nas células de notebook e nos editores do MongoDB e do Redis (ao digitar e com `Ctrl+Espaço`): nomes do banco, funções, palavras-chave e tipos, com a documentação de cada um. |
 | `dbaser.parameterInfo.enabled` | `true` | Parameter Info em arquivos SQL e nas células de notebook (ao digitar `(` ou `,` e com `Ctrl+Shift+Espaço`): a assinatura da função em volta do cursor, com o parâmetro atual destacado. |
@@ -128,7 +127,7 @@ O atalho do editor é uma associação de teclas do VS Code que você pode mudar
 | Shift+clique · Shift+setas · Ctrl+A | Estende a seleção · seleciona tudo |
 | Ctrl+C | Copia a seleção como texto separado por tabulação (cola numa planilha) |
 | Ctrl+F | Busca nas células carregadas (Enter / Shift+Enter: próxima / anterior, Esc: fecha) |
-| Alt+Enter | Abre o painel de valor (o valor inteiro da célula, JSON formatado) |
+| Alt+Enter | Abre o painel de valor (a linha inteira; a célula selecionada completa, JSON formatado) |
 | Clique no cabeçalho · Shift+clique | Ordena · acrescenta uma coluna à ordenação |
 
 **Grade — chaves estrangeiras**

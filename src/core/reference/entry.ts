@@ -126,28 +126,13 @@ export function parseSignature(label: string): { name: string; signature: Signat
   return { name: head.slice(0, open).trim(), signature: { label, params, ...(suffix ? { suffix } : {}), ...(returns ? { returns } : {}) } };
 }
 
-/** Assinaturas até este tamanho cabem em uma linha do painel; as maiores saem com um parâmetro por linha. */
-const ONE_LINE = 48;
-
-/** A assinatura para o painel de documentação: um parâmetro por linha quando ela é comprida. */
-export function signatureCode(s: Signature): string {
-  if (s.bare || s.params.length < 2 || s.label.length <= ONE_LINE) return s.label;
-  const open = s.label.indexOf('(');
-  const lines = s.params.map((p, i) => {
-    const next = s.params[i + 1];
-    const text = p.optional ? `[${i > 0 ? ', ' : ''}${p.label}]` : p.label;
-    return `  ${text}${next && !next.optional ? ',' : ''}`;
-  });
-  return `${s.label.slice(0, open + 1)}\n${lines.join('\n')}\n)${s.suffix ? ` ${s.suffix}` : ''}${s.returns ? ` → ${s.returns}` : ''}`;
-}
-
 export function fn(kinds: string, label: string, text: string, example?: string, result?: string): SqlDoc {
   const { name, signature } = parseSignature(label);
   return {
     name,
     what: 'function',
     kinds: kindsOf(kinds),
-    code: signatureCode(signature),
+    code: label,
     text,
     ...(example ? { example } : {}),
     ...(result !== undefined ? { result } : {}),

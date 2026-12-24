@@ -7,3 +7,4 @@ out
 saidas
 *.vsix
 *.kanban.md
+dev-local

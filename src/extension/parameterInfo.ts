@@ -34,7 +34,7 @@ export class ParameterInfoProvider implements vscode.SignatureHelpProvider {
 
       const help = new vscode.SignatureHelp();
       help.signatures = docs.map((d) => {
-        const info = new vscode.SignatureInformation(d.signature!.label, d.text || d.example ? documentation([d], { code: false, databases: kind === ANY_KIND }) : undefined);
+        const info = new vscode.SignatureInformation(d.signature!.label, d.text || d.example ? documentation('parameters', doc, [d], { code: false, compact: true, databases: kind === ANY_KIND }) : undefined);
         info.parameters = d.signature!.params.map((p) => new vscode.ParameterInformation([p.start, p.end]));
         info.activeParameter = activeParam(d.signature!.params, call);
         return info;

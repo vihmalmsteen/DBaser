@@ -93,6 +93,25 @@ describe('grade montável dentro de um ShadowRoot', { skip }, () => {
       await boxOf(p, 's', '.cell[data-r="55"]');
     }));
 
+  it('painel de valor num container baixo: pede altura para mostrar a linha, uma vez só, e devolve ao fechar; clicar numa coluna dele seleciona', () =>
+    withPage(async (p) => {
+      await p.mount('s', { shadow: true, height: 130, grow: true });
+      await p.send('s', result(2));
+      await clickCell(p, 's', 1, RC.name);
+      await p.page.keyboard.press('Alt+Enter');
+      let s = await p.state('s');
+      assert.deepEqual([s.side.title, s.side.cur, s.side.row.length], ['Row 2', 'name', 5]);
+      const calls = await p.menus('s');
+      assert.ok(calls.length === 1 && calls[0]![0] && calls[0]![1] > 250 && calls[0]![1] < 420, JSON.stringify(calls));
+      const last = await boxOf(p, 's', '.sf:last-child');
+      assert.ok(inside(last, await hostBox(p, 's')), 'a última coluna cabe');
+      await p.page.mouse.click(last.x + 20, last.y + 10);
+      s = await p.state('s');
+      assert.deepEqual([s.sel, s.side.cur], [{ r: 1, col: 'extra' }, 'extra']);
+      await p.page.keyboard.press('Alt+Enter');
+      assert.deepEqual((await p.menus('s')).at(-1), [false, 0]);
+    }));
+
   it('menu de contexto e submenu ficam dentro do container; clicar fora (no documento) fecha', () =>
     withPage(async (p) => {
       await p.mount('s', { shadow: true, height: 220 });
@@ -115,7 +134,7 @@ describe('grade montável dentro de um ShadowRoot', { skip }, () => {
 });
 
 describe('duas grades no mesmo documento', { skip }, () => {
-  it('seleção, ordenação, largura de coluna e zebrado de uma não mexem na outra', () =>
+  it('seleção, ordenação, largura de coluna de uma não mexem na outra', () =>
     withPage(async (p) => {
       await p.mount('a', { height: 280 });
       await p.mount('b', { shadow: true, height: 280 });
@@ -144,10 +163,6 @@ describe('duas grades no mesmo documento', { skip }, () => {
       assert.ok(w(a1, 'name') >= w(b0, 'name') + 70, `a coluna da grade A cresceu (${w(b0, 'name')} → ${w(a1, 'name')})`);
       assert.equal(w(b1, 'name'), w(b0, 'name'), 'a grade B não mudou');
       assert.deepEqual(b1.custom, []);
-      // zebrado: classe na raiz de cada grade
-      await (await p.page.locator('#host-a #zebra')).click();
-      assert.deepEqual([(await p.state('a')).zebra, (await p.state('b')).zebra], [true, false]);
-      assert.deepEqual(await p.page.evaluate(`[...document.querySelectorAll('.dbgrid.zebra')].length`), 1);
     }));
 
   it('atalhos de teclado valem só na grade com o foco; sem foco (body) vão para a do último clique', () =>

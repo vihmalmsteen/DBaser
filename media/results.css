@@ -52,7 +52,7 @@ button:hover { background: var(--vscode-button-secondaryHoverBackground); }
 }
 .cell { border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.12)); }
 /* linhas zebradas: :where() zera a especificidade, então seleção, busca, alteração pendente e hover (mais abaixo) sempre vencem */
-:where(.dbgrid.zebra .row.alt) > .cell:not(.rn) { background: rgba(128, 128, 128, .07); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }
+:where(.row.alt) > .cell:not(.rn) { background: rgba(128, 128, 128, .07); background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }
 .hcell { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; font-family: var(--vscode-font-family, sans-serif); }
 .hcell .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .hcell .type { font-size: 10px; opacity: .6; overflow: hidden; text-overflow: ellipsis; }
@@ -185,6 +185,13 @@ button.tog { background: transparent; color: var(--vscode-foreground); padding: 
 button.tog:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .25)); }
 button.tog.on, button.on { background: var(--vscode-inputOption-activeBackground, rgba(0, 120, 212, .35)); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); outline-offset: -1px; }
 
+/* ---- cópia feita: uma camada sobre as células copiadas acende e apaga (results.js, flashCopied) ---- */
+.flash {
+  position: absolute; z-index: 2; box-sizing: border-box; pointer-events: none; opacity: 0;
+  background: var(--vscode-charts-green, #89d185); animation: flash .7s ease-in-out;
+}
+@keyframes flash { 25%, 45% { opacity: .5; } }
+
 /* ---- barra da seleção (contagem, soma, média...) ---- */
 #selbar {
   flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 3px 12px;
@@ -209,14 +216,28 @@ button.tog.on, button.on { background: var(--vscode-inputOption-activeBackground
 #sidehead .spacer, #sidefoot .spacer { flex: 1; }
 #sidetitle { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sidetitle .ty { font-weight: 400; opacity: .6; margin-left: 6px; font-size: 11px; }
-#sidemeta { flex: none; padding: 4px 8px; opacity: .75; border-bottom: 1px solid var(--vscode-panel-border); min-height: 16px; }
-#sidebody, #sidetext {
-  flex: 1; min-height: 0; margin: 0; padding: 8px; overflow: auto; box-sizing: border-box; width: 100%;
+/* a linha inteira: uma faixa por coluna; a selecionada mostra o valor completo, as outras até 4 linhas */
+#sidefields { flex: 1; min-height: 0; overflow: auto; user-select: text; }
+.sf { padding: 4px 8px 5px 6px; border-left: 2px solid transparent; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; }
+.sf:hover { background: var(--vscode-list-hoverBackground); }
+.sf.cur { position: relative; border-left-color: var(--vscode-focusBorder); background: var(--vscode-list-inactiveSelectionBackground); cursor: auto; }
+.sf.dirty .sfn::after { content: ' \25CF'; color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-focusBorder)); }
+.sfh { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.sfn { font-weight: 600; overflow-wrap: anywhere; }
+.sfh .ty { opacity: .6; font-size: 11px; overflow-wrap: anywhere; }
+#sidemeta { margin-left: auto; opacity: .75; font-size: 11px; }
+.sfv { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.sfv.isnull { opacity: .55; font-style: italic; }
+#sidefields.nowrap .sfv { display: block; white-space: pre; word-break: normal; text-overflow: ellipsis; max-height: 5.8em; }
+#sidefields.nowrap .sf.cur { box-sizing: border-box; width: max-content; min-width: 100%; }
+#sidetext { flex: 1; min-height: 0; padding: 8px; overflow: auto; box-sizing: border-box; width: 100%; }
+#sidebody, #sidetext, .sfv {
+  margin: 0;
   font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 13px); line-height: 1.45;
   white-space: pre-wrap; word-break: break-word; user-select: text; tab-size: 2;
 }
 #sidebody.nowrap, #sidetext.nowrap { white-space: pre; word-break: normal; }
-#sidebody.empty { opacity: .6; font-family: var(--vscode-font-family, sans-serif); font-style: italic; }
+#sidebody.empty { padding: 8px; opacity: .6; font-family: var(--vscode-font-family, sans-serif); font-style: italic; }
 #sidebody.isnull { opacity: .55; font-style: italic; }
 #sidetext {
   resize: none; border: none; outline: none; color: var(--vscode-input-foreground); background: var(--vscode-input-background);

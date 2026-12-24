@@ -59,6 +59,7 @@
   "Copies the diagram as Mermaid (of the selected tables; with no selection, of all)": "Copia o diagrama em Mermaid (das tabelas selecionadas; sem seleção, de todas)",
   "Copies the full DDL read from the database (defaults, identity, checks, indexes, foreign keys) of the selected tables; with no selection, of all": "Copia o DDL completo lido do banco (defaults, identity, checks, índices, chaves estrangeiras) das tabelas selecionadas; sem seleção, de todas",
   "Selection details panel": "Painel de detalhes da seleção",
+  "Drag to change the width of the panel (double-click: default width)": "Arraste para mudar a largura do painel (duplo clique: largura padrão)",
   "Details": "Detalhes",
   "Read the schema again": "Ler o schema de novo",
   "Refresh": "Atualizar",

@@ -122,7 +122,7 @@ async function panelsScenario() {
     // 2ª abertura: as abas voltam com conteúdo; a extensão auxiliar recarrega a janela e confere de novo
     child = launch(where, vars);
     const reopened = await resultIn(state, 'abas-reabrir.json', 'resultado-erro.json');
-    console.log(`${reopened.ok ? '✔' : '✖'} fechar e abrir o VS Code: diagrama ER, aba de dados (com o filtro) e formulário voltam, sem grupo vazio`);
+    console.log(`${reopened.ok ? '✔' : '✖'} fechar e abrir o VS Code: diagrama ER (com a tabela arrastada e a largura do painel), aba de dados (com o filtro) e formulário voltam, sem grupo vazio`);
     if (!reopened.ok) console.log(show2(reopened));
     let reloaded = { ok: false, erro: 'não rodou (a reabertura falhou)' };
     if (reopened.ok) {

@@ -304,7 +304,7 @@ ${out.text}
     cmd('dbaser.chooseSheet', (uri?: vscode.Uri) => fileEditors.chooseSheet(uri)),
     vscode.workspace.registerTextDocumentContentProvider(PlanDocs.scheme, plans),
     mgr.onDidChange(syncContext),
-    // preferências da grade (linhas zebradas): valem para o painel e para todas as abas de dados abertas
+    // preferências da grade (limites de linhas): valem para o painel e para todas as abas de dados abertas
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!GRID_PREF_KEYS.some((k) => e.affectsConfiguration(k))) return;
       results.pushPrefs();

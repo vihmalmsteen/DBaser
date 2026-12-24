@@ -313,6 +313,7 @@
   "Disconnect": "Desconectar",
   "Does not include default values, identity/serial, indexes, checks or views: it is a skeleton, not a backup.": "Não inclui valores padrão, identity/serial, índices, checks nem views: é um esqueleto, não um backup.",
   "Downloads an extension of DuckDB, such as spatial, httpfs or postgres. LOAD then turns it on.": "Baixa uma extensão do DuckDB, como spatial, httpfs ou postgres. Depois, LOAD a liga.",
+  "Drag to change the width of the panel (double-click: default width)": "Arraste para mudar a largura do painel (duplo clique: largura padrão)",
   "Draw a box around the tables of each schema": "Desenhar uma caixa em volta das tabelas de cada esquema",
   "Drop table": "Apagar a tabela",
   "Drop table {0} on {1}?": "Apagar a tabela {0} na {1}?",

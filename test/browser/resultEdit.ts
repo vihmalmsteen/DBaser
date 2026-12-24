@@ -77,7 +77,7 @@ describe('resultado de consulta editável', { skip }, () => {
       const s = await g.state();
       assert.equal(s.editable, true);
       assert.equal(s.editInToolbar, true, 'os botões de edição ficam na barra de ferramentas (uma linha só)');
-      for (const id of ['add', 'del', 'save', 'discard', 'limit', 'copy', 'export', 'findbtn', 'sidetoggle', 'zebra']) assert.equal(await visible(g, id), true, id);
+      for (const id of ['add', 'del', 'save', 'discard', 'limit', 'copy', 'export', 'findbtn', 'sidetoggle']) assert.equal(await visible(g, id), true, id);
       for (const id of ['tbar', 'filter', 'refresh', 'prev', 'next', 'pageinfo']) assert.equal(await visible(g, id), false, id);
       assert.equal(s.limit.stats, '6 rows · 4 ms');
       assert.deepEqual([s.save, s.saveDisabled], ['Save', true]);

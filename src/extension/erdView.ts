@@ -1,14 +1,15 @@
-import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { flavorFor } from '../core/completion';
 import type { ConnectionManager } from '../core/connections';
 import type { ErdModel } from '../core/erd';
-import { escapeHtml, locale, t, tn, webviewI18n } from '../core/i18n';
+import { t, tn } from '../core/i18n';
 import { composeDdl, toMermaid } from '../core/erdExport';
 import { PANEL_STATE_VERSION, parseErdState, type ErdPanelState } from '../core/panelState';
 import type { Driver, NodeRef, TableDdl } from '../core/types';
+import { erdHtml } from './erdHtml';
 import type { QueryRunner } from './runner';
+import { setState } from './state';
 
 interface SavedLayout {
   positions: Record<string, [number, number]>;
@@ -29,50 +30,8 @@ interface Deps {
 }
 
 const LAYOUTS = 'dbaser.erdLayouts';
-
-function html(webview: vscode.Webview, media: vscode.Uri, asUri: (file: string) => vscode.Uri): string {
-  const nonce = randomBytes(16).toString('base64');
-  const test = process.env.DBASER_TEST_HOOKS === '1' ? ' data-test="1"' : '';
-  return `<!DOCTYPE html>
-<html lang="${locale()}">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; img-src data:; script-src 'nonce-${nonce}';">
-<link rel="stylesheet" href="${asUri('erd.css')}">
-</head>
-<body${test}>
-<div id="bar">
-<input id="search" type="text" spellcheck="false" placeholder="${escapeHtml(t('Search table… (Enter goes to the next)'))}">
-<span class="focusbox"><button id="focus" title="${escapeHtml(t('Show only the neighborhood of the selection (shortcut: F)'))}">${escapeHtml(t('Focus'))}</button><select id="depth" title="${escapeHtml(t('How many levels of relationships from the selection'))}"><option value="1">${escapeHtml(tn('{0} level', '{0} levels', 1))}</option><option value="2" selected>${escapeHtml(tn('{0} level', '{0} levels', 2))}</option><option value="3">${escapeHtml(tn('{0} level', '{0} levels', 3))}</option><option value="4">${escapeHtml(tn('{0} level', '{0} levels', 4))}</option><option value="99">${escapeHtml(t('every level'))}</option></select><select id="dir" title="${escapeHtml(t('Which relationships to follow from the selection'))}"><option value="both">${escapeHtml(t('parents and children'))}</option><option value="out">${escapeHtml(t('parents only (what it references)'))}</option><option value="in">${escapeHtml(t('children only (what references it)'))}</option></select></span>
-<button id="unfocus" hidden title="${escapeHtml(t('Back to the whole diagram'))}">${escapeHtml(t('Exit focus ×'))}</button>
-<button id="mode" title="${escapeHtml(t('Show all columns or only key columns (PK/FK)'))}">${escapeHtml(t('Columns: all'))}</button>
-<button id="group" hidden title="${escapeHtml(t('Draw a box around the tables of each schema'))}">${escapeHtml(t('Group: by schema'))}</button>
-<label title="${escapeHtml(t('Show the views in the diagram'))}"><input id="views" type="checkbox" checked> ${escapeHtml(t('Views'))}</label>
-<button id="relayout" title="${escapeHtml(t('Redo the automatic layout (discards the positions you arranged)'))}">${escapeHtml(t('Rearrange'))}</button>
-<button id="fit" title="${escapeHtml(t('Fit the diagram to the window'))}">${escapeHtml(t('Fit'))}</button>
-<button id="zoomout" title="${escapeHtml(t('Zoom out'))}">−</button><span id="zoom">100%</span><button id="zoomin" title="${escapeHtml(t('Zoom in'))}">+</button>
-<span class="spacer"></span>
-<span id="info"></span>
-<button id="mermaid" title="${escapeHtml(t('Copies the diagram as Mermaid (of the selected tables; with no selection, of all)'))}">Mermaid</button><button id="ddl" title="${escapeHtml(t('Copies the full DDL read from the database (defaults, identity, checks, indexes, foreign keys) of the selected tables; with no selection, of all'))}">DDL</button>
-<button id="details" class="on" title="${escapeHtml(t('Selection details panel'))}">${escapeHtml(t('Details'))}</button>
-<button id="reload" title="${escapeHtml(t('Read the schema again'))}">${escapeHtml(t('Refresh'))}</button>
-<button id="exp-svg" title="${escapeHtml(t('Save as a vector image (SVG)'))}">SVG</button><button id="exp-png" title="${escapeHtml(t('Save as a PNG image'))}">PNG</button>
-</div>
-<div id="main">
-<div id="stage">
-<svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="viewport"><g id="groups"></g><g id="edges"></g><g id="tables"></g></g></svg>
-<div id="empty"></div>
-<div id="note"></div>
-<div id="tip" hidden></div>
-</div>
-<aside id="side" hidden></aside>
-</div>
-${webviewI18n(nonce, asUri)}
-<script nonce="${nonce}" src="${asUri('erdlogic.js')}"></script>
-<script nonce="${nonce}" src="${asUri('erd.js')}"></script>
-</body>
-</html>`;
-}
+/** Largura do painel lateral escolhida pela pessoa: vale para todos os diagramas. */
+const SIDE_WIDTH = 'dbaser.erdSideWidth';
 
 export class ErdPanel {
   readonly panel: vscode.WebviewPanel;
@@ -109,7 +68,7 @@ export class ErdPanel {
       existing.title = t('ER · {0}', label);
     }
     this.panel.iconPath = vscode.Uri.joinPath(media, 'icon.svg');
-    this.panel.webview.html = html(this.panel.webview, media, (f) => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, f)));
+    this.panel.webview.html = erdHtml(this.panel.webview, (f) => this.panel.webview.asWebviewUri(vscode.Uri.joinPath(media, f)));
     this.panel.webview.onDidReceiveMessage((m) => void this.onMessage(m));
     this.panel.onDidDispose(() => {
       this.disposed = true;
@@ -132,14 +91,10 @@ export class ErdPanel {
     else this.queued = message; // antes de a webview ficar pronta só interessa a última
   }
 
-  /** A página guarda (setState) o que o VS Code devolve ao reabrir a janela: sem isso a aba voltava vazia. */
+  /** A página guarda (setState) o que o VS Code devolve ao reabrir a janela: sem isso a aba voltava vazia. Vai junto a largura do painel lateral. */
   private persist(): void {
     const state: ErdPanelState = { v: PANEL_STATE_VERSION, connectionId: this.connectionId, ...(this.ref ? { ref: this.ref } : {}), label: this.label };
-    if (!this.disposed) this.panel.webview.postMessage({ type: 'persist', state }).then(undefined, () => undefined);
-  }
-
-  private layouts(): Record<string, SavedLayout> {
-    return this.deps.state.get<Record<string, SavedLayout>>(LAYOUTS) ?? {};
+    if (!this.disposed) this.panel.webview.postMessage({ type: 'persist', state, sideWidth: this.panels.sideWidth }).then(undefined, () => undefined);
   }
 
   private async onMessage(m: Record<string, unknown>): Promise<void> {
@@ -159,6 +114,9 @@ export class ErdPanel {
           break;
         case 'layout':
           await this.saveLayout(m);
+          break;
+        case 'side-width': // sem número: a pessoa voltou à largura padrão
+          await this.panels.setSideWidth(Number.isFinite(m.width) ? Math.round(Number(m.width)) : undefined);
           break;
         case 'open': {
           const path = Array.isArray(m.path) ? m.path.map(String) : [];
@@ -210,7 +168,7 @@ export class ErdPanel {
         const model = await (wait ? this.deps.runner.exclusiveWhenFree(this.connectionId, read) : this.deps.runner.exclusive(this.connectionId, read));
         this.model = model;
         this.panel.title = t('ER · {0} · {1}', model.title, this.deps.manager.get(this.connectionId)?.name ?? '');
-        this.send({ type: 'model', model, saved: this.layouts()[this.key] ?? { positions: {} } });
+        this.send({ type: 'model', model, saved: this.panels.layouts()[this.key] ?? { positions: {} } });
       } catch (e) {
         this.send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
       }
@@ -224,10 +182,7 @@ export class ErdPanel {
     for (const [k, v] of Object.entries(raw).slice(0, 5000)) {
       if (Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1])) positions[k] = [Number(v[0]), Number(v[1])];
     }
-    await this.deps.state.update(LAYOUTS, {
-      ...this.layouts(),
-      [this.key]: { positions, mode: m.mode === 'keys' ? 'keys' : 'all', showViews: m.showViews !== false, group: m.group !== false },
-    });
+    await this.panels.setLayout(this.key, { positions, mode: m.mode === 'keys' ? 'keys' : 'all', showViews: m.showViews !== false, group: m.group !== false });
   }
 
   /** Colunas extras (auto, gerada) e índices de uma tabela do diagrama, lidos do servidor sob demanda. */
@@ -360,8 +315,42 @@ export class ErdPanel {
 export class ErdPanels implements vscode.Disposable {
   static readonly viewType = 'dbaser.erd';
   private readonly all = new Set<ErdPanel>();
+  /**
+   * O que a pessoa mudou nesta janela vale na hora, sem depender de a gravação já ter terminado. Das disposições, só as mexidas aqui:
+   * as dos outros diagramas continuam vindo do globalState, onde outra janela pode ter gravado. Largura sem valor: a padrão.
+   */
+  private readonly arranged: Record<string, SavedLayout> = {};
+  private width: number | undefined;
+  private saving: Promise<void> = Promise.resolve();
 
-  constructor(private readonly deps: Deps) {}
+  constructor(private readonly deps: Deps) {
+    this.width = deps.state.get<number>(SIDE_WIDTH);
+  }
+
+  get sideWidth(): number | undefined {
+    return this.width;
+  }
+
+  setSideWidth(width: number | undefined): Promise<void> {
+    this.width = width;
+    return this.save(SIDE_WIDTH, () => this.width);
+  }
+
+  layouts(): Record<string, SavedLayout> {
+    return { ...this.deps.state.get<Record<string, SavedLayout>>(LAYOUTS), ...this.arranged };
+  }
+
+  setLayout(key: string, layout: SavedLayout): Promise<void> {
+    this.arranged[key] = layout;
+    return this.save(LAYOUTS, () => this.layouts());
+  }
+
+  /** Uma gravação de cada vez: `setState` confere e regrava, e duas juntas desfariam uma à outra. */
+  private save(key: string, value: () => unknown): Promise<void> {
+    const done = this.saving.then(() => setState(this.deps.state, key, value()));
+    this.saving = done.catch(() => undefined);
+    return done;
+  }
 
   /**
    * O VS Code reabriu a janela com um diagrama aberto (`WebviewPanelSerializer`): o painel volta com o estado que a página guardou e lê o

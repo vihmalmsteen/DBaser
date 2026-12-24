@@ -135,18 +135,19 @@ export class Exporter {
     await this.save(applyView(data, { order: (view as { order?: number[] } | undefined)?.order }), this.tabSource(tab), note, format);
   }
 
-  /** Copiar/exportar linhas que a grade do painel de resultados mandou (já na ordem da tela). */
-  async panelRows(request: RowsRequest, surface: ResultSurface = this.results): Promise<void> {
-    await this.rows(await this.panelSource(surface), request);
+  /** Copiar/exportar linhas que a grade do painel de resultados mandou (já na ordem da tela). Devolve se algo foi copiado. */
+  async panelRows(request: RowsRequest, surface: ResultSurface = this.results): Promise<boolean> {
+    return this.rows(await this.panelSource(surface), request);
   }
 
-  async tabRows(tab: TableTab, request: RowsRequest): Promise<void> {
-    await this.rows(this.tabSource(tab), request);
+  async tabRows(tab: TableTab, request: RowsRequest): Promise<boolean> {
+    return this.rows(this.tabSource(tab), request);
   }
 
-  private async rows(source: Source, request: RowsRequest): Promise<void> {
-    if (request.action === 'export') await this.save(request.data, source, undefined, request.format);
-    else await this.copy(source, request);
+  private async rows(source: Source, request: RowsRequest): Promise<boolean> {
+    if (request.action !== 'export') return this.copy(source, request);
+    await this.save(request.data, source, undefined, request.format);
+    return false;
   }
 
   private tabSource(tab: TableTab): Source {
@@ -191,11 +192,11 @@ export class Exporter {
     return options;
   }
 
-  private async copy(source: Source, request: RowsRequest): Promise<void> {
+  private async copy(source: Source, request: RowsRequest): Promise<boolean> {
     const { format, data } = request;
-    if (!isRowFormat(format)) return;
+    if (!isRowFormat(format)) return false;
     const options = await this.formatOptions(source, format);
-    if (!options) return;
+    if (!options) return false;
     await vscode.env.clipboard.writeText(formatRows(data, format, options));
     const what =
       request.scope === 'cells' && data.rows.length * data.columns.length === 1
@@ -203,6 +204,7 @@ export class Exporter {
         : `${tn('{1} row', '{1} rows', data.rows.length, num(data.rows.length))} × ${tn('{0} column', '{0} columns', data.columns.length)}`;
     const table = format === 'sqlInsert' && options.table ? ` ${t('into {0}', options.table)}` : '';
     vscode.window.setStatusBarMessage(t('$(check) DBaser: {0} copied as {1}{2}', what, ROW_FORMAT_LABEL[format], table), 5000);
+    return true;
   }
 
   private async save(data: ExportData, source: Source, note?: string, preset?: FileFormat): Promise<void> {
@@ -225,7 +227,7 @@ export class Exporter {
     try {
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Writing {0}…', basename(target.fsPath)) }, async () => {
         if (format === 'xlsx' || format === 'parquet' || format === 'csv') {
-          await writeExport(data, format, target.fsPath, { delimiter: cfg.get<string>('csv.delimiter', ','), bom: cfg.get<boolean>('csv.bom', false) });
+          await writeExport(data, format, target.fsPath, { delimiter: cfg.get<string>('csv.delimiter', ','), bom: cfg.get<boolean>('csv.bom', true) });
         } else {
           await writeRowFormat(data, format, target.fsPath, options);
         }

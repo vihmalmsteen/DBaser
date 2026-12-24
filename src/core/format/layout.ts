@@ -121,8 +121,9 @@ export class Layout {
 
   private paren(p: Paren): Doc {
     if (p.body.length === 0) return p.open.text + p.close.text;
-    if (isShort(p.body)) return [p.open.text, this.items(p.body).map((d, i) => (i ? [' ', d] : d)), p.close.text];
-    const inner = p.open.text === '(' && startsQuery(p.body) ? this.clauses(p.body, line) : this.list(p.body);
+    const query = p.open.text === '(' && startsQuery(p.body);
+    if (!query && isShort(p.body)) return [p.open.text, this.items(p.body).map((d, i) => (i ? [' ', d] : d)), p.close.text];
+    const inner = query ? this.clauses(p.body, line) : this.list(p.body);
     return group([p.open.text, indent([soft, inner]), soft, p.close.text]);
   }
 

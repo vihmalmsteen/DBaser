@@ -66,7 +66,7 @@ npm run test:db           # sobe PostgreSQL, MySQL, SQL Server, Redis e MongoDB 
 npm run test:db:down      # derruba esses contêineres
 npm run test:integration  # abre um VS Code isolado (perfil temporário) e dirige a extensão de ponta a ponta
 npm run test:reload       # abre uma janela de DESENVOLVIMENTO do VS Code (a do F5), digita em consultas sem nome, manda *Reload Window* e depois mata e reabre o VS Code: o texto e a conexão têm que voltar (ver "Consultas sem nome não se perdem"). Pula com aviso se o VS Code não for achado (`VSCODE_EXE`)
-npm run test:browser      # a grade (também montada num ShadowRoot, várias por página), os resultados editáveis, o renderizador das saídas de notebook, os painéis de "espiar registro" e a página do formulário de conexão num Edge/Chrome de verdade, com mouse e teclado reais (duplo clique, arrastar, atalhos, menus em cascata). Usa `playwright-core` (só o driver, já nas dependências de desenvolvimento) e o navegador que já está instalado; sem um deles os testes avisam e saem com sucesso. `DBASER_BROWSER=<caminho>` escolhe o executável
+npm run test:browser      # a grade (também montada num ShadowRoot, várias por página), os resultados editáveis, o renderizador das saídas de notebook, os painéis de "espiar registro", o painel de detalhes do diagrama ER e a página do formulário de conexão num Edge/Chrome de verdade, com mouse e teclado reais (duplo clique, arrastar, atalhos, menus em cascata). Usa `playwright-core` (só o driver, já nas dependências de desenvolvimento) e o navegador que já está instalado; sem um deles os testes avisam e saem com sucesso. `DBASER_BROWSER=<caminho>` escolhe o executável
 ```
 
 - `test:db` usa contêineres próprios (`dbaser-test-*`; portas 55432 Postgres, 53306 MySQL, 51433 SQL Server, 56379 Redis, 57017 Mongo), sem tocar em outros que você tenha.
@@ -90,7 +90,7 @@ src/core        sem `vscode` — roda em Node puro (testes, o servidor MCP, uma 
   history.ts      histórico de consultas · xlsx.ts: nomes das planilhas direto do ZIP
   sqlContext.ts   onde está o cursor num SQL (tokenizador, tabelas citadas, contexto) · catalog.ts: schema lido da árvore, com validade
   completion.ts · completionNosql.ts   sugestões de SQL, de campos do Mongo e de comandos Redis · signatureHelp.ts: em que chamada o cursor está (Parameter Info)
-  sqlReference.ts · reference/   o que o SQL de cada banco tem (funções, palavras-chave, tipos), com assinatura, descrição e exemplo
+  sqlReference.ts · reference/   o que o SQL de cada banco tem (funções, palavras-chave, tipos), com assinatura, descrição e exemplo · docPanel.ts: o texto do painel de documentação, com o código já quebrado na largura dele
   format/         formatador de SQL: atoms.ts (as peças do texto, e a conferência de que só mudaram espaços e caixa) · nodes.ts (parênteses e CASE) · words.ts (o que é palavra-chave e o que é nome) · clauses.ts · layout.ts (consultas e definições) · script.ts (comandos, blocos, rotinas) · printer.ts (faz caber na largura)
   explain.ts      texto do plano de execução, "só lê?" para o ANALYZE
   readOnly.ts     "este comando só lê?" para SQL e Redis, e o modo só leitura de sessão de cada banco (usados pelo servidor MCP)
@@ -113,7 +113,7 @@ src/drivers     um arquivo por banco; `index.ts` registra as fábricas
   databricks.ts                                SDK injetável (para os testes)
 src/extension   cola com o VS Code: árvore, dump (dumpCommand.ts), formulário de conexão (connectionForm.ts + connectionHtml.ts; criar/editar/descobrir/copiar string), executor, vínculo editor↔conexão, painel de resultados,
                 abas de dados (tableView.ts), arquivos de dados abertos pelo Explorer (fileEditor.ts: um editor personalizado que põe uma aba de dados no painel que o VS Code dá; os do SQLite e do DuckDB vão para uma conexão: databaseFiles.ts), exportação, histórico, autocomplete, plano (planView.ts), comparação (compareView.ts),
-                notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts),
+                notebooks (notebook.ts; a grade da saída em notebookOutputs.ts), resultados editáveis (resultEdit.ts, resultCommit.ts), chaves de servidor SSH (sshHosts.ts), diagrama ER (erdView.ts; a página dele em erdHtml.ts),
                 servidor MCP (mcp.ts: liga/desliga, token, provedor do Copilot, `claude mcp add`, diálogo de aprovação)
 renderer        o renderizador das saídas de notebook (index.mjs): empacotado pelo esbuild em out/notebookRenderer.js, monta a mesma grade (media/results.js) num ShadowRoot por saída
 media           formulário de conexão (connection.js/css: só desenha os `fields` e conversa com a extensão), webview do grid (JS puro, virtualizado; gridlogic.js é a lógica sem DOM, testada em Node; peek.js = os painéis do registro apontado por uma chave estrangeira), webview do diagrama ER

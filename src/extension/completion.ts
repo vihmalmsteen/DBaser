@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import { hintsFor, SchemaCatalog } from '../core/catalog';
 import { flavorFor, suggestSql, tokenOptionsFor, type Suggestion, type SuggestionKind } from '../core/completion';
-import { ANY_KIND, docMarkdown } from '../core/sqlReference';
+import { docMarkdown, type PanelOptions } from '../core/docPanel';
+import { ANY_KIND, type SqlDoc } from '../core/sqlReference';
 import { analyzeMongo, suggestMongo, suggestRedis } from '../core/completionNosql';
 import type { ConnectionManager } from '../core/connections';
 import type { NodeRef } from '../core/types';
@@ -31,9 +32,18 @@ const WAIT_MS = 3000;
 /** As opções que ligam e desligam cada recurso (o VS Code relê a cada pergunta: vale na hora, sem recarregar). */
 export const featureOn = (feature: 'autocomplete' | 'parameterInfo' | 'format'): boolean => vscode.workspace.getConfiguration('dbaser').get<boolean>(`${feature}.enabled`, true);
 
+/** O espaço para código nos painéis do VS Code, em pixels. O da lista tem largura fixa e esconde o que passa dela. */
+const PANEL_WIDTH = { list: 308, parameters: 380 };
+
+/** Quantas letras cabem em uma linha do painel, com a fonte do editor (as de largura fixa têm até 0,605 do tamanho). */
+function columnsOf(panel: keyof typeof PANEL_WIDTH, doc: vscode.TextDocument): number {
+  const size = vscode.workspace.getConfiguration('editor', doc).get<number>('fontSize', 14) || 14;
+  return Math.max(20, Math.floor(PANEL_WIDTH[panel] / (size * 0.605)));
+}
+
 /** O painel de documentação de uma sugestão ou assinatura. */
-export function documentation(...args: Parameters<typeof docMarkdown>): vscode.MarkdownString {
-  const md = new vscode.MarkdownString(docMarkdown(...args));
+export function documentation(panel: keyof typeof PANEL_WIDTH, doc: vscode.TextDocument, docs: SqlDoc[], options: Omit<PanelOptions, 'columns'>): vscode.MarkdownString {
+  const md = new vscode.MarkdownString(docMarkdown(docs, { ...options, columns: columnsOf(panel, doc) }));
   md.supportHtml = false;
   md.isTrusted = false;
   return md;
@@ -48,7 +58,7 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
   private readonly catalogs = new Map<string, SchemaCatalog>();
   private readonly subscription: vscode.Disposable;
   /** De onde sai a documentação de cada item da lista: só é montada para o que a pessoa seleciona. */
-  private readonly sources = new WeakMap<vscode.CompletionItem, { suggestion: Suggestion; kind: string }>();
+  private readonly sources = new WeakMap<vscode.CompletionItem, { suggestion: Suggestion; kind: string; doc: vscode.TextDocument }>();
 
   constructor(private readonly manager: ConnectionManager, private readonly bindings: EditorBindings) {
     this.subscription = manager.onDidChange(() => this.invalidate());
@@ -99,7 +109,7 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
 
   resolveCompletionItem(item: vscode.CompletionItem): vscode.CompletionItem {
     const source = this.sources.get(item);
-    if (source?.suggestion.docs) item.documentation = documentation(source.suggestion.docs, { databases: source.kind === ANY_KIND });
+    if (source?.suggestion.docs) item.documentation = documentation('list', source.doc, source.suggestion.docs, { databases: source.kind === ANY_KIND });
     return item;
   }
 
@@ -160,7 +170,7 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
         // Mantém a ordem do banco (colunas na ordem da tabela) dentro de cada grupo.
         item.sortText = `${s.rank}${String(index).padStart(5, '0')}`;
         if (quote) item.filterText = s.insert;
-        if (s.docs) this.sources.set(item, { suggestion: s, kind });
+        if (s.docs) this.sources.set(item, { suggestion: s, kind, doc });
         if (hints && s.hints) item.command = { command: 'editor.action.triggerParameterHints', title: '' };
         return item;
       }),

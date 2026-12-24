@@ -51,8 +51,7 @@
         ]),
         spacer(),
         b('findbtn', t('Find'), t('Find in cells (Ctrl+F)'), { hidden: true }),
-        b('sidetoggle', t('Value'), t('Value panel: long text and JSON (Alt+Enter)'), { hidden: true }),
-        b('zebra', t('Striped'), t('Striped rows (toggles in every grid)'), { hidden: true }),
+        b('sidetoggle', t('Value'), t('Value panel: the whole row, long text and JSON (Alt+Enter)'), { hidden: true }),
         b('copy', t('Copy all'), undefined, { hidden: true }),
         b('export', t('Export…'), undefined, { hidden: true }),
         b('cancel', t('Cancel'), undefined, { hidden: true }),
@@ -86,12 +85,11 @@
         el(doc, 'div', { id: 'split', hidden: true }),
         el(doc, 'div', { id: 'side', hidden: true }, [
           el(doc, 'div', { id: 'sidehead' }, [sp('sidetitle'), spacer(), b('sidewrap', t('Wrap'), t('Wrap long lines'), { class: 'tog on' }), b('sideclose', '✕', t('Close the panel (Alt+Enter)'))]),
-          el(doc, 'div', { id: 'sidemeta' }),
-          el(doc, 'pre', { id: 'sidebody' }),
+          el(doc, 'div', { id: 'sidefields' }, [el(doc, 'span', { id: 'sidemeta' }), el(doc, 'pre', { id: 'sidebody' })]),
           el(doc, 'textarea', { id: 'sidetext', spellcheck: 'false', hidden: true }),
           el(doc, 'div', { id: 'sidefoot' }, [
             sp('sideerr'), spacer(),
-            b('sidecopy', t('Copy'), t('Copy the value as it is')),
+            b('sidecopy', t('Copy value'), t('Copy the value of the selected column as it is')),
             b('sidecopyfmt', t('Copy formatted'), t('Copy the formatted JSON'), { hidden: true }),
             b('sideedit', t('Edit'), t('Edit the value in this panel'), { hidden: true }),
             b('sideapply', t('Apply'), t('Apply (Ctrl+Enter)'), { class: 'primary', hidden: true }),
@@ -121,7 +119,7 @@
    * - `container`: o elemento que a grade preenche (precisa de altura definida: a janela inteira, ou N px numa saída de notebook);
    *   pode estar dentro de um ShadowRoot.
    * - `host`: `{ post(msg), onMessage(cb) → desliga }` — as mensagens de sempre (para a extensão / da extensão).
-   * - `i18n` (padrão: window.I18n), `test` (liga os ganchos `__test`), `features` ({ limit, cancel, export, copy, zebra, find, side }:
+   * - `i18n` (padrão: window.I18n), `test` (liga os ganchos `__test`), `features` ({ limit, cancel, export, copy, find, side }:
    *   false esconde o controle; padrão: todos; `page: N` liga páginas de N linhas sobre o resultado já lido, 0 = rolagem) e `onMenu(open, neededHeight)` (um menu abriu, com a altura em px a partir do topo do
    *   container de que ele precisa para caber inteiro, ou fechou).
    */
@@ -140,20 +138,20 @@
       if (testReq !== null && m.type !== 'test:state') { testReqs++; host.post({ ...m, testReq }); }
       else host.post(m);
     };
-    const features = Object.assign({ limit: true, cancel: true, export: true, copy: true, zebra: true, find: true, side: true }, options.features || {});
+    const features = Object.assign({ limit: true, cancel: true, export: true, copy: true, find: true, side: true }, options.features || {});
     const rootEl = skeleton(doc, options.i18n);
     container.appendChild(rootEl);
     const inst = { rootEl };
     const $ = (id) => rootEl.querySelector('#' + id);
     const ui = {
-      title: $('title'), stats: $('stats'), copy: $('copy'), exp: $('export'), cancel: $('cancel'), findbtn: $('findbtn'), sidetoggle: $('sidetoggle'), zebra: $('zebra'), limit: $('limit'),
+      title: $('title'), stats: $('stats'), copy: $('copy'), exp: $('export'), cancel: $('cancel'), findbtn: $('findbtn'), sidetoggle: $('sidetoggle'), limit: $('limit'),
       toolbar: $('toolbar'), main: $('main'), scroll: $('scroll'), sizer: $('sizer'), header: $('header'), rows: $('rows'), note: $('note'),
       pager: $('pager'), pgprev: $('pgprev'), pgtext: $('pgtext'), pgnext: $('pgnext'), pgsize: $('pgsize'),
       tbar: $('tbar'), filter: $('filter'), refresh: $('refresh'), prev: $('prev'), next: $('next'), pageinfo: $('pageinfo'), editbtns: $('editbtns'),
       add: $('add'), del: $('del'), save: $('save'), discard: $('discard'), menu: $('menu'), selbar: $('selbar'),
       find: $('find'), findq: $('findq'), findcase: $('findcase'), findre: $('findre'), findcount: $('findcount'),
       findprev: $('findprev'), findnext: $('findnext'), findclose: $('findclose'),
-      split: $('split'), side: $('side'), sidetitle: $('sidetitle'), sidemeta: $('sidemeta'), sidebody: $('sidebody'), sidetext: $('sidetext'),
+      split: $('split'), side: $('side'), sidetitle: $('sidetitle'), sidefields: $('sidefields'), sidemeta: $('sidemeta'), sidebody: $('sidebody'), sidetext: $('sidetext'),
       sideerr: $('sideerr'), sidewrap: $('sidewrap'), sideclose: $('sideclose'), sidecopy: $('sidecopy'), sidecopyfmt: $('sidecopyfmt'),
       sideedit: $('sideedit'), sideapply: $('sideapply'), sidecancel: $('sidecancel'),
       run: $('run'), runtext: $('runtext'), runtime: $('runtime'), runsql: $('runsql'), runcancel: $('runcancel'),
@@ -202,7 +200,6 @@
     let lastError = '';
     let lastCopy = '';
     let lastRows = null; // o último pedido de copiar/exportar linhas enviado à extensão (conferido pelos testes)
-    let zebra = false;
     // quantas linhas se pede: o que a extensão diz que vale (configuração) e, no resultado na tela, com o que ele foi lido
     let prefLimits = { maxRows: { rows: 200, all: false }, previewRows: { rows: 200, all: false }, allRowsLimit: 100000000 };
     let resLimit = null, lastLimitMsg = null;
@@ -238,9 +235,43 @@
     const pendingCount = () => G.countChanges(pend);
     const curSort = () => (tbl ? tbl.sort : custom.sort);
 
-    function copyOut(text) {
+    let flashed = 0; // quantas cópias acenderam (ganchos de teste)
+    let copying = null; // o recorte (linhas e posições de coluna) da última cópia: acende quando a extensão avisa que copiou
+    /** `spec`: as células de onde o texto saiu (como em `scopeSpec`); sem ele a cópia não tem o que acender na tabela. */
+    function copyOut(text, spec = null) {
       lastCopy = text;
+      copying = spec;
       post({ type: 'copy', text });
+    }
+    /** Uma camada que acende e apaga sobre `parent` (a animação é da folha de estilo). */
+    function flash(parent, box) {
+      const mark = el(doc, 'div', { class: 'flash' });
+      Object.assign(mark.style, box);
+      mark.addEventListener('animationend', () => mark.remove());
+      parent.append(mark);
+    }
+    /** A cópia foi feita: as células copiadas que estão à vista acendem e voltam ao normal (uma camada por bloco de linhas seguidas). */
+    function flashCopied() {
+      const spec = copying;
+      copying = null;
+      for (const old of rootEl.querySelectorAll('.flash')) old.remove(); // copiou de novo antes de apagar: recomeça
+      if (!spec || !spec.rows.length || (mode !== 'grid' && mode !== 'table')) return;
+      flashed++;
+      const first = pageFirst() + Math.floor(ui.scroll.scrollTop / ROW_H);
+      const last = Math.min(pageEnd() - 1, first + Math.ceil(ui.scroll.clientHeight / ROW_H));
+      const end = order[spec.pos[spec.pos.length - 1]];
+      const right = colLeft(end) + widths[end];
+      const left = Math.max(colLeft(order[spec.pos[0]]), ui.scroll.scrollLeft + RN_W); // não cobre a coluna fixa dos números
+      if (right > left) {
+        const seen = spec.rows.filter((r) => r >= first && r <= last);
+        for (let i = 0, from = 0; i < seen.length; i++) {
+          if (seen[i + 1] === seen[i] + 1) continue;
+          flash(ui.sizer, { left: left + 'px', width: right - left + 'px', top: HEAD_H + rowY(seen[from]) + 'px', height: (i - from + 1) * ROW_H + 'px' });
+          from = i + 1;
+        }
+      }
+      const field = spec.side && ui.sidefields.querySelector('.sf.cur');
+      if (field) flash(field, { inset: '0' });
     }
 
     function setMode(next, title) {
@@ -256,7 +287,6 @@
       ui.exp.hidden = !data || !features.export;
       ui.findbtn.hidden = !data || !features.find;
       ui.sidetoggle.hidden = !data || !features.side;
-      ui.zebra.hidden = !data || !features.zebra;
       ui.limit.hidden = !data || !features.limit;
       setStats('', false);
       refreshLimit();
@@ -745,20 +775,21 @@
       selectionChanged();
     }
 
-    /** Tudo o que está no intervalo, como texto separado por tabulação (cola direto numa planilha). */
-    function rangeText(withHeader) {
-      const R = rect();
-      if (!R) return '';
+    /** Um recorte como texto separado por tabulação (cola direto numa planilha). */
+    function specText(spec, withHeader) {
+      const cs = spec.pos.map((p) => order[p]);
       const clean = (v) => copyText(v).replace(/[\t\r\n]+/g, ' ');
-      const lines = [];
-      if (withHeader) lines.push(order.slice(R.p1, R.p2 + 1).map((c) => cols[c].name).join('\t'));
-      for (let r = R.r1; r <= R.r2; r++) lines.push(order.slice(R.p1, R.p2 + 1).map((c) => clean(getVal(r, c))).join('\t'));
+      const lines = spec.rows.map((r) => cs.map((c) => clean(getVal(r, c))).join('\t'));
+      if (withHeader) lines.unshift(cs.map((c) => cols[c].name).join('\t'));
       return lines.join('\n');
     }
+    const cellSpec = (r, c) => ({ rows: [r], pos: [posArr[c]] });
+    /** Ctrl+C: o intervalo, as linhas escolhidas pelo número (inteiras) ou a célula, que vai como está (com as quebras de linha). */
     function copySelection(withHeader) {
       if (!sel) return;
-      if (hasMulti() || withHeader) copyOut(rangeText(withHeader));
-      else copyOut(copyText(getVal(sel.r, sel.c)));
+      const spec = hasMulti() ? rangeSpec() : scopeSpec('cells');
+      if (withHeader || hasMulti() || selRows.size > 0) copyOut(specText(spec, withHeader), spec);
+      else copyOut(copyText(getVal(sel.r, sel.c)), spec);
     }
 
     // ---- barra da seleção: contagem, soma, média, mínimo e máximo (decimais exatos) ----
@@ -1482,7 +1513,7 @@
       if (ui.menu.hidden) return;
       for (const b of [ui.menu, ...subs]) if (b._rel) placeRel(b);
     }
-    let menuOpen = false, menuNeed = 0, pickNeed = 0, needShown = false;
+    let menuOpen = false, menuNeed = 0, pickNeed = 0, sideNeed = 0, needShown = false;
     /** Avisa o dono (`onMenu`) da altura de que os menus abertos precisam, ou de que fecharam. */
     function notifyMenu(open) {
       if (!open && !menuOpen) return;
@@ -1496,13 +1527,19 @@
       pickNeed = need;
       reportNeed();
     }
-    /** Um aviso só ao dono para menus e lista: a maior altura pedida, ou "fechou" quando nenhum dos dois precisa mais. */
+    /** E o painel de valor, enquanto está aberto. */
+    function setSideNeed(need) {
+      if (need === sideNeed) return;
+      sideNeed = need;
+      reportNeed();
+    }
+    /** Um aviso só ao dono para menus, lista e painel: a maior altura pedida, ou "fechou" quando ninguém precisa mais. */
     function reportNeed() {
       if (!options.onMenu) return;
-      const open = menuOpen || pickNeed > 0;
+      const open = menuOpen || pickNeed > 0 || sideNeed > 0;
       if (!open && !needShown) return;
       needShown = open;
-      try { options.onMenu(open, open ? Math.max(menuOpen ? menuNeed : 0, pickNeed) : 0); } catch (err) { /* o dono que trate o próprio erro */ }
+      try { options.onMenu(open, open ? Math.max(menuOpen ? menuNeed : 0, pickNeed, sideNeed) : 0); } catch (err) { /* o dono que trate o próprio erro */ }
     }
     // Clique fora fecha o menu: um ouvinte no documento só enquanto ele está aberto. O mousedown dentro de uma caixa de menu
     // é reconhecido aqui na raiz (dentro de um ShadowRoot o documento só vê o hospedeiro como alvo).
@@ -1575,9 +1612,10 @@
     }
 
     // ---- copiar como / exportar: recorte (células, linhas, tudo) × formato ----
+    const range = (a, b) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
+    const rangeSpec = () => { const R = rect(); return { rows: range(R.r1, R.r2), pos: range(R.p1, R.p2) }; };
     /** As linhas (índices) e as posições de coluna que um recorte abrange. Linhas escolhidas pelo número valem inteiras. */
     function scopeSpec(scope) {
-      const range = (a, b) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
       const allPos = range(0, cols.length - 1);
       if (scope === 'all') return { rows: range(0, total() - 1), pos: allPos };
       if (selRows.size > 0) return { rows: targetRows(), pos: allPos };
@@ -1601,6 +1639,7 @@
       const data = rowsData(scope);
       if (!data) return;
       lastRows = { action, format, scope, rows: data.rows.length, cols: data.columns.length };
+      if (action === 'copy') copying = scopeSpec(scope);
       post({ type: 'rows', action, format, scope, data });
     }
     /** Os submenus "Copiar como" e "Exportar": primeiro o recorte (com a contagem), depois o formato. */
@@ -1632,12 +1671,12 @@
         add(t('Copy selection'), () => copySelection(false));
         add(t('Copy selection with headers'), () => copySelection(true));
       } else {
-        add(t('Copy cell'), () => copyOut(copyText(v)));
+        add(t('Copy cell'), () => copyOut(copyText(v), cellSpec(r, c)));
       }
       add(t('Copy row (JSON)'), () => {
         const o = {};
         order.forEach((i) => { const col = cols[i]; o[col.name] = getVal(r, i) === undefined ? null : getVal(r, i); });
-        copyOut(JSON.stringify(o, null, 2));
+        copyOut(JSON.stringify(o, null, 2), { rows: [r], pos: range(0, cols.length - 1) });
       });
       items.push({ label: t('Copy as'), sub: rowsMenu('copy') });
       if (features.export) items.push({ label: t('Export'), sub: rowsMenu('export') });
@@ -1744,8 +1783,10 @@
     ui.findclose.addEventListener('click', closeFind);
     ui.findbtn.addEventListener('click', () => (find.open ? closeFind() : openFind()));
 
-    // ---- painel de valor: texto longo e JSON ----------------------------------------------------------------------------------
-    const side = { open: false, wrap: true, editing: null, w: 360 };
+    // ---- painel de valor: a linha inteira, com a coluna selecionada completa (texto longo e JSON) ------------------------------
+    const PREVIEW_MAX = 1000; // caracteres das outras colunas (a folha de estilo mostra até 4 linhas; clicar mostra o valor todo)
+    const SIDE_NEED = 320; // altura que o painel pede numa grade baixa (saída de notebook com poucas linhas)
+    const side = { open: false, wrap: true, editing: null, w: 360, at: '' }; // at: a célula que o painel já trouxe à vista
 
     function openSide() {
       side.open = true;
@@ -1762,6 +1803,7 @@
       ui.side.hidden = true;
       ui.split.hidden = true;
       ui.sidetoggle.classList.remove('on');
+      setSideNeed(0);
     }
     const toggleSide = () => (side.open ? closeSide() : openSide());
 
@@ -1769,9 +1811,42 @@
     function fullFormatted(v) {
       return typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) : G.prettyJson(String(v).trim());
     }
+    /** Uma coluna da linha: nome, tipo e valor. O da selecionada vem inteiro (#sidebody, com a contagem em #sidemeta); o das outras, o começo. */
+    function sideField(c) {
+      const cur = c === sel.c;
+      const head = el(doc, 'div', { class: 'sfh' }, [
+        Object.assign(doc.createElement('span'), { className: 'sfn', textContent: cols[c].name }),
+        Object.assign(doc.createElement('span'), { className: 'ty', textContent: cols[c].type }),
+      ]);
+      const field = el(doc, 'div', { class: 'sf' + (cur ? ' cur' : '') + (ed && isDirty(sel.r, c) ? ' dirty' : '') }, [head]);
+      field.dataset.c = String(c);
+      if (cur) {
+        head.append(ui.sidemeta);
+        field.append(ui.sidebody);
+      } else {
+        const v = getVal(sel.r, c);
+        const value = el(doc, 'div', { class: 'sfv' + (v === null || v === undefined ? ' isnull' : '') });
+        value.textContent = cellText(v).slice(0, PREVIEW_MAX);
+        field.append(value);
+      }
+      return field;
+    }
+    /** Traz a coluna selecionada à vista: inteira, se couber; senão a partir do nome dela. */
+    function revealField() {
+      const f = ui.sidefields.querySelector('.sf.cur');
+      const box = ui.sidefields.getBoundingClientRect(), b = f.getBoundingClientRect();
+      if (b.top < box.top || b.height > box.height) ui.sidefields.scrollTop += b.top - box.top;
+      else if (b.bottom > box.bottom) ui.sidefields.scrollTop += b.bottom - box.bottom;
+    }
+    /** Numa grade baixa o painel pede espaço ao dono, até SIDE_NEED. Só cresce enquanto está aberto: a saída não fica pulando a cada linha. */
+    function askSideRoom() {
+      const first = ui.sidefields.firstElementChild.getBoundingClientRect(), last = ui.sidefields.lastElementChild.getBoundingClientRect();
+      const want = ui.side.firstElementChild.offsetHeight + (last.bottom - first.top) + ui.side.lastElementChild.offsetHeight; // título, colunas, botões
+      setSideNeed(Math.max(sideNeed, rootEl.offsetHeight - ui.main.offsetHeight + Math.min(SIDE_NEED, Math.ceil(want))));
+    }
     function refreshSide() {
       if (!side.open || side.editing) return;
-      ui.sidebody.hidden = false;
+      ui.sidefields.hidden = false;
       ui.sidetext.hidden = true;
       ui.sidebody.className = side.wrap ? '' : 'nowrap';
       ui.sideerr.textContent = '';
@@ -1782,18 +1857,19 @@
         ui.sidetitle.textContent = t('Value');
         ui.sidemeta.textContent = '';
         ui.sidebody.className += ' empty';
-        ui.sidebody.textContent = t('Select a cell to see the full value (long text, multiple lines, JSON).');
+        ui.sidebody.textContent = t('Select a row or a cell to see all the values of the row (long text, multiple lines, JSON).');
+        ui.sidefields.replaceChildren(ui.sidebody);
+        side.at = '';
         ui.sidecopy.disabled = true; ui.sidecopyfmt.hidden = true; ui.sideedit.hidden = true;
         return;
       }
-      const col = cols[sel.c];
       const v = getVal(sel.r, sel.c);
       const d = G.describeValue(v);
-      ui.sidetitle.replaceChildren(col.name, Object.assign(doc.createElement('span'), { className: 'ty', textContent: col.type }));
+      ui.sidetitle.textContent = isNew(sel.r) ? t('New row') : t('Row {0}', sel.r + 1); // o número que a grade mostra ao lado da linha
       const parts = [KIND_LABEL[d.kind] || ''];
       if (d.kind === 'default') parts[0] = t('DEFAULT (the database default value)');
       if (d.kind !== 'null' && d.kind !== 'default') {
-        parts.push(t('{0} characters', num(d.length)));
+        parts.push(tn('{1} character', '{1} characters', d.length, num(d.length)));
         if (d.lines > 1) parts.push(t('{0} lines', num(d.lines)));
         if (d.bytes !== d.length) parts.push(t('{0} bytes', num(d.bytes)));
       }
@@ -1811,10 +1887,17 @@
       } else {
         ui.sidebody.textContent = d.shown;
       }
-      if (d.truncated) ui.sidebody.append('\n\n' + t('… showing the first {0} characters; "Copy" takes the whole value.', num(G.VIEW_MAX)));
+      if (d.truncated) ui.sidebody.append('\n\n' + t('… showing the first {0} characters; "Copy value" takes all of it.', num(G.VIEW_MAX)));
       ui.sidecopy.disabled = d.kind === 'null' || d.kind === 'default';
       ui.sidecopyfmt.hidden = d.kind !== 'json' && d.kind !== 'jsontext';
       ui.sideedit.hidden = !canEdit(sel.r, sel.c);
+      const top = ui.sidefields.scrollTop;
+      ui.sidefields.replaceChildren(...order.map(sideField));
+      ui.sidefields.scrollTop = top;
+      askSideRoom();
+      const at = sel.r + ':' + sel.c;
+      if (side.at !== at) revealField();
+      side.at = at;
     }
 
     function startSideEdit(typed) {
@@ -1825,7 +1908,9 @@
       let text = typed !== undefined ? typed : initial;
       if (isObj && typed !== undefined) { try { text = JSON.stringify(JSON.parse(typed), null, 2); } catch { /* fica como digitado */ } }
       side.editing = { r: sel.r, c: sel.c, json: isObj, initial };
-      ui.sidebody.hidden = true;
+      side.at = ''; // ao voltar, a lista mostra de novo a coluna editada
+      ui.sidetitle.replaceChildren(cols[sel.c].name, Object.assign(doc.createElement('span'), { className: 'ty', textContent: cols[sel.c].type }));
+      ui.sidefields.hidden = true;
       ui.sidetext.hidden = false;
       ui.sidetext.className = side.wrap ? '' : 'nowrap';
       ui.sidetext.value = text;
@@ -1866,11 +1951,22 @@
     ui.sidewrap.addEventListener('click', () => {
       side.wrap = !side.wrap;
       ui.sidewrap.classList.toggle('on', side.wrap);
+      ui.sidefields.classList.toggle('nowrap', !side.wrap);
       ui.sidebody.classList.toggle('nowrap', !side.wrap);
       ui.sidetext.classList.toggle('nowrap', !side.wrap);
     });
-    ui.sidecopy.addEventListener('click', () => { if (sel) copyOut(copyText(getVal(sel.r, sel.c))); });
-    ui.sidecopyfmt.addEventListener('click', () => { if (sel) copyOut(fullFormatted(getVal(sel.r, sel.c))); });
+    // clicar numa coluna do painel leva a seleção da grade para ela (menos quando o clique terminou de marcar um trecho do texto)
+    ui.sidefields.addEventListener('click', (e) => {
+      const f = e.target.closest('.sf');
+      if (!f || !sel || f.classList.contains('cur')) return;
+      const root = rootEl.getRootNode(); // num ShadowRoot, a seleção de texto é a dele
+      const text = (root.getSelection ? root : doc).getSelection();
+      if ((text && !text.isCollapsed) || !leaveEdits()) return;
+      placeSel({ r: sel.r, c: Number(f.dataset.c) }, false);
+      ui.scroll.focus();
+    });
+    ui.sidecopy.addEventListener('click', () => { if (sel) copyOut(copyText(getVal(sel.r, sel.c)), { ...cellSpec(sel.r, sel.c), side: true }); });
+    ui.sidecopyfmt.addEventListener('click', () => { if (sel) copyOut(fullFormatted(getVal(sel.r, sel.c)), { ...cellSpec(sel.r, sel.c), side: true }); });
     ui.sideedit.addEventListener('click', () => startSideEdit());
     ui.sideapply.addEventListener('click', () => commitSideEdit());
     ui.sidecancel.addEventListener('click', () => { endSideEdit(); ui.scroll.focus(); });
@@ -1954,6 +2050,8 @@
         showNote(msg.message, msg.level);
         if (msg.rendered) postRendered();
         else if (TEST) post(snapshot());
+      } else if (msg.type === 'copied') {
+        flashCopied();
       } else if (msg.type === 'peek:result' || msg.type === 'peek:error') {
         peeks.receive(msg);
       } else if (msg.type === 'error') {
@@ -1963,7 +2061,6 @@
         ui.note.textContent = msg.message;
         post({ type: 'rendered', mode: 'error', visibleRows: 0, columns: 0 });
       } else if (msg.type === 'prefs') {
-        setZebra(!!msg.zebraRows);
         if (features.page && typeof msg.notebookPageSize === 'number' && msg.notebookPageSize !== pageSize) setPageSize(msg.notebookPageSize);
         if (msg.maxRows && msg.previewRows) prefLimits = { maxRows: msg.maxRows, previewRows: msg.previewRows, allRowsLimit: msg.allRowsLimit || prefLimits.allRowsLimit };
         refreshLimit();
@@ -2006,9 +2103,6 @@
     ui.limit.addEventListener('click', () => openLimitMenu(ui.limit));
     ui.stats.addEventListener('click', () => { if (features.limit && ui.stats.classList.contains('more')) openLimitMenu(ui.stats); });
 
-    /** Linhas zebradas: só uma classe na raiz da grade (as linhas ímpares já nascem com `alt`). */
-    function setZebra(on) { zebra = on; rootEl.classList.toggle('zebra', on); ui.zebra.classList.toggle('on', on); }
-    ui.zebra.addEventListener('click', () => { setZebra(!zebra); post({ type: 'pref', key: 'zebraRows', value: zebra }); });
     ui.pgprev.addEventListener('click', () => setPage(page - 1));
     ui.pgnext.addEventListener('click', () => setPage(page + 1));
     ui.pgsize.addEventListener('click', () => {
@@ -2038,12 +2132,7 @@
     /** O que está na tela: ordem das colunas e (no resultado de consulta) a ordenação, para exportar do jeito que se vê. */
     const viewInfo = () => ({ order: order.slice(), perm: perm ? perm.slice() : null });
     ui.exp.addEventListener('click', () => post({ type: 'export', view: viewInfo() }));
-    ui.copy.addEventListener('click', () => {
-      const clean = (v) => copyText(v).replace(/[\t\r\n]+/g, ' ');
-      const lines = [order.map((i) => cols[i].name).join('\t')];
-      for (let r = 0; r < total(); r++) lines.push(order.map((c) => clean(getVal(r, c))).join('\t'));
-      copyOut(lines.join('\n'));
-    });
+    ui.copy.addEventListener('click', () => { const all = scopeSpec('all'); copyOut(specText(all, true), all); });
 
     ui.refresh.addEventListener('click', () => requestLoad({}));
     ui.prev.addEventListener('click', () => requestLoad({ page: Math.max(0, tbl.page - 1), filter: tbl.filter }));
@@ -2189,9 +2278,9 @@
         sel: sel ? { r: sel.r, col: cols[sel.c].name } : null, rng: rng ? { r: rng.r, col: cols[rng.c].name } : null,
         selbar: ui.selbar.hidden ? null : { text: ui.selbar.textContent, stats: selStats },
         values: cols.map((c) => c.values),
-        lastCopy, lastRows, zebra, lastLimitMsg, limit: { label: ui.limit.textContent, cur: curLimit(), stats: ui.stats.textContent, more: ui.stats.classList.contains('more'), hidden: ui.limit.hidden }, editor: edState, perm: perm ? perm.slice(0, 50) : null,
+        lastCopy, lastRows, flashed, lastLimitMsg, limit: { label: ui.limit.textContent, cur: curLimit(), stats: ui.stats.textContent, more: ui.stats.classList.contains('more'), hidden: ui.limit.hidden }, editor: edState, perm: perm ? perm.slice(0, 50) : null,
         find: { open: find.open, q: find.q, hits: find.hits.length, cur: find.cur, capped: find.capped, error: find.error, count: ui.findcount.textContent, cs: find.cs, re: find.re },
-        side: { open: side.open, editing: !!side.editing, title: ui.sidetitle.textContent, meta: ui.sidemeta.textContent, body: ui.sidebody.textContent.slice(0, 400), colored: ui.sidebody.querySelectorAll('span[class^="j-"]').length, text: ui.sidetext.value.slice(0, 400), error: ui.sideerr.textContent, wrap: side.wrap },
+        side: { open: side.open, editing: !!side.editing, title: ui.sidetitle.textContent, meta: ui.sidemeta.textContent, body: ui.sidebody.textContent.slice(0, 400), colored: ui.sidebody.querySelectorAll('span[class^="j-"]').length, text: ui.sidetext.value.slice(0, 400), error: ui.sideerr.textContent, wrap: side.wrap, row: [...ui.sidefields.querySelectorAll('.sf')].map((f) => [f.querySelector('.sfn').textContent, f.querySelector('.sfv, #sidebody').textContent.slice(0, 200)]), cur: (ui.sidefields.querySelector('.sf.cur .sfn') || {}).textContent || '' },
         menu: ui.menu.hidden ? [] : [...ui.menu.querySelectorAll('.item')].map((i) => i.textContent + (i.classList.contains('disabled') ? ' (off)' : '') + (i.classList.contains('checked') ? ' (on)' : '')),
         subs: subs.map((b) => [...b.querySelectorAll('.item')].map((i) => i.textContent + (i.classList.contains('disabled') ? ' (off)' : ''))),
         peeks: peeks.state(),
@@ -2259,7 +2348,6 @@
           case 'headerMenu': openHeaderMenu(40, 40, col(m.col)); break;
           case 'menuClick': { const it = [ui.menu, ...subs].flatMap((b) => [...b.querySelectorAll('.item')]).find((i) => i.textContent === m.text); if (it) it.click(); break; }
           case 'rows': sendRows(m.action, m.format, m.scope); break;
-          case 'zebra': ui.zebra.click(); break;
           case 'limitMenu': openLimitMenu(ui.limit); break;
           case 'limit': setLimit(m.value); break;
           // cliques e duplo clique pela mesma sequência de eventos que o navegador manda

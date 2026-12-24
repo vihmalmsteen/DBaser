@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test as check } from 'node:test';
 import { tokenOptionsFor } from '../src/core/completion';
-import { parseSignature, signatureCode } from '../src/core/reference/entry';
+import { docMarkdown, exampleCode, fitCode, signatureCode } from '../src/core/docPanel';
+import { onlyReformatted } from '../src/core/format';
+import { parseSignature } from '../src/core/reference/entry';
 import { activeParam, activeSignature, callsAt, signaturesOf } from '../src/core/signatureHelp';
-import { ANY_KIND, databasesOf, docMarkdown, docsFor, exampleCode, routineDoc } from '../src/core/sqlReference';
+import { ANY_KIND, databasesOf, docsFor, routineDoc } from '../src/core/sqlReference';
 import type { RoutineInfo } from '../src/core/types';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -31,10 +33,12 @@ check('assinatura: nome, parâmetros com a posição no texto, opcionais, repeti
   assert.deepEqual(read('JSON_TABLE(json, path COLUMNS (...)) → table').params, ['json', 'path COLUMNS (...)']);
 });
 
-check('assinatura comprida no painel: um parâmetro por linha', () => {
-  const code = (label: string) => signatureCode(parseSignature(label).signature);
+check('assinatura comprida no painel: o tipo devolvido embaixo, ou um parâmetro por linha', () => {
+  const code = (label: string, width = 36) => signatureCode(parseSignature(label).signature, width);
   assert.equal(code('LPAD(text, length [, fill]) → text'), 'LPAD(text, length [, fill]) → text');
+  assert.equal(code('LOCATE(substring, text [, start]) → integer'), 'LOCATE(substring, text [, start])\n  → integer');
   assert.equal(code('REGEXP_REPLACE(text, pattern, replacement [, flags]) → text'), 'REGEXP_REPLACE(\n  text,\n  pattern,\n  replacement\n  [, flags]\n) → text');
+  assert.equal(code('GROUP_CONCAT([DISTINCT] expression [ORDER BY expression] [SEPARATOR text]) → text'), 'GROUP_CONCAT([DISTINCT] expression\n  [ORDER BY expression]\n  [SEPARATOR text]) → text');
 });
 
 check('referência: todas as entradas têm texto, as assinaturas são lidas e os nomes não se repetem no mesmo banco', () => {
@@ -70,17 +74,38 @@ check('painel: assinatura em SQL, traço, descrição e exemplo; formas de vári
   assert.ok(docMarkdown(docsFor('functions', 'mysql').filter((d) => d.name === 'GROUP_CONCAT')).includes('group\\_concat\\_max\\_len'));
 });
 
-check('painel: exemplo comprido sai em várias linhas, sem mudar o comando', () => {
-  assert.equal(exampleCode('SELECT MIN(total) FROM orders'), 'SELECT MIN(total) FROM orders');
-  assert.equal(
-    exampleCode('SELECT customer, SUM(total) OVER (PARTITION BY city ORDER BY id) FROM orders WHERE total > 0'),
-    'SELECT customer, SUM(total) OVER (PARTITION BY city ORDER BY id)\nFROM orders\nWHERE total > 0',
-  );
-  assert.equal(exampleCode('SELECT a.id, b.id FROM orders a LEFT JOIN orders b ON b.id = a.id'), 'SELECT a.id, b.id\nFROM orders a\nLEFT JOIN orders b ON b.id = a.id');
-  assert.equal(exampleCode("SELECT CASE WHEN total > 100 THEN 'big' ELSE 'small' END FROM orders"), "SELECT CASE WHEN total > 100 THEN 'big' ELSE 'small' END\nFROM orders");
-  assert.equal(exampleCode('CREATE TABLE items (id INTEGER PRIMARY KEY, price DECIMAL(10, 2) NOT NULL)'), 'CREATE TABLE items (\n  id INTEGER PRIMARY KEY,\n  price DECIMAL(10, 2) NOT NULL\n)');
-  assert.equal(exampleCode('CREATE PROCEDURE clear_orders() BEGIN DELETE FROM orders; END'), 'CREATE PROCEDURE clear_orders()\nBEGIN\n  DELETE FROM orders;\nEND');
-  for (const d of [...docsFor('functions', ANY_KIND), ...docsFor('keywords', ANY_KIND)]) if (d.example) assert.equal(exampleCode(d.example).replace(/\s+/g, ''), d.example.replace(/\s+/g, ''));
+check('painel: exemplo comprido sai em várias linhas, como o formatador escreve; compacto no Parameter Info', () => {
+  const lines = (...l: string[]) => l.join('\n');
+  assert.equal(exampleCode('SELECT MIN(total) FROM orders', 'postgres', 36), 'SELECT MIN(total) FROM orders');
+  assert.equal(exampleCode("UPDATE orders SET city = 'Recife' WHERE id = 1", 'mysql', 36), lines('UPDATE orders', "SET city = 'Recife'", 'WHERE id = 1'));
+  const sum = 'SELECT customer, SUM(total) OVER (PARTITION BY city) FROM orders';
+  assert.equal(exampleCode(sum, 'postgres', 36), lines('SELECT', '  customer,', '  SUM(total) OVER (', '    PARTITION BY city', '  )', 'FROM orders'));
+  assert.equal(exampleCode(sum, 'postgres', 44, true), lines('SELECT customer,', '  SUM(total) OVER (PARTITION BY city)', 'FROM orders'));
+  // o que o formatador não quebra é quebrado em um espaço fora dos textos, sem separar palavras que andam juntas
+  assert.equal(fitCode('CREATE UNIQUE INDEX name ON table (column, ...)', 36), 'CREATE UNIQUE INDEX name ON table\n  (column, ...)');
+  assert.equal(fitCode('column INT AUTO_INCREMENT PRIMARY KEY', 36), 'column INT AUTO_INCREMENT\n  PRIMARY KEY');
+  assert.equal(fitCode("f('a b c d e f g h i j k l m n o p', 'x y')", 36), "f('a b c d e f g h i j k l m n o p',\n  'x y')");
+  assert.equal(fitCode(`-- ${'a1'.repeat(20)}`, 36), `-- ${'a1'.repeat(16)}a\n-- ${'1a'.repeat(3)}1`);
+});
+
+check('painel: nenhuma linha de código passa da largura (o VS Code esconderia o resto), e o SQL continua o mesmo', () => {
+  const plain = (code: string) => code.replace(/\s+/g, '');
+  for (const what of ['keywords', 'functions', 'types'] as const) {
+    for (const d of docsFor(what, ANY_KIND)) {
+      // 28: fonte 18; 36: a padrão, 14; 44: o Parameter Info
+      for (const columns of [28, 36, 44]) {
+        for (const compact of what === 'functions' ? [false, true] : [false]) {
+          const blocks = [...docMarkdown([d], { columns, compact }).matchAll(/```sql\n([\s\S]*?)\n```/g)].map((m) => m[1]!);
+          for (const line of blocks.join('\n').split('\n')) assert.ok(line.length <= columns, `${d.name} (${columns}): ${line}`);
+          assert.equal(plain(blocks[0]!), plain(d.code), d.name);
+          if (d.example) assert.ok(onlyReformatted(d.example, exampleCode(d.example, 'postgres', columns, compact), 'postgres'), d.example);
+        }
+      }
+    }
+  }
+  // uma função do banco com nomes compridos também
+  const own = routineDoc({ name: 'calculate_customer_lifetime_value', schema: 'reporting', kind: 'function', params: [{ name: 'customer_identifier', type: 'bigint' }, { name: 'until', type: 'timestamp with time zone', optional: true }], returns: 'numeric' }, 'postgres');
+  for (const line of docMarkdown([own], { columns: 44 }).split('\n')) assert.ok(line.length <= 44, line);
 });
 
 check('painel: o comentário de uma função do banco entra como texto, sem virar formatação, link nem HTML', () => {

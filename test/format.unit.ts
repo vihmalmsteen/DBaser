@@ -69,6 +69,15 @@ describe('consultas', () => {
     assert.equal(format('(select 1) union (select 2)'), '(SELECT 1)\nUNION\n(SELECT 2)');
   });
 
+  it('uma janela que não cabe na linha: uma cláusula por linha, e a moldura (ROWS BETWEEN) na dela', () => {
+    const sql = 'select id, avg(total) over (partition by city order by id rows between 2 preceding and current row) as media from orders';
+    const window = ['    PARTITION BY city', '    ORDER BY id', '    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW', '  ) AS media'];
+    assert.equal(format(sql, { lineWidth: 60 }), text('SELECT', '  id,', '  avg(total) OVER (', ...window, 'FROM orders'));
+    assert.equal(format('select rank() over (order by total desc) from t', { lineWidth: 30 }), text('SELECT', '  rank() OVER (', '    ORDER BY total DESC', '  )', 'FROM t'));
+    // `rows` e `range` também são nomes de coluna
+    assert.equal(format('select rows, range from t order by rows, range'), text('SELECT rows, range', 'FROM t', 'ORDER BY rows, range'));
+  });
+
   it('INSERT, UPDATE, DELETE e MERGE', () => {
     assert.equal(format("insert into t(id,name) values(1,'a'),(2,'b') on conflict(id) do update set name=excluded.name returning id"), text('INSERT INTO t (id, name)', 'VALUES', "  (1, 'a'),", "  (2, 'b')", 'ON CONFLICT (id) DO UPDATE SET name = excluded.name', 'RETURNING id'));
     assert.equal(format('update t set a=1,b=-2 where id=1'), 'UPDATE t\nSET a = 1, b = -2\nWHERE id = 1');

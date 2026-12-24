@@ -49,10 +49,13 @@ export async function launch(exe: string): Promise<Browser> {
 /** Tema escuro parecido com o do VS Code (as variáveis que o CSS do grid usa). */
 const THEME = readFileSync(join(here, 'theme.css'), 'utf8');
 
-async function writeIndex(): Promise<string> {
+async function gridIndex(): Promise<string> {
   process.env.DBASER_TEST_HOOKS = '1';
   const { gridHtml } = await import('../../src/extension/gridHtml');
-  const html = gridHtml({ cspSource: 'file:' } as never, {} as never, (f: string) => pathToFileURL(join(media, f)).href as never);
+  return gridHtml({ cspSource: 'file:' } as never, {} as never, (f: string) => pathToFileURL(join(media, f)).href as never);
+}
+
+function writeIndex(html: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'dbaser-grid-'));
   const file = join(dir, 'index.html');
   writeFileSync(file, html);
@@ -72,7 +75,11 @@ export interface Grid {
 }
 
 export async function openGrid(browser: Browser, size = { width: 1100, height: 560 }): Promise<Grid> {
-  const index = await writeIndex();
+  return openPage(browser, await gridIndex(), size);
+}
+
+async function openPage(browser: Browser, html: string, size: { width: number; height: number }): Promise<Grid> {
+  const index = writeIndex(html);
   const ctx = await browser.newContext({ bypassCSP: true, viewport: size });
   const page: Page = await ctx.newPage();
   const errors: string[] = [];
@@ -110,6 +117,15 @@ export async function openGrid(browser: Browser, size = { width: 1100, height: 5
     close: () => ctx.close(),
   };
   return grid;
+}
+
+// ---- diagrama ER ------------------------------------------------------------------------------------------------------------------
+
+/** A página do diagrama ER (HTML de erdHtml + media/erd.js|css). O teste faz o papel da extensão: manda `persist`, `model`, `details`. */
+export async function openErd(browser: Browser, size = { width: 1100, height: 700 }): Promise<Pick<Grid, 'page' | 'errors' | 'send' | 'sent' | 'state' | 'close'>> {
+  process.env.DBASER_TEST_HOOKS = '1';
+  const { erdHtml } = await import('../../src/extension/erdHtml');
+  return openPage(browser, erdHtml({ cspSource: 'file:' } as never, (f: string) => pathToFileURL(join(media, f)).href as never), size);
 }
 
 // ---- grades montadas à mão (DBaserGrid.mount): várias por página, dentro de ShadowRoot, container de altura fixa ----------------

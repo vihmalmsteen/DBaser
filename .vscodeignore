@@ -31,6 +31,7 @@ node_modules/**/examples/**
 # fora do código: ambiente Python local, notas pessoais e saídas de testes manuais
 .venv/**
 *.kanban.md
+dev-local/**
 saidas/**
 *.dbnb
 *.parquet

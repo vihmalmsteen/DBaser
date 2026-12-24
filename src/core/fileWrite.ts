@@ -128,8 +128,13 @@ export async function writeFileFromDuck(driver: Driver, req: FileWriteRequest): 
       const select = fileCols.map((f) => (byLower.has(f.toLowerCase()) ? quoteIdent(byLower.get(f.toLowerCase())!) : `NULL AS ${quoteIdent(f)}`)).join(', ');
       await driver.execute(`COPY (SELECT ${select} FROM ${quoteIdent(req.source)}) TO ${lit(tmp)} ${copyOptions('csv', req, false)}`);
       const old = await readFile(req.path);
-      const glue = old.length > 0 && old[old.length - 1] !== 0x0a ? '\n' : '';
-      await appendFile(req.path, glue + (await readFile(tmp, 'utf8')));
+      // com o fim de linha que o arquivo já usa: misturados (CRLF do Excel ou do nosso exportador + LF do DuckDB), o DuckDB não relê o arquivo
+      const ended = old.length > 0 && old[old.length - 1] === 0x0a;
+      const lf = ended ? old.length - 1 : old.indexOf(0x0a);
+      const crlf = lf > 0 && old[lf - 1] === 0x0d;
+      const added = await readFile(tmp, 'utf8');
+      // só a quebra entre registros muda; a de dentro de um valor (entre aspas) fica como está
+      await appendFile(req.path, (ended ? '' : crlf ? '\r\n' : '\n') + (crlf ? added.replace(/"[^"]*"|\n/g, (m) => (m === '\n' ? '\r\n' : m)) : added));
       return { path: req.path, rows, action: 'appended' };
     }
     const body = exists && req.mode === 'append' ? `SELECT * FROM ${readExpr(format, req)} UNION ALL BY NAME SELECT * FROM ${quoteIdent(req.source)}` : `SELECT * FROM ${quoteIdent(req.source)}`;

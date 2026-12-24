@@ -38,7 +38,7 @@ const SHORTCUTS = {
       ['Shift+click · Shift+arrows · Ctrl+A', 'Extend the selection · select everything'],
       ['Ctrl+C', 'Copy the selection as tab-separated text (pastes into a spreadsheet)'],
       ['Ctrl+F', 'Find in the loaded cells (Enter / Shift+Enter: next / previous, Esc: close)'],
-      ['Alt+Enter', 'Open the value panel (the cell\'s whole value, formatted JSON)'],
+      ['Alt+Enter', 'Open the value panel (the whole row; the selected cell in full, formatted JSON)'],
       ['Header click · Shift+click', 'Sort · add a column to the sort'],
     ]],
     ['Grid — foreign keys', [
@@ -68,7 +68,7 @@ const SHORTCUTS = {
       ['Shift+clique · Shift+setas · Ctrl+A', 'Estende a seleção · seleciona tudo'],
       ['Ctrl+C', 'Copia a seleção como texto separado por tabulação (cola numa planilha)'],
       ['Ctrl+F', 'Busca nas células carregadas (Enter / Shift+Enter: próxima / anterior, Esc: fecha)'],
-      ['Alt+Enter', 'Abre o painel de valor (o valor inteiro da célula, JSON formatado)'],
+      ['Alt+Enter', 'Abre o painel de valor (a linha inteira; a célula selecionada completa, JSON formatado)'],
       ['Clique no cabeçalho · Shift+clique', 'Ordena · acrescenta uma coluna à ordenação'],
     ]],
     ['Grade — chaves estrangeiras', [

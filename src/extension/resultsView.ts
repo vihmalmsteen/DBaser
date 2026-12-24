@@ -107,13 +107,14 @@ export class ResultsView implements vscode.WebviewViewProvider {
         if (this.last) void view.webview.postMessage(this.last);
       } else if (m.type === 'copy' && typeof m.text === 'string') {
         await vscode.env.clipboard.writeText(m.text);
+        void view.webview.postMessage({ type: 'copied' }); // a grade acende o que foi copiado
       } else if (m.type === 'cancel') {
         this.onCancel?.();
       } else if (m.type === 'view') {
         this.gridView = m.view;
       } else if (m.type === 'rows') {
         const request = parseRowsRequest(m as Record<string, unknown>);
-        if (request) await this.onRows?.(request);
+        if (request && (await this.onRows?.(request))) void view.webview.postMessage({ type: 'copied' });
       } else if (m.type === 'limit') {
         await this.onLimit?.(m.value, m.dirty === true);
       } else if (m.type === 'commit') {
@@ -133,7 +134,7 @@ export class ResultsView implements vscode.WebviewViewProvider {
     }
   }
 
-  /** Manda as preferências da grade (linhas zebradas...) à webview. */
+  /** Manda as preferências da grade (limites de linhas) à webview. */
   pushPrefs(): void {
     if (this.view && this.ready) void this.view.webview.postMessage({ type: 'prefs', ...gridPrefs() });
   }

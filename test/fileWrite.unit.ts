@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { writeExport } from '../src/core/exportFile';
 import { fileFormatOf, fileQuery, writeFileFromDuck } from '../src/core/fileWrite';
 import { parseWriteCell } from '../src/core/tableWrite';
 import type { ConnectionConfig, Driver } from '../src/core/types';
@@ -153,6 +154,29 @@ describe('conexão de arquivos com arquivo vazio, ilegível ou que ainda não ex
       const tip = (await d.children()).find((n) => n.label === 'quebrado.parquet')!.tooltip!;
       assert.match(tip, /quebrado\.parquet/);
       assert.deepEqual((await d.execute('SELECT nome FROM bom')).rows, [['Ana']]);
+    } finally {
+      await d.disconnect();
+    }
+  });
+  it('CSV exportado com a marca de UTF-8 (o padrão, para o Excel): relido sem ela no nome da primeira coluna, e o append do notebook continua valendo', async () => {
+    const path = join(dir, 'exportado.csv');
+    await writeExport({ columns: ['país', 'cidade'].map((name) => ({ name, type: 'text' })), rows: [['Brasil', 'Acrelândia']] }, 'csv', path, { bom: true });
+    assert.deepEqual([...readFileSync(path).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+    const local = duckdbFactory.create({ id: 'l', name: 'l', kind: 'duckdb', options: { path: ':memory:' } }, {});
+    await local.connect();
+    try {
+      await local.execute("CREATE TABLE mais AS SELECT 'Água' AS cidade, 'Japão' AS \"país\" UNION ALL SELECT 'duas' || chr(10) || 'linhas \"x\"', 'Peru'");
+      await writeFileFromDuck(local, { source: 'mais', path, mode: 'append' });
+    } finally {
+      await local.disconnect();
+    }
+    const d = await open([path]);
+    try {
+      const all = await d.execute('SELECT * FROM exportado');
+      assert.deepEqual(all.columns.map((c) => c.name), ['país', 'cidade']);
+      assert.deepEqual((await d.execute('SELECT "país", cidade FROM exportado')).rows, [['Brasil', 'Acrelândia'], ['Japão', 'Água'], ['Peru', 'duas\nlinhas "x"']]);
+      // o append segue o fim de linha do arquivo (CRLF); a quebra de dentro do valor não muda
+      assert.equal(readFileSync(path, 'utf8'), '\ufeffpaís,cidade\r\nBrasil,Acrelândia\r\nJapão,Água\r\nPeru,"duas\nlinhas ""x"""\r\n');
     } finally {
       await d.disconnect();
     }

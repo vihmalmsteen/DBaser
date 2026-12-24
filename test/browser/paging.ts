@@ -76,7 +76,7 @@ describe('páginas na grade das saídas de notebook', () => {
       let pg = await paging(p, 'g');
       assert.deepEqual([pg.pageSize, pg.page, pg.text], [25, 0, '1–25 of 60'], 'a linha que estava no topo (11) continua à vista');
       assert.deepEqual((await p.sent('g', 'pref')).at(-1), { type: 'pref', key: 'notebookPageSize', value: 25 });
-      await p.send('g', { type: 'prefs', zebraRows: false, notebookPageSize: 0 });
+      await p.send('g', { type: 'prefs', notebookPageSize: 0 });
       pg = await paging(p, 'g');
       assert.equal(pg.on, false);
       assert.equal(await p.inGrid('g', "G.querySelector('#pager').hidden"), true);

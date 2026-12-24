@@ -3,4 +3,4 @@ out/
 *.vsix
 .vscode-test/
 *.rec.gif
-*.kanban.md
+dev-local/*

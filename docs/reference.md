@@ -87,8 +87,7 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 | `dbaser.compareMaxRows` | `200000` | Maximum rows read from each side when comparing the data of two tables (both are loaded into memory). |
 | `dbaser.exportMaxRows` | `1000000` | Maximum rows when exporting "all rows" of a table (the rest is discarded and a warning appears). |
 | `dbaser.csv.delimiter` | `","` | Field separator when exporting CSV. Values: `,` comma · `;` semicolon (Excel in Portuguese and other locales opens it directly) · `\t` tab. |
-| `dbaser.csv.bom` | `false` | Writes the UTF-8 BOM mark in the CSV (Excel only recognizes accented characters with it). |
-| `dbaser.zebraRows` | `false` | Zebra-striped rows in the results grid and in the data tabs (also toggled by the grid's Zebra button). |
+| `dbaser.csv.bom` | `true` | Marks the exported CSV as UTF-8 (BOM), so that Excel shows accented characters correctly. Turn it off if another program does not accept the mark. |
 | `dbaser.keepUnsavedQueries` | `true` | Keeps a copy of untitled queries (not yet saved to a file) and recovers them after reloading the window or reopening VS Code, even where VS Code does not keep unsaved files (the extension development window, or with files.hotExit turned off). The copy goes away when the tab is closed or the query is saved. |
 | `dbaser.autocomplete.enabled` | `true` | Autocomplete in SQL files, in notebook cells and in the MongoDB and Redis editors (while typing and with `Ctrl+Space`): names from the database, functions, keywords and types, with their documentation. |
 | `dbaser.parameterInfo.enabled` | `true` | Parameter Info in SQL files and notebook cells (when typing `(` or `,` and with `Ctrl+Shift+Space`): the signature of the function around the cursor, with the current parameter highlighted. |
@@ -128,7 +127,7 @@ The editor shortcut is a VS Code keybinding you can change; the grid and diagram
 | Shift+click · Shift+arrows · Ctrl+A | Extend the selection · select everything |
 | Ctrl+C | Copy the selection as tab-separated text (pastes into a spreadsheet) |
 | Ctrl+F | Find in the loaded cells (Enter / Shift+Enter: next / previous, Esc: close) |
-| Alt+Enter | Open the value panel (the cell's whole value, formatted JSON) |
+| Alt+Enter | Open the value panel (the whole row; the selected cell in full, formatted JSON) |
 | Header click · Shift+click | Sort · add a column to the sort |
 
 **Grid — foreign keys**

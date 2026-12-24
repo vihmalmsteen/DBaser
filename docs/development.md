@@ -66,7 +66,7 @@ npm run test:db           # starts PostgreSQL, MySQL, SQL Server, Redis and Mong
 npm run test:db:down      # tears those containers down
 npm run test:integration  # opens an isolated VS Code (temporary profile) and drives the extension end to end
 npm run test:reload       # opens a VS Code DEVELOPMENT window (the F5 one), types into untitled queries, sends *Reload Window* and then kills and reopens VS Code: the text and the connection must come back (see "Unsaved queries are not lost"). Skips with a warning if VS Code is not found (`VSCODE_EXE`)
-npm run test:browser      # the grid (also mounted in a ShadowRoot, several per page), editable results, the notebook output renderer, the "peek record" panels and the connection form page in a real Edge/Chrome, with real mouse and keyboard (double-click, drag, shortcuts, cascading menus). Uses `playwright-core` (only the driver, already in the dev dependencies) and the browser that is already installed; without either of them the tests warn and exit successfully. `DBASER_BROWSER=<path>` chooses the executable
+npm run test:browser      # the grid (also mounted in a ShadowRoot, several per page), editable results, the notebook output renderer, the "peek record" panels, the details panel of the ER diagram and the connection form page in a real Edge/Chrome, with real mouse and keyboard (double-click, drag, shortcuts, cascading menus). Uses `playwright-core` (only the driver, already in the dev dependencies) and the browser that is already installed; without either of them the tests warn and exit successfully. `DBASER_BROWSER=<path>` chooses the executable
 npm run i18n              # checks the translation catalogs (every key translated, placeholders match, package.nls complete)
 node scripts/i18n.mjs residual   # lists Portuguese literals that are not yet inside t()
 ```
@@ -92,7 +92,7 @@ src/core        no `vscode` — runs in plain Node (tests, the MCP server, a fut
   history.ts      query history · xlsx.ts: sheet names straight from the ZIP
   sqlContext.ts   where the cursor is in a SQL (tokenizer, named tables, context) · catalog.ts: schema read from the tree, with expiry
   completion.ts · completionNosql.ts   suggestions for SQL, Mongo fields and Redis commands · signatureHelp.ts: which call the cursor is in (Parameter Info)
-  sqlReference.ts · reference/   what each database's SQL has (functions, keywords, types), with signature, description and example
+  sqlReference.ts · reference/   what each database's SQL has (functions, keywords, types), with signature, description and example · docPanel.ts: the text of the documentation panel, with the code already broken to the panel's width
   format/         SQL formatter: atoms.ts (the text's pieces, and the check that nothing but spacing and case changed) · nodes.ts (parentheses and CASE) · words.ts (what is a keyword and what is a name) · clauses.ts · layout.ts (queries and definitions) · script.ts (statements, blocks, routines) · printer.ts (fits it in the width)
   explain.ts      execution plan text, "read-only?" for ANALYZE
   readOnly.ts     "does this command only read?" for SQL and Redis, and each database's session read-only mode (used by the MCP server)
@@ -115,7 +115,7 @@ src/drivers     one file per database; `index.ts` registers the factories
   databricks.ts                                injectable SDK (for the tests)
 src/extension   glue with VS Code: tree, dump (dumpCommand.ts), connection form (connectionForm.ts + connectionHtml.ts; create/edit/discover/copy string), executor, editor↔connection binding, results panel,
                 data tabs (tableView.ts), data files opened from the Explorer (fileEditor.ts: a custom editor that puts a data tab in the panel VS Code gives it; SQLite and DuckDB files go to a connection instead: databaseFiles.ts), export, history, autocomplete, plan (planView.ts), comparison (compareView.ts),
-                notebooks (notebook.ts; the output grid in notebookOutputs.ts), editable results (resultEdit.ts, resultCommit.ts), SSH server keys (sshHosts.ts), ER diagram (erdView.ts),
+                notebooks (notebook.ts; the output grid in notebookOutputs.ts), editable results (resultEdit.ts, resultCommit.ts), SSH server keys (sshHosts.ts), ER diagram (erdView.ts; its page in erdHtml.ts),
                 MCP server (mcp.ts: on/off, token, Copilot provider, `claude mcp add`, approval dialog)
 renderer        the notebook output renderer (index.mjs): bundled by esbuild into out/notebookRenderer.js and mounts the same grid (media/results.js) in a ShadowRoot per output
 media           connection form (connection.js/css: it only draws the `fields` and talks to the extension), grid webview (plain JS, virtualized; gridlogic.js is the DOM-free logic, tested in Node; peek.js = the panels for the record a foreign key points to), ER diagram webview

@@ -138,7 +138,7 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - **Columns:** drag to resize (double-click to fit) and to reorder; the layout survives re-running the query.
 - **Sort and search:** multi-column sort (numbers by value, text in natural order, NULL last), `Ctrl+F` with case and regex options.
 - **Selection:** count, sum, average, min and max with **exact** arithmetic (64-bit integers and decimals never go through floating point).
-- **Value panel:** the whole value of a cell, JSON formatted and colored without rereading the numbers.
+- **Value panel:** the whole row beside the grid, with the selected cell in full and JSON formatted and colored without rereading the numbers.
 - **Row limit:** a **Limit** button (200 by default, up to all rows), exact truncation hint (`200+ rows`), and a safe cap.
 - **Copy and export:** *Selected cells*, *selected rows* or *all rows*, as text, comma list, CSV, JSON, Markdown, HTML, XML, SQL `INSERT` or SQL `IN`; **Excel and Parquet** keep the column types.
 - See [The grid](docs/user-guide.md#the-grid-columns-selection-search-and-value-panel) and [Export](docs/user-guide.md#export).
@@ -182,7 +182,6 @@ A few of the most useful ones; the full list, every command and the keyboard sho
 | `dbaser.previewRows` | `200` | Rows per page in a table tab |
 | `dbaser.exportMaxRows` | `1000000` | Rows an "export all" reads at most |
 | `dbaser.csv.delimiter` | `","` | CSV separator: `,` `;` or tab |
-| `dbaser.zebraRows` | `false` | Striped rows in every grid |
 | `dbaser.keepUnsavedQueries` | `true` | Keep untitled queries across reloads |
 | `dbaser.mcp.enabled` | `false` | Run the MCP server for AI agents |
 

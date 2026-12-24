@@ -9,7 +9,7 @@
     search: $('search'), mode: $('mode'), views: $('views'), relayout: $('relayout'), fit: $('fit'), zoomIn: $('zoomin'), zoomOut: $('zoomout'),
     zoom: $('zoom'), info: $('info'), reload: $('reload'), svg: $('exp-svg'), png: $('exp-png'),
     canvas: $('canvas'), viewport: $('viewport'), edges: $('edges'), tables: $('tables'), note: $('note'), empty: $('empty'), tip: $('tip'), groups: $('groups'), group: $('group'),
-    side: $('side'), details: $('details'), mermaid: $('mermaid'), ddl: $('ddl'),
+    side: $('side'), split: $('sidesplit'), main: $('main'), details: $('details'), mermaid: $('mermaid'), ddl: $('ddl'),
     focus: $('focus'), unfocus: $('unfocus'), depth: $('depth'), dir: $('dir'),
   };
   const TEST = document.body.dataset.test === '1';
@@ -397,10 +397,16 @@
   // ---- painel lateral ------------------------------------------------------------------------------------------------------
   const details = new Map(); // chave da tabela → { loading } | { error } | { columns, indexes } (lido do servidor ao selecionar)
   let sideOpen = true;
+  const SIDE_DEFAULT = 320, SIDE_MIN = 220;
+  let sideWidth = SIDE_DEFAULT; // a largura escolhida; numa janela estreita o painel aparece menor, sem esquecer a escolha
+  function applySideWidth() {
+    ui.side.style.width = Math.max(SIDE_MIN, Math.min(sideWidth, Math.floor(ui.main.clientWidth * 0.75))) + 'px';
+  }
   const mk = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
-    if (text !== undefined) e.textContent = text;
+    // <wbr>: um nome comprido quebra de preferência depois de um ponto, vírgula ou sublinhado, e não no meio da palavra
+    if (text !== undefined) String(text).split(/(?<=[.,_])/).forEach((part, i) => e.append(...(i ? [document.createElement('wbr'), part] : [part])));
     return e;
   };
   const title = (tb) => E.titleOf(tb, qualified);
@@ -472,17 +478,19 @@
       const flag = c.primaryKey ? 'PK' : c.foreignKey ? 'FK' : '';
       row.appendChild(mk('span', `flag ${flag.toLowerCase()}`, flag));
       row.appendChild(mk('span', `cn${c.primaryKey ? ' pk' : ''}`, c.name));
-      row.appendChild(mk('span', 'ct', c.type));
+      const meta = mk('span', 'cmeta');
+      meta.appendChild(mk('span', 'ct', c.type));
+      row.appendChild(meta);
       const x = extra.get(c.name.toLowerCase());
       const tags = [c.nullable ? 'null' : '', x && x.auto ? 'auto' : '', x && x.generated ? t('generated') : ''].filter(Boolean);
-      if (tags.length) row.appendChild(mk('span', 'tags', tags.join(' · ')));
+      if (tags.length) meta.append(' ', mk('span', 'tags', tags.join(' · ')));
       list.appendChild(row);
       // para onde a coluna aponta e quem a usa
       for (const o of out) {
         const idx = o.r.fromColumns.findIndex((n) => lcEq(n, c.name));
         if (idx < 0) continue;
         const sub = mk('div', 'csub');
-        sub.appendChild(document.createTextNode('→ '));
+        sub.appendChild(mk('span', '', '→ '));
         sub.appendChild(link(`${title(tablesByKey.get(o.r.to))}.${o.r.toColumns[idx]}`, o.r.to));
         list.appendChild(sub);
       }
@@ -490,7 +498,7 @@
       users.slice(0, 4).forEach((o) => {
         const idx = o.r.toColumns.findIndex((n) => lcEq(n, c.name));
         const sub = mk('div', 'csub');
-        sub.appendChild(document.createTextNode('← '));
+        sub.appendChild(mk('span', '', '← '));
         sub.appendChild(link(`${title(tablesByKey.get(o.r.from))}.${o.r.fromColumns[idx]}`, o.r.from));
         list.appendChild(sub);
       });
@@ -587,8 +595,10 @@
     const keys = [...selKeys];
     const show = sideOpen && !!view && (keys.length > 0 || (selRel !== null && !!view.relations[selRel]));
     ui.side.hidden = !show;
+    ui.split.hidden = !show;
     ui.details.classList.toggle('on', sideOpen);
     if (!show) return;
+    applySideWidth();
     ui.side.textContent = '';
     if (keys.length === 0) renderRelation(selRel);
     else if (keys.length === 1) {
@@ -600,6 +610,40 @@
       }
     } else renderMulti(keys);
   }
+
+  // divisória arrastável entre o diagrama e o painel; a extensão guarda a largura para os próximos diagramas
+  let sideDrag = null; // { x, w } durante o arraste
+  ui.split.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    sideDrag = { x: e.clientX, w: ui.side.offsetWidth };
+    ui.split.setPointerCapture(e.pointerId);
+    ui.split.classList.add('active');
+  });
+  ui.split.addEventListener('pointermove', (e) => {
+    if (!sideDrag) return;
+    sideWidth = sideDrag.w - (e.clientX - sideDrag.x);
+    applySideWidth();
+    sideWidth = ui.side.offsetWidth; // o que coube, não até onde o mouse foi
+  });
+  ui.split.addEventListener('lostpointercapture', () => { // soltou o botão, ou o sistema tirou o mouse da página
+    if (!sideDrag) return;
+    const changed = ui.side.offsetWidth !== sideDrag.w;
+    sideDrag = null;
+    ui.split.classList.remove('active');
+    if (changed) vscode.postMessage({ type: 'side-width', width: sideWidth });
+    sendState();
+  });
+  /** Sem largura: volta ao padrão (e a extensão esquece a escolhida). */
+  function setSideWidth(width) {
+    sideWidth = width || SIDE_DEFAULT;
+    applySideWidth();
+    vscode.postMessage({ type: 'side-width', width });
+  }
+  ui.split.addEventListener('dblclick', () => {
+    setSideWidth();
+    sendState();
+  });
 
   // ---- barra -----------------------------------------------------------------------------------------------------------
   function relayout() {
@@ -689,6 +733,7 @@
     else if (e.key === '0') fitToScreen();
   });
   window.addEventListener('resize', () => {
+    if (!ui.side.hidden) applySideWidth();
     if (view && view.tables.length) sendState();
   });
 
@@ -758,6 +803,8 @@
       side: {
         open: sideOpen,
         visible: !ui.side.hidden,
+        width: ui.side.offsetWidth,
+        chosen: sideWidth,
         title: (ui.side.querySelector('.side-title') || {}).textContent || '',
         sub: (ui.side.querySelector('.side-sub') || {}).textContent || '',
         columns: [...ui.side.querySelectorAll('.crow .cn')].map((e) => e.textContent),
@@ -787,6 +834,7 @@
       case 'select': select(tb ? { key: tb.key } : null, m.add === true); return;
       case 'side-click': [...ui.side.querySelectorAll('.actions button')].find((b) => b.textContent === m.text).click(); return;
       case 'side-link': [...ui.side.querySelectorAll('button.link')].find((b) => b.textContent === m.text).click(); return;
+      case 'side-width': setSideWidth(m.width); return;
       case 'toolbar': ui[m.id].click(); return;
       case 'focus': ui.depth.value = String(m.depth); ui.dir.value = m.dir || 'both'; enterFocus(m.names.map((n) => model.tables.find((x) => x.name === n).key)); return;
       case 'refocus': ui.depth.value = String(m.depth); ui.dir.value = m.dir || ui.dir.value; refocus(); return;
@@ -838,6 +886,7 @@
     switch (m.type) {
       case 'persist': // o que o VS Code devolve à extensão para reabrir este diagrama junto com a janela
         vscode.setState(m.state);
+        if (m.sideWidth > 0) sideWidth = m.sideWidth;
         break;
       case 'loading':
         ui.note.className = '';
