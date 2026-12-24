@@ -56,7 +56,7 @@
     "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/sqlReference.unit.ts && tsx test/format.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/sqlReference.unit.ts && tsx test/format.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/charts.unit.ts && tsx test/maps.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
     "test:pipeline": "node esbuild.mjs --tests && node test/integration/runPipeline.mjs",
     "test:folders": "node esbuild.mjs --tests && node test/integration/runFolders.mjs",
@@ -64,10 +64,11 @@
     "test:files": "node esbuild.mjs --tests && node test/integration/runFiles.mjs",
     "test:python": "tsx test/python.ts",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
-    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts && tsx test/browser/erd.ts",
+    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/charts.ts && tsx test/browser/maps.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts && tsx test/browser/erd.ts",
     "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/sqlReference.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts && tsx test/mcpDb.ts",
     "test:db:down": "docker compose -f test/docker/compose.yml down",
     "docs": "node scripts/docs.mjs",
+    "maps": "node scripts/maps.mjs",
     "docs:check": "node scripts/docs.mjs --check && node scripts/links.mjs",
     "i18n": "node scripts/i18n.mjs merge && node scripts/i18n.mjs check --warnings",
     "i18n:residual": "node scripts/i18n.mjs residual",
@@ -1196,6 +1197,24 @@
           "default": true,
           "description": "%config.csv.bom.description%"
         },
+        "dbaser.map.streets": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "%config.map.streets.description%"
+        },
+        "dbaser.map.tileServer": {
+          "type": "string",
+          "default": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          "scope": "application",
+          "markdownDescription": "%config.map.tileServer.description%"
+        },
+        "dbaser.map.tileAttribution": {
+          "type": "string",
+          "default": "© OpenStreetMap contributors",
+          "scope": "application",
+          "markdownDescription": "%config.map.tileAttribution.description%"
+        },
         "dbaser.keepUnsavedQueries": {
           "type": "boolean",
           "default": true,
@@ -1354,8 +1373,10 @@
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "acorn": "^8.19.0",
+    "echarts": "^6.1.0",
     "esbuild": "^0.28.2",
     "ioredis": "^6.1.1",
+    "leaflet": "^1.9.4",
     "mongodb": "^7.10.0",
     "mysql2": "^3.26.1",
     "pg": "^8.23.1",
@@ -1363,6 +1384,9 @@
     "playwright-core": "^1.65.2",
     "punycode": "^2.3.1",
     "tedious": "^20.4.3",
+    "topojson-client": "^3.1.0",
+    "topojson-server": "^3.0.1",
+    "topojson-simplify": "^3.0.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

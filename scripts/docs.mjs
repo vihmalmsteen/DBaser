@@ -96,7 +96,7 @@ const T = {
     sKey: 'Setting', sDefault: 'Default', sDesc: 'What it does', sValues: 'Values',
     shortcuts: '## Keyboard shortcuts', shortcutsIntro: 'The editor shortcut is a VS Code keybinding you can change; the grid and diagram shortcuts live inside their pages.',
     kKey: 'Keys', kDo: 'What it does',
-    files: '## File types', fileRows: [['`.dbnb`', 'DBaser notebook: SQL cells (or Mongo JavaScript / Redis commands) and Markdown cells. It stores only the code, not the outputs'], ['`.redis`', 'Redis commands: one line = one command (language id `dbaser-redis`)']],
+    files: '## File types', fileRows: [['`.dbnb`', 'DBaser notebook: SQL cells (or Mongo JavaScript / Redis commands) and Markdown cells. It stores the code and the configuration of the charts, not the outputs'], ['`.redis`', 'Redis commands: one line = one command (language id `dbaser-redis`)']],
     fKind: 'Extension', fDesc: 'What it is',
   },
   pt: {
@@ -109,7 +109,7 @@ const T = {
     sKey: 'Configuração', sDefault: 'Padrão', sDesc: 'O que faz', sValues: 'Valores',
     shortcuts: '## Atalhos de teclado', shortcutsIntro: 'O atalho do editor é uma associação de teclas do VS Code que você pode mudar; os atalhos da grade e do diagrama vivem dentro das páginas deles.',
     kKey: 'Teclas', kDo: 'O que faz',
-    files: '## Tipos de arquivo', fileRows: [['`.dbnb`', 'Notebook do DBaser: células SQL (ou JavaScript do Mongo / comandos Redis) e células Markdown. Guarda só o código, não as saídas'], ['`.redis`', 'Comandos Redis: uma linha = um comando (id da linguagem `dbaser-redis`)']],
+    files: '## Tipos de arquivo', fileRows: [['`.dbnb`', 'Notebook do DBaser: células SQL (ou JavaScript do Mongo / comandos Redis) e células Markdown. Guarda o código e a configuração dos gráficos, não as saídas'], ['`.redis`', 'Comandos Redis: uma linha = um comando (id da linguagem `dbaser-redis`)']],
     fKind: 'Extensão', fDesc: 'O que é',
   },
 };

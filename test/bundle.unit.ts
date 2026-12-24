@@ -31,6 +31,26 @@ describe('out/vendor', () => {
     for (const name of ['Server', 'StreamableHTTPServerTransport', 'CallToolRequestSchema', 'ListToolsRequestSchema']) assert.ok(sdk[name], name);
   });
 
+  it('gráficos: o ECharts fica em out/vendor/echarts.js, que a saída do notebook só busca quando há um gráfico para desenhar', async () => {
+    const renderer = read('out/notebookRenderer.js');
+    assert.match(renderer, /new URL\("\.\/vendor\/echarts\.js", ?import\.meta\.url\)/);
+    assert.ok(renderer.length < 400_000, `o renderizador tem ${renderer.length} bytes: o ECharts entrou nele?`);
+    const lib = read('out/vendor/echarts.js');
+    assert.ok(lib.length > 300_000 && lib.length < 900_000, `echarts.js tem ${lib.length} bytes: só as partes usadas deviam entrar`);
+    assert.match(lib, /export\s*\{[^}]*\binit\b/);
+    assert.match(read('out/third-party-notices.txt'), /Apache ECharts/i);
+  });
+
+  it('mapas: o Leaflet e os contornos ficam em arquivos próprios, os municípios separados do resto, com os créditos nos avisos', () => {
+    const renderer = read('out/notebookRenderer.js');
+    assert.doesNotMatch(renderer, /leaflet-zoom-animated/, 'o Leaflet não entra no renderizador');
+    const size = (f: string) => read(`out/vendor/${f}.js`).length;
+    assert.ok(size('leaflet') > 100_000 && size('leaflet') < 250_000, `leaflet.js tem ${size('leaflet')} bytes`);
+    assert.ok(size('atlas') < 1_300_000 && size('cities') < 2_800_000, `atlas ${size('atlas')}, cities ${size('cities')}`);
+    const notices = read('out/third-party-notices.txt');
+    for (const text of [/^leaflet@/m, /^topojson-client@/m, /IBGE \(CC BY 4\.0\)[\s\S]*creativecommons\.org\/licenses\/by\/4\.0[\s\S]*simplified/, /Natural Earth/]) assert.match(notices, text);
+  });
+
   it('DuckDB: a API de out/vendor roda uma consulta com o binário de node_modules', async () => {
     const duck = require(join(vendor, 'duckdb-node-api.js')) as typeof import('@duckdb/node-api');
     const instance = await duck.DuckDBInstance.create(':memory:');
@@ -82,6 +102,8 @@ describe('vsce ls', () => {
     assert.ok(js.length <= 100, `${js.length} arquivos .js no pacote`);
     assert.ok(files.includes('out/vendor/databricks-sql.js') && files.includes('out/vendor/duckdb-node-api.js'));
     assert.ok(files.includes('out/vendor/mcp-sdk.js'));
+    assert.ok(files.includes('out/vendor/echarts.js') && files.includes('media/chart.css') && files.includes('media/chartlogic.js'));
+    for (const f of ['leaflet', 'atlas', 'cities']) assert.ok(files.includes(`out/vendor/${f}.js`), f);
     // só o que é da extensão (python/ = o kernel que as células Python do pipeline executam): nada de .venv, notas pessoais
     // (*.kanban.md), saídas de testes manuais ou pacotes antigos
     const top = [...new Set(files.map((f) => f.replace(/\/.*$/, '/')))].sort();

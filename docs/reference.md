@@ -88,6 +88,9 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 | `dbaser.exportMaxRows` | `1000000` | Maximum rows when exporting "all rows" of a table (the rest is discarded and a warning appears). |
 | `dbaser.csv.delimiter` | `","` | Field separator when exporting CSV. Values: `,` comma · `;` semicolon (Excel in Portuguese and other locales opens it directly) · `\t` tab. |
 | `dbaser.csv.bom` | `true` | Marks the exported CSV as UTF-8 (BOM), so that Excel shows accented characters correctly. Turn it off if another program does not accept the mark. |
+| `dbaser.map.streets` | `false` | Allows a street background in the maps of notebooks. The images come from the server in `dbaser.map.tileServer`, which sees the area you look at and your network address, and never your data. While this is off, maps use only the outlines that come with DBaser and nothing is asked of the internet. |
+| `dbaser.map.tileServer` | `"https://tile.openstreetmap.org/{z}/{x}/{y}.png"` | Address of the server of street images, with `{z}`, `{x}` and `{y}`. The default is the public server of OpenStreetMap, meant for light use: for heavy use, enter your own server or a contracted one. |
+| `dbaser.map.tileAttribution` | `"© OpenStreetMap contributors"` | Credit shown on maps with a street background. Map servers require it: change it together with `dbaser.map.tileServer`. |
 | `dbaser.keepUnsavedQueries` | `true` | Keeps a copy of untitled queries (not yet saved to a file) and recovers them after reloading the window or reopening VS Code, even where VS Code does not keep unsaved files (the extension development window, or with files.hotExit turned off). The copy goes away when the tab is closed or the query is saved. |
 | `dbaser.autocomplete.enabled` | `true` | Autocomplete in SQL files, in notebook cells and in the MongoDB and Redis editors (while typing and with `Ctrl+Space`): names from the database, functions, keywords and types, with their documentation. |
 | `dbaser.parameterInfo.enabled` | `true` | Parameter Info in SQL files and notebook cells (when typing `(` or `,` and with `Ctrl+Shift+Space`): the signature of the function around the cursor, with the current parameter highlighted. |
@@ -151,5 +154,5 @@ The editor shortcut is a VS Code keybinding you can change; the grid and diagram
 
 | Extension | What it is |
 |---|---|
-| `.dbnb` | DBaser notebook: SQL cells (or Mongo JavaScript / Redis commands) and Markdown cells. It stores only the code, not the outputs |
+| `.dbnb` | DBaser notebook: SQL cells (or Mongo JavaScript / Redis commands) and Markdown cells. It stores the code and the configuration of the charts, not the outputs |
 | `.redis` | Redis commands: one line = one command (language id `dbaser-redis`) |

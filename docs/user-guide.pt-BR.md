@@ -502,6 +502,50 @@ Na tabela (ou view) A: **Selecionar para comparar dados**; na B: **Comparar dado
 
 **Novo notebook** (o botão na linha da conexão, ou botão direito nela): arquivo `.dbnb` com células SQL (ou JavaScript do Mongo / comandos Redis, conforme a conexão) e de texto (markdown). Cada **conexão é um "kernel"** na lista do VS Code; a escolhida fica gravada no arquivo e é reescolhida ao abrir (por id, ou pelo nome se o arquivo veio de outra máquina). Uma célula com vários comandos mostra **uma saída por comando**, e cada saída é **a mesma grade do painel de resultados**: redimensionar e reordenar colunas, ordenar, buscar (Ctrl+F), painel de valor, totais da seleção, **Copiar tudo** / copiar como…, **Exportar…**, o botão **Limite** e, quando a consulta lê uma tabela com a chave primária, **edição e Salvar** (veja [Editar um resultado de consulta](#editar-um-resultado-de-consulta)). A saída abre **logo abaixo da célula que você acabou de executar**, com a altura das linhas (até um teto), e uma alça embaixo muda a altura. **Ctrl+Enter** (e o botão de executar da célula, **Shift+Enter**, *Executar tudo*) fazem a mesma coisa: executam a célula e mostram a grade embaixo dela, nunca no painel de baixo. Uma tabela HTML simples e uma cópia em texto (até `dbaser.notebookRows` linhas) ficam na saída como alternativas para quem não tem a grade (*Mudar a apresentação*). Erro vira saída de erro; as execuções entram no histórico. O arquivo guarda só o código (sem saídas).
 
+### Gráficos
+
+**Criar gráfico**, na barra do resultado de uma célula, desenha o resultado como gráfico. O DBaser sugere um tipo e as colunas; o painel ao lado troca tudo isso, e o gráfico acompanha cada mudança. O resultado passa a ter abas: **Tabela**, uma para cada gráfico e **+** para acrescentar outro. **Editar gráfico** abre o painel de novo, e é nele que fica **Excluir gráfico**. Quando a célula executa vários comandos, os gráficos são do último resultado.
+
+| Tipo | Colunas | Opções |
+|---|---|---|
+| **Barras** | Eixo X, Eixo Y (uma ou mais), Legenda | Empilhadas, Horizontais, Mostrar valores |
+| **Linha** | Eixo X, Eixo Y (uma ou mais), Legenda | Mostrar valores |
+| **Dispersão** | Eixo X, Eixo Y, Legenda, Tamanho | |
+| **KPI** | Valor, Comparar com (mostra a diferença em %) | Quanto menor, melhor |
+| **Rosca** | Categoria, Valor | |
+| **Histograma** | Coluna | Número de faixas |
+| **Sankey** | Origem, Destino, Valor (uma linha por fluxo) | |
+| **Mapa de pontos** | Latitude, Longitude, Tamanho, Legenda, Rótulo | Fundo de ruas |
+| **Mapa de regiões** | Localidade, UF (para municípios), Valor | Tipo de localidade, Mesma quantidade em cada cor, Mostrar valores, Fundo de ruas |
+
+Todos os tipos também aceitam um título e, para os valores, prefixo, sufixo e número de casas decimais.
+
+**Quem trabalha é a consulta.** O gráfico desenha as linhas como vieram: ordene, agrupe e some no SQL (`GROUP BY`, `ORDER BY`). Nada é somado por você, a não ser as contagens do histograma e a fatia *Outros* de uma rosca com mais de 8 categorias. Para ter uma série por região, por exemplo, devolva uma linha por mês e região e escolha a região como **Legenda**.
+
+Uma nota embaixo da barra avisa quando o gráfico não mostra tudo:
+
+- Mais de 60 valores na legenda: o gráfico desenha os 60 primeiros, cada um com a sua cor.
+- **Gráfico parcial**: a consulta devolveu mais linhas do que o **Limite**; aumente-o na mesma barra.
+- Linhas que ficaram de fora por repetirem o mesmo X e legenda, ou porque o valor não é número.
+- Datas ou números fora de ordem numa linha: acrescente um `ORDER BY`.
+- Uma coluna que a consulta não devolve mais: o gráfico pede outra.
+
+Passe o mouse para ver os valores, clique num item da legenda para esconder uma série e use **Ctrl+roda** para aproximar um gráfico com eixos (a roda sozinha rola o notebook). A alça embaixo do gráfico muda a altura; um Sankey já nasce com a altura de que precisa para mostrar todos os nomes.
+
+**Mapas.** O **Mapa de pontos** põe um ponto por linha na latitude e longitude dela, em graus (`-23.55`; vírgula decimal também serve). O **Mapa de regiões** pinta países, UFs ou municípios do Brasil conforme um valor, e os reconhece pelo nome ou pelo código:
+
+- **Países**: nome em português, inglês ou espanhol, ou código ISO (`BR`, `BRA`, `076`).
+- **UFs do Brasil**: sigla, nome ou código do IBGE (`SP`, `São Paulo`, `35`).
+- **Municípios do Brasil**: código do IBGE com 7 ou 6 dígitos, ou nome. Muitos nomes existem em mais de uma UF: escolha também a coluna **UF**, ou escreva `Bom Jesus - RS`.
+
+Acentos e maiúsculas não fazem diferença. O DBaser descobre que tipo de localidade a coluna tem; **Tipo de localidade** define qual é. Quando poucas localidades valem muito mais que as outras, **Mesma quantidade em cada cor** deixa ver as diferenças entre as demais. Bairros e CEPs não têm contorno próprio: traga a latitude e a longitude deles na consulta e use o **Mapa de pontos**. De uma coluna de geometria, são `ST_Y(geom)` e `ST_X(geom)` no PostGIS.
+
+As notas embaixo da barra também dizem quais nomes não foram reconhecidos, que linhas não tinham posição válida e quando latitude e longitude parecem trocadas. Arraste para mover o mapa; **+**, **−** e **Ctrl+roda** aproximam e afastam, e **⤢** volta a mostrar tudo.
+
+Os contornos vêm com o DBaser: um mapa não pede nada à internet. O **Fundo de ruas** é a exceção, e vem desligado: na primeira vez que você o marca, o DBaser pergunta se pode baixar as imagens. O servidor de mapas (por padrão, o [OpenStreetMap](https://www.openstreetmap.org/)) passa a ver a área que você está olhando e o seu endereço de rede, nunca os seus dados. A resposta fica nas suas configurações de usuário (`dbaser.map.streets`), então abrir o notebook de outra pessoa não liga nada. `dbaser.map.tileServer` e `dbaser.map.tileAttribution` escolhem outro servidor.
+
+**Onde os gráficos ficam. A configuração é gravada no arquivo `.dbnb`, junto da consulta da célula: vai para o controle de versão com ela. **Ctrl+Z** e **Ctrl+Y** no painel do gráfico desfazem e refazem as suas mudanças, inclusive a exclusão de um gráfico. Os dados não são gravados: depois de abrir um notebook, execute a célula para ver os gráficos dela. Um notebook com gráficos usa a versão 3 do formato, que versões antigas do DBaser se recusam a abrir; sem gráficos, o arquivo continua como era.
+
 ### Notebooks como pipeline
 
 Cada célula de código é um **nó** com **nome** (`df_1`, `df_2`… na primeira execução; clique no nome na barra de status da célula para renomear). A barra de status da célula também mostra **onde ela roda** — clique para escolher — e quais nós ela **usa**:
@@ -606,7 +650,7 @@ A lista completa, por área. A versão curta está no [README](../README.pt-BR.m
 - **Túnel SSH**: testado com um servidor SSH montado pelo próprio teste (`ssh2`) e **não com um OpenSSH real**; sem `ProxyJump`/vários saltos, sem `~/.ssh/config`; frase da chave só por campo (não pergunta na hora).
 - **Comparar dados**: só tabelas/views de bancos SQL e arquivos (não Redis/Mongo/Databricks); as duas tabelas vão para a memória; datas com fuso diferente de UTC não são normalizadas (aparecem como diferentes); o script não trata dependências entre tabelas (FKs).
 - **Diagrama ER**: o DDL completo não inclui rotinas soltas, eventos nem opções de armazenamento; o filegroup das partições do SQL Server vira `PRIMARY`; heap particionado no SQL Server não é lido; GRANT a usuário que não existe no destino faz o script parar; lê uma tabela por vez (em esquemas enormes leva alguns segundos) e é escrito para o **mesmo motor** (não traduz tipos entre bancos); no PostgreSQL uma tabela particionada sai sem a cláusula `PARTITION BY`; o painel lateral lê índices de uma tabela por vez (não há "ver todos os índices do esquema"); o agrupamento por esquema só existe quando o escopo mistura esquemas; relações entre esquemas que desviam passam por uma pista fora do diagrama (em muitas relações isso vira um feixe de linhas paralelas); só bancos SQL (Redis/Mongo/Databricks não têm); relações vindas de **outros** esquemas para o escopo não aparecem (só as que saem dele); a disposição automática não é ótima em esquemas com centenas de relações (use **Colunas: só chaves**, arraste e grave a disposição); relações são as **declaradas** no banco (chaves estrangeiras de verdade — não adivinha pelo nome das colunas); a aparência na tela com o tema do VS Code (cores) não tem teste automático (a exportação tem cores fixas).
-- **Notebooks**: a grade da saída é a interativa, mas sem gráficos (de propósito); o arquivo não guarda saídas. Editar numa saída grava no banco e repete o comando daquela saída; executar a célula de novo troca as saídas.
+- **Notebooks**: o arquivo não guarda saídas, então um gráfico só aparece depois que a célula dele é executada; os gráficos desenham as linhas buscadas (veja o botão **Limite**) e ainda não são exportados como imagem. Editar numa saída grava no banco e repete o comando daquela saída; executar a célula de novo troca as saídas.
 - **Edição de resultados de consulta**: só um SELECT simples de uma tabela com a chave primária inteira (sem junção, agrupamento, DISTINCT, função de janela ou CTE); só o banco principal do SQLite/DuckDB (não anexados nem tabelas temporárias); não em MongoDB/Redis. Se a consulta repetida depois de um Salvar bem-sucedido falhar, as alterações ficam gravadas e a grade mostra o erro.
 - **MySQL**: o rollback da edição só vale em tabelas InnoDB (as de MyISAM gravam cada comando na hora).
 - **SQL Server**: `decimal`/`numeric`/`money` chegam como número JS (>~15 dígitos perdem precisão; o `bigint` é exato, mas em T-SQL o literal `9223372036854775807` é `numeric`). `datetime2` perde a precisão abaixo de milissegundos; `datetimeoffset` é mostrado em UTC.

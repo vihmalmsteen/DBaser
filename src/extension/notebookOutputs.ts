@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import { tn, webviewI18nData } from '../core/i18n';
+import { parseCharts, type ChartConfig } from '../core/charts';
 import type { ResultEdit, ResultRelations } from '../core/resultEdit';
 import type { RowLimit } from '../core/rowLimit';
 import type { NodeRef, QueryResult } from '../core/types';
 import type { ConnectionManager } from '../core/connections';
 import type { Exporter, ResultSurface } from './exporter';
 import { gridPrefs, notebookPageSize, parseRowsRequest, setGridPref, type FileFormat } from './gridMessages';
+import { mapPrefs, type MapStreets } from './mapTiles';
 import { applyResultChanges, describeEdit } from './resultEdit';
 import type { PanelMessage } from './resultsView';
 import { GridRelations, type FilterFn } from './relations';
@@ -33,6 +35,10 @@ class OutputSession implements ResultSurface, LimitTarget {
   readonly navigation: GridRelations;
   /** O editor de notebook onde a saída está (aprendido da primeira mensagem dela): as respostas vão só para ele. */
   editor?: vscode.NotebookEditor;
+  /** É o último resultado da célula: a saída que mostra os gráficos dela. */
+  chartable = false;
+  /** O número da última mudança de gráfico que veio desta saída (volta na resposta, para ela ignorar respostas antigas). */
+  chartRev = 0;
 
   constructor(
     readonly key: string,
@@ -68,6 +74,12 @@ export class NotebookOutputs implements vscode.Disposable {
   /** Os placeholders de "executando" que estão na tela: key → endereço da célula (o botão Cancelar da grade manda `cancel` com a key). */
   private readonly runningKeys = new Map<string, string>();
   private readonly disposables: vscode.Disposable[] = [];
+  /** A aba aberta (`table` ou o id de um gráfico) em cada célula: vale enquanto o notebook está aberto, também ao executar de novo. */
+  private readonly chartViews = new Map<string, string>();
+  /** Guarda os gráficos na célula (quem tem a célula é o notebook); a mudança volta por `sendCharts`. */
+  onCharts?: (cellUri: string, charts: ChartConfig[], applying: () => void) => Promise<void>;
+  /** Ctrl+S dentro de um gráfico: grava o notebook, com as mudanças que ainda estavam a caminho. */
+  onSave?: (cellUri: string) => Promise<void>;
 
   constructor(
     private readonly manager: ConnectionManager,
@@ -76,10 +88,15 @@ export class NotebookOutputs implements vscode.Disposable {
     private readonly queryLimit: QueryLimit,
     /** Abre a aba de dados de uma tabela já filtrada ("ir ao registro referenciado", "Abrir na aba" do painel de registro). */
     private readonly openTable: (connectionId: string, ref: NodeRef, filter: FilterFn) => Promise<unknown> = async () => undefined,
+    /** O fundo de ruas dos mapas (desligado até a pessoa liberar). */
+    readonly streets?: MapStreets,
   ) {
     this.disposables.push(
       this.messaging.onDidReceiveMessage(({ editor, message }) => void this.dispatch(editor, message as Record<string, unknown>)),
-      vscode.workspace.onDidCloseNotebookDocument((nb) => this.forgetWhere((s) => s.cellUri.startsWith(nb.uri.toString()))),
+      vscode.workspace.onDidCloseNotebookDocument((nb) => {
+        this.forgetWhere((s) => s.cellUri.startsWith(nb.uri.toString()));
+        for (const cell of nb.getCells()) this.chartViews.delete(cell.document.uri.toString());
+      }),
     );
   }
 
@@ -136,7 +153,7 @@ export class NotebookOutputs implements vscode.Disposable {
    * O item de saída (JSON para o renderizador) de um resultado. `edit`/`editNote` vêm de `describeEdit` (consulta de uma tabela só com a
    * chave primária). O idioma e os textos traduzidos vão junto: o renderizador não tem página nem acesso ao catálogo.
    */
-  create(args: { cell: vscode.NotebookCell; connectionId: string; title: string; sql: string; result: QueryResult; limit: RowLimit; edit?: ResultEdit; editNote?: string; relations?: ResultRelations }): vscode.NotebookCellOutputItem {
+  create(args: { cell: vscode.NotebookCell; connectionId: string; title: string; sql: string; result: QueryResult; limit: RowLimit; edit?: ResultEdit; editNote?: string; charts?: readonly ChartConfig[]; relations?: ResultRelations }): vscode.NotebookCellOutputItem {
     const key = randomUUID();
     const message: ResultMessage = {
       type: 'result',
@@ -154,12 +171,20 @@ export class NotebookOutputs implements vscode.Disposable {
     session.edit = args.edit;
     session.relations = args.relations;
     this.sessions.set(key, session);
-    return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message, pageSize: notebookPageSize() }, RESULT_MIME);
+    session.chartable = args.charts !== undefined && args.result.columns.length > 0;
+    const view = this.chartViews.get(session.cellUri);
+    const charts = session.chartable ? { charts: args.charts, ...(view ? { chartView: view } : {}) } : {};
+    return vscode.NotebookCellOutputItem.json({ key, i18n: webviewI18nData(), message, pageSize: notebookPageSize(), ...charts }, RESULT_MIME);
   }
 
-  /** As preferências da grade (limites de linhas) mudaram na configuração: todas as saídas abertas recebem de novo. */
+  /** Os gráficos da célula mudaram (na tela, ao desfazer, no arquivo): a saída dela mostra o que ficou. */
+  sendCharts(cellUri: string, charts: readonly ChartConfig[]): void {
+    for (const s of this.sessions.values()) if (s.chartable && s.cellUri === cellUri) this.send(s, { type: 'charts', charts, rev: s.chartRev });
+  }
+
+  /** As preferências da grade (limites de linhas) ou do fundo dos mapas mudaram na configuração: todas as saídas abertas recebem de novo. */
   pushPrefs(): void {
-    for (const s of this.sessions.values()) if (s.editor) this.send(s, { type: 'prefs', ...gridPrefs() });
+    for (const s of this.sessions.values()) if (s.editor) this.send(s, { type: 'prefs', ...gridPrefs(), map: mapPrefs() });
   }
 
   /** Só os testes de integração usam: vê tudo o que seria mandado às grades. */
@@ -184,7 +209,7 @@ export class NotebookOutputs implements vscode.Disposable {
       if (await session.navigation.handle(m)) return; // peek, peekOpen, peek:close, goto, incoming
       switch (m.type) {
         case 'ready':
-          this.send(session, { type: 'prefs', ...gridPrefs() });
+          this.send(session, { type: 'prefs', ...gridPrefs(), map: mapPrefs() });
           break;
         case 'copy':
           if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
@@ -209,6 +234,23 @@ export class NotebookOutputs implements vscode.Disposable {
           break;
         case 'commit':
           await this.commit(session, m.changes);
+          break;
+        case 'charts':
+          if (!session.chartable) break;
+          // o número só vale na vez desta mudança: a resposta da anterior, ainda na fila, não pode sair com ele
+          await this.onCharts?.(session.cellUri, parseCharts(m.charts), () => (session.chartRev = typeof m.rev === 'number' ? m.rev : 0));
+          break;
+        case 'save':
+          await this.onSave?.(session.cellUri);
+          break;
+        case 'streets': // a pessoa quer o fundo de ruas num mapa e ele ainda não foi liberado
+          if (await this.streets?.ask()) this.send(session, { type: 'map', ...mapPrefs(), chart: m.chart });
+          break;
+        case 'tile':
+          this.send(session, { type: 'tile', id: m.id, ...(await this.streets?.tile(m)) });
+          break;
+        case 'chartView':
+          if (session.chartable && typeof m.view === 'string') this.chartViews.set(session.cellUri, m.view);
           break;
       }
     } catch (e) {

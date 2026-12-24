@@ -1,3 +1,4 @@
+import { ELEMENT_ID, parseCharts, type ChartConfig } from './charts';
 import type { JsonValue, QueryResult } from './types';
 import { t, tn } from './i18n';
 import { typeFamily } from './table';
@@ -20,6 +21,11 @@ export type CellConnection = SavedConnection | 'local';
 
 export interface NotebookCell {
   type: CellType;
+  /**
+   * Identifica a célula mesmo que ela mude de lugar, de nome ou de texto (o painel vai apontar para ela). Só existe em célula que
+   * precisa: a que tem gráfico.
+   */
+  id?: string;
   /** Linguagem da célula de código: `sql` (padrão), `javascript` (MongoDB), `dbaser-redis`, `python` ou `dbaser-write` (gravação). */
   language: string;
   source: string;
@@ -27,6 +33,8 @@ export interface NotebookCell {
   name?: string;
   /** Conexão desta célula; ausente = a do notebook. Não vale para células Python. */
   connection?: CellConnection;
+  /** Os gráficos feitos com o resultado da célula. */
+  charts?: ChartConfig[];
 }
 
 export interface NotebookFile {
@@ -39,8 +47,9 @@ export interface NotebookFile {
  * Versão 2: nomes de nó, conexão por célula, células Python e o kernel `local`. Um arquivo que não usa nada disso continua sendo
  * gravado como versão 1, para as versões antigas do DBaser seguirem abrindo; um que usa sai como 2, e elas recusam ("atualize o
  * DBaser") em vez de transformar a célula Python em SQL e perder a conexão de cada célula ao salvar.
+ * Versão 3: gráficos (e o id da célula). Pelo mesmo motivo, só sai como 3 o arquivo que tem algum.
  */
-const VERSION = 2;
+const VERSION = 3;
 const LANGUAGES = new Set(['sql', 'javascript', 'dbaser-redis', 'python', 'dbaser-write']);
 
 /** Nome de nó aceito: identificador simples, que serve sem aspas no SQL e como variável no Python. */
@@ -56,6 +65,11 @@ function parseConnection(raw: unknown): CellConnection | undefined {
 /** O arquivo usa algo que só a versão 2 entende? */
 export function needsV2(file: NotebookFile): boolean {
   return file.connection === 'local' || file.cells.some((c) => c.language === 'python' || c.language === 'dbaser-write' || c.name !== undefined || c.connection !== undefined);
+}
+
+/** O arquivo usa algo que só a versão 3 entende? */
+export function needsV3(file: NotebookFile): boolean {
+  return file.cells.some((c) => c.id !== undefined || (c.charts?.length ?? 0) > 0);
 }
 
 export const emptyNotebook = (): NotebookFile => ({ cells: [{ type: 'code', language: 'sql', source: '' }] });
@@ -76,12 +90,16 @@ export function parseNotebook(text: string): NotebookFile {
   if (typeof obj.dbaser !== 'number' || obj.dbaser > VERSION) throw new Error(t('Unsupported notebook version ({0}): update DBaser.', String(obj.dbaser)));
   const cells: NotebookCell[] = [];
   const names = new Set<string>();
+  const ids = new Set<string>();
   for (const [i, c] of (Array.isArray(obj.cells) ? obj.cells : []).entries()) {
     if (typeof c !== 'object' || c === null) throw new Error(t('Cell {0} is invalid.', i + 1));
-    const cell = c as { type?: unknown; language?: unknown; source?: unknown; name?: unknown; connection?: unknown };
+    const cell = c as { type?: unknown; id?: unknown; language?: unknown; source?: unknown; name?: unknown; connection?: unknown; charts?: unknown };
     const source = Array.isArray(cell.source) ? cell.source.join('') : typeof cell.source === 'string' ? cell.source : '';
+    // id inválido ou repetido (célula copiada à mão no arquivo) some
+    const id = typeof cell.id === 'string' && ELEMENT_ID.test(cell.id) && !ids.has(cell.id) ? cell.id : undefined;
+    if (id) ids.add(id);
     if (cell.type === 'markdown') {
-      cells.push({ type: 'markdown', language: 'markdown', source });
+      cells.push({ type: 'markdown', language: 'markdown', ...(id ? { id } : {}), source });
       continue;
     }
     const language = typeof cell.language === 'string' && LANGUAGES.has(cell.language) ? cell.language : 'sql';
@@ -89,7 +107,8 @@ export function parseNotebook(text: string): NotebookFile {
     const name = typeof cell.name === 'string' && NODE_NAME.test(cell.name) && !names.has(cell.name.toLowerCase()) ? cell.name : undefined;
     if (name) names.add(name.toLowerCase());
     const connection = language === 'python' ? undefined : parseConnection(cell.connection);
-    cells.push({ type: 'code', language, source, ...(name ? { name } : {}), ...(connection ? { connection } : {}) });
+    const charts = parseCharts(cell.charts);
+    cells.push({ type: 'code', language, ...(id ? { id } : {}), source, ...(name ? { name } : {}), ...(connection ? { connection } : {}), ...(charts.length > 0 ? { charts } : {}) });
   }
   const connection = parseConnection(obj.connection);
   return { ...(connection ? { connection } : {}), cells: cells.length > 0 ? cells : emptyNotebook().cells };
@@ -100,17 +119,19 @@ export function serializeNotebook(file: NotebookFile): string {
   return (
     JSON.stringify(
       {
-        dbaser: needsV2(file) ? VERSION : 1,
+        dbaser: needsV3(file) ? VERSION : needsV2(file) ? 2 : 1,
         ...(file.connection ? { connection: file.connection } : {}),
         cells: file.cells.map((c) =>
           c.type === 'markdown'
-            ? { type: 'markdown', source: c.source }
+            ? { type: 'markdown', ...(c.id ? { id: c.id } : {}), source: c.source }
             : {
                 type: 'code',
+                ...(c.id ? { id: c.id } : {}),
                 language: c.language,
                 ...(c.name ? { name: c.name } : {}),
                 ...(c.connection && c.language !== 'python' ? { connection: c.connection } : {}),
                 source: c.source,
+                ...(c.charts && c.charts.length > 0 ? { charts: c.charts } : {}),
               },
         ),
       },

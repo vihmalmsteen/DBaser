@@ -21,6 +21,8 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - **The value panel shows the whole row**: every column of the selected row with its type and value, not only the selected cell, in query results, data tabs and notebooks. The selected column comes in full; click another one in the panel to select it.
 - **Copied cells light up for a moment** when a copy is done: `Ctrl+C`, Copy all, Copy as and the value panel. `Ctrl+C` with rows chosen by their number now copies the whole rows, not only the active cell.
 - **Resizable details panel in the ER diagram**: drag its left edge (double-click: default width). The width is kept for the next diagrams.
+- **Charts in notebooks**: **Create chart** in a cell's result draws it as bars, line, scatter, KPI, donut, histogram or Sankey. You choose the columns, a cell can have several charts, and tabs switch between the table and each chart. The configuration is saved in the `.dbnb` file with the query; notebooks with charts use version 3 of the format, which older DBaser versions refuse to open.
+- **Maps in notebooks**, two more chart types. **Point map**: one point per row by latitude and longitude, with size, legend and label. **Region map**: countries, Brazilian states or Brazilian cities colored by a value, recognized by name, abbreviation or code (ISO, IBGE). The outlines come with the extension and work offline. A street background is optional and off by default: it asks before downloading anything (`dbaser.map.streets`), and the server can be changed (`dbaser.map.tileServer`, `dbaser.map.tileAttribution`).
 
 ### Changed
 

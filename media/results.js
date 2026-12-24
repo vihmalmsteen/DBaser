@@ -2211,7 +2211,7 @@
     // Atalhos que valem com o foco em qualquer lugar da grade (células, barra de ferramentas) ou em lugar nenhum (body: vão para a
     // grade do último clique/foco), menos dentro de campos de texto. Com o foco em outra grade, ela é que responde.
     function shortcut(e) {
-      if (disposed || e.defaultPrevented || (mode !== 'grid' && mode !== 'table')) return;
+      if (disposed || e.defaultPrevented || (mode !== 'grid' && mode !== 'table') || rootEl.classList.contains('charting')) return; // `charting`: um gráfico está no lugar da grade
       const focused = e.target;
       if (focused && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(); }

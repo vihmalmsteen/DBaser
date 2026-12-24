@@ -13,7 +13,7 @@
   <img alt="VS Code 1.149+" src="https://img.shields.io/badge/VS%20Code-1.149%2B-007ACC?logo=visualstudiocode&logoColor=white">
   <img alt="Idiomas da interface: inglês e português" src="https://img.shields.io/badge/UI-English%20%C2%B7%20pt--BR-5c6bc0">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-2e7d32">
-  <img alt="Sem IA, sem gráficos, sem telemetria" src="https://img.shields.io/badge/sem-IA%20%C2%B7%20gr%C3%A1ficos%20%C2%B7%20telemetria-607d8b">
+  <img alt="Sem IA, sem telemetria" src="https://img.shields.io/badge/sem-IA%20%C2%B7%20telemetria-607d8b">
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@ O DBaser é um cliente de dados que mora dentro do VS Code. Você tem uma árvor
 
 - **Feito para o jeito que você já trabalha.** Tudo roda dentro do VS Code: nada de app externo, nada de instalar `pg_dump`, `mysqldump` ou `redis-cli`. O DBaser fala com cada banco pelo protocolo de rede dele.
 - **Cuidadoso com os seus dados.** As edições entram numa única transação (tudo ou nada), as linhas são identificadas pela chave primária e uma gravação que não atinge exatamente uma linha é desfeita. Senhas e strings de conexão vão para o cofre de segredos do VS Code, nunca para arquivos de configuração.
-- **Focado em dados.** Não há recursos de IA embutidos nem gráficos, de propósito, e o DBaser não envia telemetria: ele só se conecta aos bancos que você configurou. Se você usa um agente de IA, um servidor MCP opcional (desligado por padrão) deixa ele consultar as conexões que você escolher, na sua máquina.
+- **Focado em dados.** Não há recursos de IA embutidos, de propósito, e o DBaser não envia telemetria: ele só se conecta aos bancos que você configurou (e a um servidor de mapas, só se você ligar o fundo de ruas dos mapas). Se você usa um agente de IA, um servidor MCP opcional (desligado por padrão) deixa ele consultar as conexões que você escolher, na sua máquina.
 
 
 ## Destaques
@@ -41,7 +41,7 @@ O DBaser é um cliente de dados que mora dentro do VS Code. Você tem uma árvor
 - **Editores de consulta por linguagem.** SQL, um shell no estilo `mongosh` para o MongoDB e comandos no estilo `redis-cli` para o Redis; `Ctrl+Enter` executa o comando sob o cursor; o autocomplete lê o seu schema ao vivo; o `EXPLAIN` abre o plano ao lado; o histórico e as consultas sem nome sobrevivem a uma reinicialização.
 - **Uma grade de resultados que não atrapalha.** Virtualizada (dezenas de milhares de linhas não pesam), colunas redimensionáveis e reordenáveis, ordenação, busca com `Ctrl+F`, painel de valor para texto longo e JSON, somas exatas na seleção, copiar em 12 formatos e exportar para CSV, Excel, Parquet, JSON, Markdown, HTML, XML e SQL.
 - **Edite o dado onde você o vê.** Numa aba de tabela (inclusive documentos do MongoDB e chaves do Redis) e direto num resultado de consulta quando é uma leitura simples de uma tabela com a chave primária. Espie a linha para a qual uma chave estrangeira aponta sem sair da grade.
-- **Notebooks.** Arquivos `.dbnb` com células SQL: o resultado abre como a mesma grade interativa logo abaixo da célula, editável, com cronômetro e botão Cancelar para consultas longas.
+- **Notebooks.** Arquivos `.dbnb` com células SQL: o resultado abre como a mesma grade interativa logo abaixo da célula, editável, com cronômetro e botão Cancelar para consultas longas. Transforme um resultado em **gráfico** ou **mapa** e alterne entre ele e a tabela.
 - **Diagrama ER.** Layout automático, hover que acende as duas pontas de uma relação, foco na vizinhança e exportação para Mermaid, DDL completo, SVG ou PNG.
 - **Leve os dados de um lado para o outro.** Dump e restauração em SQL sem ferramentas externas, e comparação de dados entre bancos que gera um script para igualar um lado ao outro.
 - **Conecte do seu jeito.** Cole uma string de conexão, descubra conexões nos arquivos `.env`, passe por um túnel SSH.
@@ -157,6 +157,7 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 - Arquivos `.dbnb` com células SQL (ou JavaScript do Mongo / comandos Redis) e células Markdown. Cada **conexão é um kernel**, lembrado no arquivo.
 - A saída de cada comando é a **mesma grade** do painel de resultados, aberta **logo abaixo da célula**: redimensionar, ordenar, buscar, copiar, exportar e editar.
 - Vários comandos numa célula dão uma saída cada, e as saídas prontas ficam na tela enquanto a próxima roda.
+- **Gráficos** do resultado de uma célula: barras, linha, dispersão, KPI, rosca, histograma, Sankey e **mapas** (pontos por latitude e longitude, ou países, UFs e municípios do Brasil pintados por um valor, com contornos que funcionam sem internet). Escolha as colunas e alterne entre tabela e gráfico; a configuração fica gravada no arquivo do notebook.
 - Veja [Notebooks](docs/user-guide.pt-BR.md#notebooks).
 
 ### Analisar e mover dados
@@ -193,7 +194,7 @@ O DBaser é jovem. Estas são as coisas que vale saber antes de confiar nele; a 
 **Escopo**
 - Desenvolvido no **Windows** com o VS Code 1.149. No **Linux** x64 rodam os mesmos testes unitários e as suítes de integração, pipeline e pastas num VS Code de verdade, dentro de um contêiner (sem sessão de desktop); o macOS não foi experimentado. A interface foi conferida visualmente com temas escuros, no Windows.
 - Só os pacotes para **Windows x64** e **Linux x64** (glibc) são gerados (o DuckDB traz um binário nativo por plataforma); os pacotes para macOS, ARM e Alpine (musl) precisam ser gerados e testados nesses sistemas (veja [Instalação](#instalação)).
-- Sem recursos de IA embutidos e sem gráficos, por decisão. O servidor MCP opcional decide o que um agente pode executar sem perguntar lendo o comando (mais o modo só leitura do banco no PostgreSQL, MySQL e SQLite); só o Claude Code e o Copilot são configurados automaticamente.
+- Sem recursos de IA embutidos, por decisão. O servidor MCP opcional decide o que um agente pode executar sem perguntar lendo o comando (mais o modo só leitura do banco no PostgreSQL, MySQL e SQLite); só o Claude Code e o Copilot são configurados automaticamente.
 
 **Edição**
 - As abas de dados precisam de **chave primária**: tabelas sem ela, views e arquivos são só leitura.

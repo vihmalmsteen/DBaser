@@ -502,6 +502,50 @@ On table (or view) A: **Select to Compare Data**; on B: **Compare Data with the 
 
 **New Notebook** (the button on the connection's row, or right-click on it): a `.dbnb` file with SQL cells (or Mongo JavaScript / Redis commands, depending on the connection) and text cells (markdown). Each **connection is a "kernel"** in VS Code's list; the chosen one is saved in the file and picked again on open (by id, or by name if the file came from another machine). A cell with several commands shows **one output per command**, and each output is **the same grid as the results panel**: resize and reorder columns, sort, search (Ctrl+F), value panel, selection totals, **Copy all** / copy as…, **Export…**, the **Limit** button and, when the query reads one table with its primary key, **editing and Save** (see [Editing a query result](#editing-a-query-result)). The output opens **right below the cell you just ran**, as tall as its rows (up to a ceiling), and a handle under it changes the height. **Ctrl+Enter** (and the cell's run button, **Shift+Enter**, *Run All*) all do the same thing: run the cell and show the grid under it, never in the bottom panel. A plain HTML table and a text copy (up to `dbaser.notebookRows` rows) stay in the output as alternatives for viewers without the grid (*Change presentation*). An error becomes an error output; executions go into the history. The file stores only the code (no outputs).
 
+### Charts
+
+**Create chart**, in the bar of a cell's result, draws the result as a chart. DBaser suggests a type and the columns; the panel beside the chart changes them, and the chart follows each change. The result then has tabs: **Table**, one for each chart and **+** to add another. **Edit chart** opens the panel again, and **Delete chart** is in it. When a cell runs several commands, the charts belong to the last result.
+
+| Type | Columns | Options |
+|---|---|---|
+| **Bars** | X axis, Y axis (one or more), Legend | Stacked, Horizontal, Show values |
+| **Line** | X axis, Y axis (one or more), Legend | Show values |
+| **Scatter** | X axis, Y axis, Legend, Size | |
+| **KPI** | Value, Compare with (shows the difference in %) | Lower is better |
+| **Donut** | Category, Value | |
+| **Histogram** | Column | Number of bins |
+| **Sankey** | Source, Target, Value (one row per flow) | |
+| **Point map** | Latitude, Longitude, Size, Legend, Label | Street background |
+| **Region map** | Region, State (for cities), Value | Kind of region, Same number of regions per color, Show values, Street background |
+
+Every type also takes a title, and a prefix, a suffix and the number of decimals for the values.
+
+**The query does the work.** The chart draws the rows as they came: sort, group and add up in the SQL (`GROUP BY`, `ORDER BY`). Nothing is added up for you, except the counts of a histogram and the *Others* slice of a donut with more than 8 categories. For one series per region, for example, return one row per month and region and choose the region as the **Legend**.
+
+A note under the bar says when the chart does not show everything:
+
+- More than 60 legend values: the chart draws the first 60, each with its own color.
+- **Partial chart**: the query returned more rows than the **Limit**; raise it in the same bar.
+- Rows left out because they repeat the same X and legend, or because the value is not a number.
+- Dates or numbers out of order in a line: add an `ORDER BY`.
+- A column the query no longer returns: the chart asks for another one.
+
+Hover to see the values, click a legend entry to hide a series, and use **Ctrl+wheel** to zoom in on a chart with axes (the wheel alone scrolls the notebook). The handle under the chart changes its height; a Sankey starts as tall as it needs to show every name.
+
+**Maps.** The **Point map** puts one point per row at its latitude and longitude, in degrees (`-23.55`; a decimal comma also works). The **Region map** colors countries, Brazilian states or Brazilian cities by a value, and recognizes them by name or code:
+
+- **Countries**: name in English, Portuguese or Spanish, or ISO code (`BR`, `BRA`, `076`).
+- **Brazilian states**: abbreviation, name or IBGE code (`SP`, `São Paulo`, `35`).
+- **Brazilian cities**: IBGE code with 7 or 6 digits, or name. Many names exist in more than one state: choose the **State** column too, or write `Bom Jesus - RS`.
+
+Accents and capital letters make no difference. DBaser finds out which kind of region the column has; **Kind of region** sets it. When a few regions are worth far more than the rest, **Same number of regions per color** makes the differences among the others visible. Neighborhoods and postal codes have no outlines of their own: bring their latitude and longitude in the query and use the **Point map**. From a geometry column, that is `ST_Y(geom)` and `ST_X(geom)` in PostGIS.
+
+The notes under the bar also say which names were not recognized, which rows had no valid position and when latitude and longitude look swapped. Drag to move the map; **+**, **−** and **Ctrl+wheel** zoom, and **⤢** shows everything again.
+
+The outlines come with DBaser, so a map asks nothing of the internet. **Street background** is the exception, and it is off: the first time you check it, DBaser asks if it may download the images. The map server ([OpenStreetMap](https://www.openstreetmap.org/) by default) then sees the area you look at and your network address, never your data. The answer is kept in your user settings (`dbaser.map.streets`), so opening somebody else's notebook does not turn it on. `dbaser.map.tileServer` and `dbaser.map.tileAttribution` choose another server.
+
+**Where charts are kept. The configuration is saved in the `.dbnb` file, next to the cell's query, so it goes to version control with it. **Ctrl+Z** and **Ctrl+Y** in the chart panel undo and redo your changes, deleting a chart included. The data is not saved: after opening a notebook, run the cell to see its charts. A notebook with charts uses version 3 of the format, which older DBaser versions refuse to open; without charts, the file stays as it was.
+
 ### Notebooks as pipelines
 
 Each code cell is a **node** with a **name** (`df_1`, `df_2`… on its first run; click the name in the cell's status bar to rename it). The cell's status bar also shows **where it runs** — click it to choose — and which nodes it **uses**:
@@ -606,7 +650,7 @@ The complete list, by area. The short version is in the [README](../README.md#kn
 - **SSH tunnel**: tested with an SSH server built by the test itself (`ssh2`) and **not with a real OpenSSH**; no `ProxyJump`/multiple hops, no `~/.ssh/config`; the key's passphrase only by field (it does not ask on the spot).
 - **Compare data**: only tables/views from SQL databases and files (not Redis/Mongo/Databricks); both tables go into memory; dates with a time zone other than UTC are not normalized (they appear as different); the script does not handle dependencies between tables (FKs).
 - **ER diagram**: the full DDL does not include standalone routines, events or storage options; the filegroup of SQL Server partitions becomes `PRIMARY`; a partitioned heap in SQL Server is not read; a GRANT to a user that does not exist at the destination makes the script stop; it reads one table at a time (in huge schemas it takes a few seconds) and is written for the **same engine** (it does not translate types between databases); in PostgreSQL a partitioned table comes out without the `PARTITION BY` clause; the side panel reads the indexes of one table at a time (there is no "see all the schema's indexes"); grouping by schema only exists when the scope mixes schemas; relations between schemas that detour go through a lane outside the diagram (with many relations this becomes a bundle of parallel lines); SQL databases only (Redis/Mongo/Databricks do not have it); relations coming from **other** schemas into the scope do not appear (only the ones leaving it); the automatic layout is not optimal in schemas with hundreds of relations (use **Columns: keys only**, drag and save the layout); relations are the ones **declared** in the database (real foreign keys — it does not guess from column names); the on-screen appearance with the VS Code theme (colors) has no automated test (the export has fixed colors).
-- **Notebooks**: the output grid is the interactive one, but no charts (on purpose); the file does not store outputs. Editing an output saves to the database and repeats the command in that output; a cell run again replaces its outputs.
+- **Notebooks**: the file does not store outputs, so a chart only shows after its cell runs; charts draw the rows that were fetched (see the **Limit** button) and cannot be exported as an image yet. Editing an output saves to the database and repeats the command in that output; a cell run again replaces its outputs.
 - **Editing query results**: only a plain SELECT of one table with its whole primary key (no joins, grouping, DISTINCT, window functions or CTEs); only the main database of SQLite/DuckDB (not attached ones or temporary tables); not MongoDB/Redis. If the query is repeated after a successful Save and fails, the changes are saved and the grid shows the error.
 - **MySQL**: edit rollback only applies to InnoDB tables (MyISAM ones write each command immediately).
 - **SQL Server**: `decimal`/`numeric`/`money` arrive as a JS number (>~15 digits lose precision; `bigint` is exact, but in T-SQL the literal `9223372036854775807` is `numeric`). `datetime2` loses precision below milliseconds; `datetimeoffset` is shown in UTC.

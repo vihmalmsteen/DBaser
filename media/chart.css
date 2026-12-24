@@ -1,0 +1,118 @@
+/* Gráficos nas saídas de notebook (renderer/chartview.mjs): abas na barra de ferramentas, a área do gráfico e o painel de configuração.
+   Entra junto com results.css no ShadowRoot da saída. */
+
+/* ---- abas: Tabela | gráficos | + ---- */
+#ctabs { display: flex; align-items: stretch; gap: 2px; margin: -3px 0; min-width: 0; }
+#ctabs button {
+  background: transparent; color: var(--vscode-foreground); opacity: .75; border-radius: 0; border-bottom: 2px solid transparent; padding: 4px 9px 3px;
+  max-width: 200px; overflow: hidden; text-overflow: ellipsis;
+}
+#ctabs button:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .2)); }
+#ctabs button[aria-selected="true"] { opacity: 1; border-bottom-color: var(--vscode-focusBorder, #0078d4); }
+#ctabs button.add { padding: 4px 8px 3px; }
+#ctabs button:focus-visible, #cpanel button:focus-visible, #cbox:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+
+/* ---- com um gráfico na tela, a grade e os botões que são dela saem de cena ---- */
+.dbgrid.charting #main, .dbgrid.charting #selbar, .dbgrid.charting #note, .dbgrid.charting #cmd, .dbgrid.charting #pager, .dbgrid.charting #findbtn,
+.dbgrid.charting #sidetoggle, .dbgrid.charting #copy, .dbgrid.charting #export, .dbgrid.charting #editbtns { display: none !important; }
+.dbgrid:not(.charting) #cmain, .dbgrid:not(.charting) #cedit { display: none; }
+
+#cmain { flex: 1; display: flex; min-height: 0; font-family: var(--vscode-font-family, sans-serif); font-size: 12px; }
+#cbody { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#cnotes { flex: none; margin: 0; padding: 5px 12px 0; list-style: none; max-height: 72px; overflow: auto; }
+#cnotes li { display: flex; gap: 6px; padding: 1px 0; color: var(--vscode-descriptionForeground); }
+#cnotes li::before { content: '⚠'; color: var(--vscode-editorWarning-foreground, #cca700); }
+#cbox { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+#ccanvas { position: absolute; inset: 0; }
+#cempty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; color: var(--vscode-descriptionForeground); }
+
+/* ---- balão ---- */
+.ctip { display: grid; grid-template-columns: auto auto auto; gap: 2px 8px; align-items: center; }
+.ctip .tt { grid-column: 1 / -1; font-weight: 600; margin-bottom: 2px; overflow-wrap: anywhere; }
+.ctip .tk { width: 10px; height: 3px; border-radius: 2px; }
+.ctip .tn { color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.ctip .tv { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ctip .tm { grid-column: 1 / -1; color: var(--vscode-descriptionForeground); }
+
+/* ---- KPI ---- */
+#ckpi { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px; text-align: center; }
+#ckpi .kl { color: var(--vscode-descriptionForeground); font-size: 13px; }
+#ckpi .kv { font-size: 48px; line-height: 1.15; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+#ckpi .kv.long { font-size: 28px; }
+#ckpi .kd { font-size: 13px; color: var(--vscode-descriptionForeground); }
+#ckpi .kd b { font-weight: 600; color: var(--vscode-foreground); margin-right: 6px; }
+#ckpi .kd.good b { color: #006c10; }
+#ckpi .kd.bad b { color: #b3261e; }
+.dbgrid.cdark #ckpi .kd.good b { color: #53c556; }
+.dbgrid.cdark #ckpi .kd.bad b { color: #ff8a80; }
+
+/* ---- painel de configuração ---- */
+#cpanel {
+  flex: none; width: 252px; height: 100%; max-height: 510px; box-sizing: border-box; display: flex; flex-direction: column; border-left: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+#cform { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+#ctypes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+#ctypes button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 0 4px; background: transparent; color: var(--vscode-foreground); font-size: 10.5px; line-height: 1.15; border: 1px solid transparent; }
+#ctypes button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .2)); }
+#ctypes button[aria-pressed="true"] { background: var(--vscode-inputOption-activeBackground, rgba(0, 120, 212, .35)); border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground)); }
+#ctypes svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.cfield { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cfield > .cl { color: var(--vscode-descriptionForeground); }
+.cfield .need { color: var(--vscode-errorForeground); margin-left: 3px; }
+.cfield .many { display: flex; gap: 4px; }
+.cfield .many button { flex: none; padding: 2px 7px; background: transparent; color: var(--vscode-foreground); }
+.cfield .many button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .25)); }
+#cform select, #cform input[type="text"], #cform input[type="number"] {
+  font: inherit; width: 100%; min-width: 0; box-sizing: border-box; height: 24px; padding: 2px 5px; border-radius: 2px;
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent);
+}
+#cform select { color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); border-color: var(--vscode-dropdown-border, var(--vscode-input-border, transparent)); }
+#cform select:focus, #cform input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#cform select.gone { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }
+.ccheck { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.ccheck input { margin: 0; accent-color: var(--vscode-button-background); }
+.crow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+#cfoot { flex: none; display: flex; gap: 6px; padding: 6px 12px; border-top: 1px solid var(--vscode-panel-border); }
+#cfoot .spacer { flex: 1; }
+#cfoot button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+#cfoot button.primary:hover { background: var(--vscode-button-hoverBackground); }
+/* saída estreita: o painel vai para baixo do gráfico */
+.dbgrid.cnarrow #cmain { flex-direction: column; }
+.dbgrid.cnarrow #cpanel { width: auto; height: 55%; max-height: 270px; border-left: none; border-top: 1px solid var(--vscode-panel-border); }
+
+/* ---- mapas (renderer/mapview.mjs) ---- */
+#cnotes button { flex: none; padding: 0 6px; }
+#clegend { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; padding: 6px 12px 4px; max-height: 46px; overflow: auto; }
+#clegend .li { display: flex; align-items: center; gap: 5px; padding: 0 2px; background: transparent; color: var(--vscode-foreground); font: inherit; max-width: 200px; }
+#clegend .li:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .2)); }
+#clegend .li[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+#clegend .li:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+#clegend .lt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#clegend .lk { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+#clegend .lk.sq { border-radius: 2px; }
+#clegend .ln { color: var(--vscode-descriptionForeground); }
+#clegend .lc { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+#clegend .ramp { position: relative; width: 140px; height: 10px; border-radius: 2px; }
+#clegend .zero { position: absolute; top: -3px; font-size: 10px; line-height: 16px; transform: translateX(-50%); }
+#cmap { position: absolute; inset: 0; overflow: hidden; outline: none; }
+#cmap[hidden] { display: none; }
+#cmap:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#cmapin { position: absolute; inset: 0; z-index: 0; background: transparent; font: inherit; } /* o z-index prende as camadas do Leaflet embaixo do balão */
+#cmapbtns { position: absolute; top: 8px; left: 8px; z-index: 2; display: flex; flex-direction: column; border: 1px solid var(--vscode-panel-border); border-radius: 3px; overflow: hidden; }
+#cmapbtns button { width: 24px; height: 24px; padding: 0; border-radius: 0; font-size: 14px; line-height: 1; color: var(--vscode-foreground); background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); }
+#cmapbtns button + button { border-top: 1px solid var(--vscode-panel-border); }
+#cmapbtns button:hover { background: var(--vscode-list-hoverBackground, var(--vscode-toolbar-hoverBackground)); }
+#cmapbtns button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#cmapcredit { position: absolute; right: 0; bottom: 0; z-index: 2; padding: 1px 6px; font-size: 10.5px; color: var(--vscode-descriptionForeground); background: color-mix(in srgb, var(--vscode-editor-background) 80%, transparent); }
+#cmapcredit a { color: inherit; text-decoration: none; }
+#cmapcredit a:hover { text-decoration: underline; }
+#cmaptip {
+  position: absolute; z-index: 3; pointer-events: none; max-width: min(360px, 80%); box-sizing: border-box; padding: 6px 10px; border-radius: 4px;
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, var(--vscode-editor-background))); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+#cmaptip[hidden] { display: none; }
+/* a cor de fundo das imagens: não deixa um fio escuro entre elas nas telas com escala */
+#cmap.streets:not(.night) #cmapin { background: #eeebe4; }
+/* o mapa de ruas é claro: no tema escuro as cores dele são invertidas (só no servidor padrão, que se sabe como é) */
+#cmap.night .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85); }

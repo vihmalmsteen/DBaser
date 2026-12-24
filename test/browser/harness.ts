@@ -316,3 +316,66 @@ export async function openForm(browser: Browser, size = { width: 900, height: 70
     close: () => ctx.close(),
   };
 }
+
+// ---- renderizador de notebook com os gráficos ---------------------------------------------------------------------------------
+
+export interface RendererPage {
+  page: Page;
+  errors: string[];
+  /** Os endereços pedidos (para conferir o que foi carregado e quando). */
+  requests: string[];
+  /** Desenha uma saída, com o JSON que a extensão mandaria (`NotebookOutputs.create`). */
+  render(id: string, data: S, elId?: string): Promise<void>;
+  /** A extensão manda uma mensagem ao renderizador. */
+  recv(msg: S): Promise<void>;
+  sent(type?: string): Promise<S[]>;
+  close(): Promise<void>;
+}
+
+/** Os dois arquivos do renderizador, como o esbuild.mjs os gera (out/notebookRenderer.js e out/vendor/echarts.js), sem gravar nada. */
+export async function buildRenderer(): Promise<Record<string, string>> {
+  const esbuild = createRequire(import.meta.url)('esbuild');
+  const build = async (entry: string, minify: boolean) => {
+    const r = await esbuild.build({ entryPoints: [resolve(here, '../..', entry)], bundle: true, minify, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text', '.json': 'text' }, write: false, logLevel: 'silent' });
+    return r.outputFiles[0].text as string;
+  };
+  const vendor = ['echarts', 'leaflet', 'atlas', 'cities'];
+  const [renderer, ...parts] = await Promise.all([build('renderer/index.mjs', false), ...vendor.map((v) => build(`renderer/${v}.mjs`, true))]);
+  return { '/out/notebookRenderer.js': renderer!, ...Object.fromEntries(vendor.map((v, i) => [`/out/vendor/${v}.js`, parts[i]!])) };
+}
+
+/** O renderizador numa página servida por endereço (e não por blob): o `import()` da biblioteca de gráficos é relativo ao arquivo dele. */
+export async function openRenderer(browser: Browser, files: Record<string, string>, options: { width?: number; height?: number; light?: boolean; css?: string } = {}): Promise<RendererPage> {
+  const ctx = await browser.newContext({ viewport: { width: options.width ?? 1000, height: options.height ?? 900 }, reducedMotion: 'reduce' });
+  const page: Page = await ctx.newPage();
+  const errors: string[] = [];
+  const requests: string[] = [];
+  page.on('pageerror', (e: Error) => errors.push(String(e)));
+  page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  const light = ':root{--vscode-foreground:#3b3b3b;--vscode-editor-background:#ffffff;--vscode-panel-border:#e5e5e5;--vscode-descriptionForeground:#616161;--vscode-input-background:#ffffff;--vscode-input-foreground:#3b3b3b;--vscode-input-border:#cecece;--vscode-button-secondaryBackground:#e5e5e5;--vscode-button-secondaryForeground:#3b3b3b;--vscode-editorWidget-background:#f8f8f8;--vscode-editorGroupHeader-tabsBackground:#f8f8f8;--vscode-list-hoverBackground:#f2f2f2}';
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><style>${THEME}${options.light ? light : ''} body { margin: 0; background: var(--vscode-editor-background); color: var(--vscode-foreground); } ${options.css ?? ''}</style></head><body><div id="o1"></div><div id="o2"></div></body></html>`;
+  await page.route('**/*', (route: { request(): { url(): string }; fulfill(o: S): Promise<void> }) => {
+    const path = new URL(route.request().url()).pathname;
+    requests.push(path);
+    const body = path === '/' ? html : files[path];
+    return route.fulfill(body === undefined ? { status: 404, body: '' } : { contentType: path === '/' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8', body });
+  });
+  await page.goto('http://dbaser.test/');
+  await page.evaluate(`(async () => {
+    const m = await import('/out/notebookRenderer.js');
+    window.__sent = [];
+    window.__cbs = [];
+    window.__r = m.activate({ postMessage: (x) => window.__sent.push(JSON.parse(JSON.stringify(x))), onDidReceiveMessage: (cb) => window.__cbs.push(cb) });
+    window.__render = (id, data, elId) => window.__r.renderOutputItem({ id, json: () => JSON.parse(JSON.stringify(data)) }, document.getElementById(elId), undefined);
+    window.__recv = (msg) => { window.__cbs.forEach((cb) => cb(JSON.parse(JSON.stringify(msg)))); return new Promise((res) => setTimeout(res, 30)); };
+  })()`);
+  return {
+    page,
+    errors,
+    requests,
+    render: (id, data, elId = 'o1') => page.evaluate(`window.__render(${JSON.stringify(id)}, ${JSON.stringify(data)}, ${JSON.stringify(elId)})`),
+    recv: (msg) => page.evaluate(`window.__recv(${JSON.stringify(msg)})`),
+    sent: async (type) => ((await page.evaluate('window.__sent')) as S[]).filter((m) => !type || m.type === type),
+    close: () => ctx.close(),
+  };
+}

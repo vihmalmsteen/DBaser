@@ -12,6 +12,8 @@ import '../media/gridlogic.js';
 import '../media/peek.js';
 import Grid from '../media/results.js';
 import css from '../media/results.css';
+import chartCss from '../media/chart.css';
+import { attachCharts } from './chartview.mjs';
 
 const { t } = I18n; // o catálogo é trocado por `I18n.configure` a cada saída: o `t` continua valendo
 
@@ -44,6 +46,10 @@ export const activate = (ctx) => {
   const latest = new Map();
   /** A altura que a pessoa escolheu arrastando a alça, por saída (vale enquanto o notebook está aberto). */
   const heights = new Map();
+  /** Os gráficos da célula como estão agora (e a aba aberta), por saída: o VS Code pode redesenhar a saída com os dados de quando a célula rodou. */
+  const chartStates = new Map();
+  /** O fundo de ruas dos mapas, como está nas configurações (vem com as preferências da grade). */
+  let mapPrefs = null;
 
   const post = (key, message) => {
     if (typeof ctx.postMessage === 'function') ctx.postMessage({ ...message, key });
@@ -53,6 +59,10 @@ export const activate = (ctx) => {
     ctx.onDidReceiveMessage((message) => {
       if (!message || typeof message.key !== 'string') return;
       if (message.type === 'result') latest.set(message.key, message);
+      if (message.type === 'charts' && !outputs.has(message.key)) { // fora da tela: guarda para quando voltar
+        const known = chartStates.get(message.key);
+        if (known) chartStates.set(message.key, { ...known, charts: message.charts });
+      }
       outputs.get(message.key)?.send(message);
     });
   }
@@ -79,7 +89,7 @@ export const activate = (ctx) => {
     box.style.cssText = 'position:relative;display:block;width:100%;overflow:visible';
     const shadow = box.attachShadow({ mode: 'open' });
     const style = element.ownerDocument.createElement('style');
-    style.textContent = css + NOTEBOOK_CSS;
+    style.textContent = css + chartCss + NOTEBOOK_CSS;
     const container = element.ownerDocument.createElement('div');
     container.style.cssText = 'height:100%;width:100%';
     shadow.append(style, container);
@@ -95,7 +105,11 @@ export const activate = (ctx) => {
     const visible = (n) => (pageSize > 0 ? Math.min(n, pageSize) : n);
     let base = heights.get(key) ?? (kind === 'grid' ? heightFor(visible(rows)) : 90);
     let menuNeed = 0;
-    const apply = () => { box.style.height = Math.max(base, menuNeed) + 'px'; };
+    // com um gráfico na tela a altura é a dele (a que ele pede, ou a que a pessoa escolheu para ele)
+    let chartNeed = 0;
+    const chartKey = key + '#chart';
+    const height = () => (chartNeed > 0 ? Math.max(heights.get(chartKey) ?? 0, heights.has(chartKey) ? MIN_H : chartNeed) : base);
+    const apply = () => { box.style.height = Math.max(height(), menuNeed) + 'px'; };
     apply();
 
     // A grade avisa quando um menu abre (com a altura de que precisa a partir do topo): numa saída baixa ele seria cortado pelo iframe.
@@ -118,9 +132,14 @@ export const activate = (ctx) => {
     const onDown = (e) => {
       e.preventDefault();
       const startY = e.clientY;
-      const startH = base;
+      const startH = height();
       grip.setPointerCapture(e.pointerId);
-      const move = (ev) => { base = Math.max(MIN_H, startH + ev.clientY - startY); heights.set(key, base); apply(); };
+      const move = (ev) => {
+        const next = Math.max(MIN_H, startH + ev.clientY - startY);
+        if (chartNeed > 0) heights.set(chartKey, next);
+        else { base = next; heights.set(key, base); }
+        apply();
+      };
       const up = (ev) => { grip.releasePointerCapture(ev.pointerId); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); };
       grip.addEventListener('pointermove', move);
       grip.addEventListener('pointerup', up);
@@ -141,15 +160,32 @@ export const activate = (ctx) => {
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : undefined;
     for (const el of [toolbar, note, part('run'), part('cmd')]) if (el) observer?.observe(el);
 
+    // a saída que pode ter gráficos (o último resultado da célula) vem com a lista deles, mesmo vazia
+    const charts = Array.isArray(data.charts)
+      ? attachCharts({
+          root: shadow.querySelector('.dbgrid'),
+          post: (m) => post(key, m),
+          onLayout: (need) => { chartNeed = need; apply(); },
+          state: { ...(chartStates.get(key) ?? { charts: data.charts, view: data.chartView }), mapPrefs },
+        })
+      : undefined;
+
     const send = (message) => {
+      if (message.type === 'charts') { charts?.receive(message); return; }
+      if (message.type === 'tile') { charts?.tile(message); return; }
+      const map = message.type === 'map' ? message : message.type === 'prefs' ? message.map : null;
+      if (map) { mapPrefs = { ...map, chart: undefined }; charts?.map(map); }
+      if (message.type === 'map') return;
       if (message.type === 'result' || message.type === 'running') { kind = kindOf(message); rowsNow = message.result?.rows?.length ?? 0; fit(); }
       if (message.type === 'prefs' && typeof message.notebookPageSize === 'number') { pageSize = message.notebookPageSize; fit(); }
       for (const cb of [...listeners]) cb(message);
+      if (message.type === 'result' || message.type === 'running') charts?.result(kind === 'grid' ? message.result : null);
     };
     outputs.set(key, {
       send,
       dispose() {
         observer?.disconnect();
+        if (charts) { chartStates.set(key, charts.state()); charts.dispose(); }
         grip.removeEventListener('pointerdown', onDown);
         handle.dispose();
         listeners.clear();

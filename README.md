@@ -13,7 +13,7 @@
   <img alt="VS Code 1.149+" src="https://img.shields.io/badge/VS%20Code-1.149%2B-007ACC?logo=visualstudiocode&logoColor=white">
   <img alt="Interface languages: English, Portuguese" src="https://img.shields.io/badge/UI-English%20%C2%B7%20pt--BR-5c6bc0">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2e7d32">
-  <img alt="No AI, no charts, no telemetry" src="https://img.shields.io/badge/no-AI%20%C2%B7%20charts%20%C2%B7%20telemetry-607d8b">
+  <img alt="No AI, no telemetry" src="https://img.shields.io/badge/no-AI%20%C2%B7%20telemetry-607d8b">
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 
 - **Built for the way you already work.** Everything runs inside VS Code: no external app, no `pg_dump`, `mysqldump` or `redis-cli` to install. DBaser talks to each database over its own network protocol.
 - **Careful with your data.** Edits are applied in a single transaction (all or nothing), rows are identified by primary key, and a write that does not hit exactly one row is rolled back. Passwords and connection strings go to VS Code's secret storage, never to settings files.
-- **Focused on data.** There are no AI features built in and no charts, on purpose, and DBaser sends no telemetry: it only connects to the databases you configure. If you use an AI agent, an optional MCP server (off by default) lets it query the connections you choose, on your machine.
+- **Focused on data.** There are no AI features built in, on purpose, and DBaser sends no telemetry: it only connects to the databases you configure (and to a map server, only if you turn on the street background of maps). If you use an AI agent, an optional MCP server (off by default) lets it query the connections you choose, on your machine.
 
 ## Highlights
 
@@ -40,7 +40,7 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 - **Query editors per language.** SQL, a `mongosh`-style shell for MongoDB and `redis-cli`-style commands for Redis; `Ctrl+Enter` runs the statement under the cursor; autocomplete reads your live schema; `EXPLAIN` opens the plan beside the editor; history and unsaved queries survive a restart.
 - **A results grid that gets out of the way.** Virtualized (tens of thousands of rows are fine), resizable and reorderable columns, sorting, `Ctrl+F` search, a value panel for long text and JSON, exact sums over selections, copy as 12 formats and export to CSV, Excel, Parquet, JSON, Markdown, HTML, XML and SQL.
 - **Edit data where you see it.** In a table tab (including MongoDB documents and Redis keys) and straight in a query result when it is a plain read of one table with its primary key. Peek at the row a foreign key points to without leaving the grid.
-- **Notebooks.** `.dbnb` files with SQL cells: the result opens as the same interactive grid right below the cell, editable, with a live timer and a Cancel button for long queries.
+- **Notebooks.** `.dbnb` files with SQL cells: the result opens as the same interactive grid right below the cell, editable, with a live timer and a Cancel button for long queries. Turn a result into a **chart** or a **map** and switch between it and the table.
 - **ER diagram.** Automatic layout, hover that lights up both ends of a relation, neighborhood focus, and export to Mermaid, full DDL, SVG or PNG.
 - **Move data around.** SQL dump and restore without external tools, and a cross-database data comparison that produces a script to make one side match the other.
 - **Connect your way.** Paste a connection string, discover connections from `.env` files, go through an SSH tunnel.
@@ -156,6 +156,7 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - `.dbnb` files with SQL (or Mongo JavaScript / Redis command) cells and Markdown cells. Each **connection is a kernel**, remembered in the file.
 - Each statement's output is the **same grid** as the results panel, opened **right below the cell**: resize, sort, search, copy, export and edit.
 - Several statements in a cell give one output each, and the finished outputs stay on screen while the next one runs.
+- **Charts** from a cell's result: bars, line, scatter, KPI, donut, histogram, Sankey and **maps** (points by latitude and longitude, or countries, Brazilian states and cities colored by a value, with outlines that work offline). Choose the columns and switch between table and chart; the configuration is saved in the notebook file.
 - See [Notebooks](docs/user-guide.md#notebooks).
 
 ### Analyze and move data
@@ -192,7 +193,7 @@ These are the things worth knowing before you rely on it; the complete list, by 
 **Scope**
 - Developed on **Windows** with VS Code 1.149. **Linux** x64 runs the same unit tests and the integration, pipeline and folder suites in a real VS Code, in a container (no desktop session); macOS has not been tried. The interface was checked visually with dark themes, on Windows.
 - Packages are built for **Windows x64** and **Linux x64** (glibc) only (DuckDB ships a native binary per platform); macOS, ARM and Alpine (musl) packages have to be built and tested on those systems (see [Installation](#installation)).
-- No AI features built in and no charts, by design. The optional MCP server decides what an agent may run without asking by reading the command (plus the database's read-only mode in PostgreSQL, MySQL and SQLite); only Claude Code and Copilot are set up for you.
+- No AI features built in, by design. The optional MCP server decides what an agent may run without asking by reading the command (plus the database's read-only mode in PostgreSQL, MySQL and SQLite); only Claude Code and Copilot are set up for you.
 
 **Editing**
 - Data tabs need a **primary key**: tables without one, views and files are read-only.

@@ -88,6 +88,9 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 | `dbaser.exportMaxRows` | `1000000` | Máximo de linhas ao exportar "todas as linhas" de uma tabela (o resto é descartado e o aviso aparece). |
 | `dbaser.csv.delimiter` | `","` | Separador de campos ao exportar CSV. Valores: `,` vírgula · `;` ponto e vírgula (o Excel em português abre direto) · `\t` tabulação. |
 | `dbaser.csv.bom` | `true` | Marca o CSV exportado como UTF-8 (BOM), para o Excel mostrar os acentos certos. Desligue se outro programa não aceitar a marca. |
+| `dbaser.map.streets` | `false` | Permite um fundo de ruas nos mapas dos notebooks. As imagens vêm do servidor em `dbaser.map.tileServer`, que vê a área que você está olhando e o seu endereço de rede, e nunca os seus dados. Enquanto isto está desligado, os mapas usam só os contornos que vêm com o DBaser e nada é pedido à internet. |
+| `dbaser.map.tileServer` | `"https://tile.openstreetmap.org/{z}/{x}/{y}.png"` | Endereço do servidor das imagens de ruas, com `{z}`, `{x}` e `{y}`. O padrão é o servidor público do OpenStreetMap, feito para uso leve: para uso intenso, informe um servidor próprio ou contratado. |
+| `dbaser.map.tileAttribution` | `"© OpenStreetMap contributors"` | Crédito mostrado nos mapas com fundo de ruas. Os servidores de mapas exigem: mude junto com `dbaser.map.tileServer`. |
 | `dbaser.keepUnsavedQueries` | `true` | Guarda uma cópia das consultas sem nome (ainda não salvas num arquivo) e as recupera depois de recarregar a janela ou reabrir o VS Code, mesmo onde o VS Code não guarda arquivos não salvos (a janela de desenvolvimento de extensão, ou com files.hotExit desligado). A cópia some quando a aba é fechada ou a consulta é salva. |
 | `dbaser.autocomplete.enabled` | `true` | Autocomplete em arquivos SQL, nas células de notebook e nos editores do MongoDB e do Redis (ao digitar e com `Ctrl+Espaço`): nomes do banco, funções, palavras-chave e tipos, com a documentação de cada um. |
 | `dbaser.parameterInfo.enabled` | `true` | Parameter Info em arquivos SQL e nas células de notebook (ao digitar `(` ou `,` e com `Ctrl+Shift+Espaço`): a assinatura da função em volta do cursor, com o parâmetro atual destacado. |
@@ -151,5 +154,5 @@ O atalho do editor é uma associação de teclas do VS Code que você pode mudar
 
 | Extensão | O que é |
 |---|---|
-| `.dbnb` | Notebook do DBaser: células SQL (ou JavaScript do Mongo / comandos Redis) e células Markdown. Guarda só o código, não as saídas |
+| `.dbnb` | Notebook do DBaser: células SQL (ou JavaScript do Mongo / comandos Redis) e células Markdown. Guarda o código e a configuração dos gráficos, não as saídas |
 | `.redis` | Comandos Redis: uma linha = um comando (id da linguagem `dbaser-redis`) |

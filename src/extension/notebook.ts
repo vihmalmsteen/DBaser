@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, relative as relativePath, resolve as resolvePath } from 'node:path';
 import * as vscode from 'vscode';
+import type { ChartConfig } from '../core/charts';
 import type { ConnectionManager } from '../core/connections';
 import { fileFormatOf, writeFileFromDuck } from '../core/fileWrite';
 import { onlyReformatted } from '../core/format';
@@ -55,6 +57,10 @@ interface CellMeta {
   connection?: CellConnection;
   /** O nome foi dado automaticamente (não vai para o arquivo; um `df_N` sem esta marca também conta como automático). */
   auto?: boolean;
+  /** O que identifica a célula no arquivo (só a que tem gráfico precisa). */
+  id?: string;
+  /** Os gráficos feitos com o resultado dela. */
+  charts?: ChartConfig[];
 }
 
 /** O kernel escolhido: o id de uma conexão ou `local`. */
@@ -134,6 +140,15 @@ interface NotebookNode extends PipelineCell {
 
 const cellMeta = (cell: vscode.NotebookCell): CellMeta => (cell.metadata ?? {}) as CellMeta;
 
+/** Um id que nenhuma célula do notebook usa. */
+const newCellId = (nb: vscode.NotebookDocument): string => {
+  const used = new Set(nb.getCells().map((c) => cellMeta(c).id));
+  for (;;) {
+    const id = randomUUID().slice(0, 8);
+    if (!used.has(id)) return id;
+  }
+};
+
 const asList = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
 /** O nome do nó foi dado automaticamente (`df_N`) e a pessoa não o escolheu: a célula pode adotar o nome do objeto que criou. */
@@ -148,7 +163,8 @@ class DbnbSerializer implements vscode.NotebookSerializer {
     const data = new vscode.NotebookData(
       file.cells.map((c) => {
         const cell = new vscode.NotebookCellData(c.type === 'markdown' ? vscode.NotebookCellKind.Markup : vscode.NotebookCellKind.Code, c.source, c.language);
-        if (c.type === 'code' && (c.name || c.connection)) cell.metadata = { ...(c.name ? { name: c.name } : {}), ...(c.connection ? { connection: c.connection } : {}) } satisfies CellMeta;
+        const meta: CellMeta = { ...(c.name ? { name: c.name } : {}), ...(c.connection ? { connection: c.connection } : {}), ...(c.id ? { id: c.id } : {}), ...(c.charts ? { charts: c.charts } : {}) };
+        if (Object.keys(meta).length > 0) cell.metadata = meta;
         return cell;
       }),
     );
@@ -161,9 +177,10 @@ class DbnbSerializer implements vscode.NotebookSerializer {
     const file: NotebookFile = {
       ...(meta.connection ? { connection: meta.connection } : {}),
       cells: data.cells.map((c) => {
-        if (c.kind === vscode.NotebookCellKind.Markup) return { type: 'markdown', language: 'markdown', source: c.value };
         const m = (c.metadata ?? {}) as CellMeta;
-        return { type: 'code', language: c.languageId, source: c.value, ...(m.name ? { name: m.name } : {}), ...(m.connection ? { connection: m.connection } : {}) };
+        const id = m.id ? { id: m.id } : {};
+        if (c.kind === vscode.NotebookCellKind.Markup) return { type: 'markdown', language: 'markdown', ...id, source: c.value };
+        return { type: 'code', language: c.languageId, ...id, source: c.value, ...(m.name ? { name: m.name } : {}), ...(m.connection ? { connection: m.connection } : {}), ...(m.charts?.length ? { charts: m.charts } : {}) };
       }),
     };
     return new TextEncoder().encode(serializeNotebook(file));
@@ -217,6 +234,8 @@ export class NotebookSupport implements vscode.Disposable {
       vscode.window.tabGroups.onDidChangeTabs((e) => this.closedTabs(e.closed)),
       vscode.workspace.onDidChangeNotebookDocument((e) => {
         void this.dropCopiedNames(e);
+        // gráfico criado, mudado, desfeito...: a saída da célula acompanha
+        if (e.notebook.notebookType === NOTEBOOK_TYPE) for (const c of e.cellChanges) if (c.metadata) outputs.sendCharts(c.cell.document.uri.toString(), cellMeta(c.cell).charts ?? []);
         if (e.notebook.notebookType === NOTEBOOK_TYPE) this.graphChanged.fire(e.notebook);
       }),
       vscode.window.onDidChangeActiveNotebookEditor((editor) => void this.autoSelect(editor)),
@@ -233,6 +252,11 @@ export class NotebookSupport implements vscode.Disposable {
       vscode.commands.registerCommand('dbaser.notebook.setCellConnection', (uri?: vscode.Uri) => this.setCellConnection(uri)),
       vscode.commands.registerCommand('dbaser.notebook.restartPython', (arg?: unknown) => this.restartPython(arg)),
     );
+    outputs.onCharts = (cellUri, charts, applying) => this.saveCharts(cellUri, charts, applying);
+    outputs.onSave = async (cellUri) => {
+      await this.savingCharts.catch(() => undefined);
+      await this.cellByUri(cellUri)?.notebook.save();
+    };
     this.sync();
     vscode.workspace.notebookDocuments.forEach((nb) => this.prefer(nb));
     void this.autoSelect(vscode.window.activeNotebookEditor);
@@ -488,6 +512,20 @@ export class NotebookSupport implements vscode.Disposable {
     await vscode.workspace.applyEdit(edit);
   }
 
+  private savingCharts: Promise<void> = Promise.resolve();
+  /** Guarda os gráficos na célula, um pedido de cada vez; a célula ganha o id dela com o primeiro gráfico (e o perde com o último). */
+  private saveCharts(cellUri: string, charts: ChartConfig[], applying: () => void): Promise<void> {
+    const save = async () => {
+      applying();
+      const cell = this.cellByUri(cellUri);
+      if (!cell) return;
+      const meta = cellMeta(cell);
+      if (JSON.stringify(meta.charts ?? []) === JSON.stringify(charts)) return;
+      await this.setCellMeta(cell, charts.length > 0 ? { charts, id: meta.id ?? newCellId(cell.notebook) } : { charts: undefined, id: undefined });
+    };
+    return (this.savingCharts = this.savingCharts.then(save, save));
+  }
+
   private otherNames(cell: vscode.NotebookCell): string[] {
     return cell.notebook
       .getCells()
@@ -542,16 +580,18 @@ export class NotebookSupport implements vscode.Disposable {
     return fixes.find(([c]) => c === cell)?.[1] ?? cellMeta(cell).name;
   }
 
-  /** Célula colada/duplicada traz o nome da original: perde o nome (ganha outro ao executar). */
+  /** Célula colada/duplicada traz o nome da original: perde o nome (ganha outro ao executar). O id é trocado por um novo; os gráficos ficam. */
   private async dropCopiedNames(e: vscode.NotebookDocumentChangeEvent): Promise<void> {
     if (e.notebook.notebookType !== NOTEBOOK_TYPE) return;
     const added = new Set(e.contentChanges.flatMap((c) => c.addedCells));
     if (added.size === 0) return;
     for (const cell of added) {
-      const name = cellMeta(cell).name;
-      if (!name) continue;
-      const clash = e.notebook.getCells().some((c) => c !== cell && !added.has(c) && cellMeta(c).name?.toLowerCase() === name.toLowerCase());
-      if (clash) await this.setCellMeta(cell, { name: undefined });
+      const { name, id } = cellMeta(cell);
+      const others = e.notebook.getCells().filter((c) => c !== cell && !added.has(c)).map(cellMeta);
+      const patch: Partial<CellMeta> = {};
+      if (name && others.some((m) => m.name?.toLowerCase() === name.toLowerCase())) patch.name = undefined;
+      if (id && others.some((m) => m.id === id)) patch.id = newCellId(e.notebook);
+      if (Object.keys(patch).length > 0) await this.setCellMeta(cell, patch);
     }
   }
 
@@ -985,7 +1025,9 @@ export class NotebookSupport implements vscode.Disposable {
             ];
             // comando que não devolve tabela: a mensagem de sucesso e o comando executado; consulta de uma tabela só com a chave primária: edita
             const { edit, editNote, relations } = !local && shown.columns.length > 0 ? await describeEdit(driver, config?.kind ?? driver.kind, statement.text, shown) : {};
-            const grid = this.outputs.create({ cell, connectionId, title, sql: shownSql, result: shown, limit, edit, editNote, relations });
+            // os gráficos são do resultado da célula: o do último comando
+            const charts = last ? (cellMeta(cell).charts ?? []) : undefined;
+            const grid = this.outputs.create({ cell, connectionId, title, sql: shownSql, result: shown, limit, edit, editNote, relations, charts });
             outputs.push(new vscode.NotebookCellOutput([grid, ...fallbacks]));
           }
         } finally {
@@ -1087,7 +1129,7 @@ export class NotebookSupport implements vscode.Disposable {
         const shown: QueryResult = { ...read, truncated: total > read.rowCount };
         const sql = `SELECT * FROM ${quoteIdent(view)}`;
         const maxRows = vscode.workspace.getConfiguration('dbaser').get<number>('notebookRows', 200);
-        const grid = this.outputs.create({ cell, connectionId: session.localId, title: `Python · ${node ?? name}`, sql, result: shown, limit });
+        const grid = this.outputs.create({ cell, connectionId: session.localId, title: `Python · ${node ?? name}`, sql, result: shown, limit, charts: cellMeta(cell).charts ?? [] });
         await exec.appendOutput(
           new vscode.NotebookCellOutput([
             grid,

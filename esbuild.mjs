@@ -1,5 +1,5 @@
 import esbuild from 'esbuild';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
 const watch = process.argv.includes('--watch');
@@ -64,6 +64,11 @@ const shipped = [
   node('src/drivers/sqliteWorker.ts', 'out/sqliteWorker.js'),
   // Renderizador das saídas de notebook (roda no iframe do notebook: ESM de navegador; o CSS da grade entra como texto).
   { entryPoints: ['renderer/index.mjs'], outfile: 'out/notebookRenderer.js', bundle: true, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text' }, metafile: true, logLevel: 'info' },
+  // O que o renderizador só carrega (import()) quando precisa: a biblioteca dos gráficos (ECharts) com o primeiro gráfico; a dos mapas
+  // (Leaflet) e os contornos dos países e estados com o primeiro mapa; os dos municípios quando um mapa os mostra.
+  ...['echarts', 'leaflet', 'atlas', 'cities'].map((name) => ({
+    entryPoints: [`renderer/${name}.mjs`], outfile: `out/vendor/${name}.js`, bundle: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022', legalComments: 'none', loader: { '.css': 'text', '.json': 'text' }, metafile: true, logLevel: 'info',
+  })),
   ...Object.entries(VENDOR).map(([pkg, v]) => ({
     entryPoints: [pkg],
     outfile: 'out/vendor/' + v.file,
@@ -112,10 +117,15 @@ function writeNotices(results) {
     const texts = readdirSync(root)
       .filter((f) => /^(licen[cs]e|copying|notice)/i.test(f))
       .sort()
+      // uma pasta de licenças (o echarts traz a do d3 em licenses/): todos os arquivos dela
+      .flatMap((f) => (statSync(join(root, f)).isDirectory() ? readdirSync(join(root, f)).sort().map((g) => join(f, g)) : [f]))
       .map((f) => readFileSync(join(root, f), 'utf8').trim());
     const body = texts.length ? texts.join('\n\n') : `No license file in the package; license declared in its package.json: ${license}.`;
     notices.set(id, `${id} (${license})\n\n${body}`);
   }
+  // Os contornos e nomes dos mapas (renderer/maps, gerados por scripts/maps.mjs): são dados, não pacotes.
+  notices.set('Malha Municipal Digital e localidades (IBGE)', 'Malha Municipal Digital e localidades, IBGE (CC BY 4.0)\n\nOutlines of the Brazilian states and cities and their names, by Instituto Brasileiro de Geografia e Estatística (IBGE),\nhttps://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais.html, licensed under Creative Commons\nAttribution 4.0 International (https://creativecommons.org/licenses/by/4.0/). Changed: the outlines of the cities were simplified.');
+  notices.set('Natural Earth', 'Natural Earth, 1:50m admin 0 countries (public domain)\n\nMade with Natural Earth. Free vector and raster map data @ naturalearthdata.com.');
   const rule = '='.repeat(80);
   const header =
     'Third-party software bundled into the files of out/ by esbuild, with its license notices.\n' +

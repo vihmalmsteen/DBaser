@@ -3,6 +3,8 @@
 // barra de status, renomear e trocar a conexão da célula. Lançar uma exceção = teste falhou.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
@@ -805,6 +807,151 @@ export async function run(): Promise<void> {
   step('renomear o arquivo pelos Objetos: a conexão de arquivos e a célula de gravação passam a usar o nome novo');
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
   await api.manager.remove(conn7.id);
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Gráficos: a configuração vem da saída da célula, fica na célula (com um id) e no arquivo; desfazer, copiar e executar de novo
+  // ---------------------------------------------------------------------------------------------------------------
+  {
+    const file8 = join(dir, 'graficos.dbnb');
+    writeFileSync(
+      file8,
+      JSON.stringify({
+        dbaser: 2,
+        connection: 'local',
+        cells: [
+          { type: 'code', language: 'sql', name: 'meses', source: "SELECT 1 AS um; SELECT * FROM (VALUES ('jan', 10), ('fev', 20)) t(mes, total)" },
+          { type: 'code', language: 'python', name: 'dobro', source: 'dobro = [{"mes": "jan", "total": 20}, {"mes": "fev", "total": 40}]\ndobro' },
+        ],
+      }),
+    );
+    const nb8 = await vscode.workspace.openNotebookDocument(vscode.Uri.file(file8));
+    await vscode.window.showNotebookDocument(nb8);
+    await vscode.commands.executeCommand('notebook.selectKernel', { id: api.notebooks.controllerId('local'), extension: id });
+    await waitFor('kernel Local no notebook dos gráficos', () => api.notebooks.selectedFor(nb8) === 'local');
+    await runCells(nb8, 0, 2, 60_000);
+    type Payload = { key: string; charts?: { id: string }[]; chartView?: string };
+    const payloads = (cell: vscode.NotebookCell) => cell.outputs.flatMap((o) => o.items).filter((i) => i.mime === RESULT_MIME).map((i) => JSON.parse(decode(i.data)) as Payload);
+    const metaOf = (index: number) => nb8.cellAt(index).metadata as { id?: string; name?: string; charts?: { id: string; type: string }[] };
+    const charts8 = [{ id: 'g1', type: 'bar', title: 'Por mês', fields: { x: 'mes', y: ['total'] }, options: { stacked: true } }];
+
+    // só o último resultado da célula vira gráfico (é ele que tem o nome da célula); o Python também
+    assert.deepEqual(payloads(nb8.cellAt(0)).map((p) => p.charts), [undefined, []]);
+    assert.deepEqual(payloads(nb8.cellAt(1)).map((p) => p.charts), [[]]);
+    assert.equal(nb8.isDirty, false);
+
+    const sent: [string, Record<string, any>][] = [];
+    api.notebookOutputs.onSend = (key, message) => void sent.push([key, message]);
+    const answers = (key: string) => sent.filter(([k, m]) => k === key && m.type === 'charts').map(([, m]) => m);
+    try {
+      const [first, last] = payloads(nb8.cellAt(0)) as [Payload, Payload];
+      // o primeiro comando da célula não guarda gráficos; o que não tem a forma certa também não
+      await api.notebookOutputs.dispatch(undefined, { key: first.key, type: 'charts', charts: charts8, rev: 1 });
+      await api.notebookOutputs.dispatch(undefined, { key: last.key, type: 'charts', charts: [{ id: '../x', type: 'bar' }, 'lixo'], rev: 1 });
+      assert.equal(metaOf(0).charts, undefined);
+      assert.equal(nb8.isDirty, false);
+
+      // duas mudanças seguidas: cada resposta sai com o número da mudança dela
+      const renamed = [{ ...charts8[0]!, title: 'Total por mês' }];
+      await Promise.all([
+        api.notebookOutputs.dispatch(undefined, { key: last.key, type: 'charts', charts: charts8, rev: 2 }),
+        api.notebookOutputs.dispatch(undefined, { key: last.key, type: 'charts', charts: renamed, rev: 3 }),
+      ]);
+      await waitFor('as duas respostas dos gráficos', () => answers(last.key).length >= 2);
+      assert.deepEqual(answers(last.key).map((m) => [m.rev, m.charts[0].title]), [[2, 'Por mês'], [3, 'Total por mês']]);
+      assert.deepEqual(metaOf(0).charts, renamed);
+      const cellId = metaOf(0).id!;
+      assert.match(cellId, /^[A-Za-z0-9_-]{1,64}$/);
+      assert.equal(metaOf(0).name, 'meses');
+      assert.equal(metaOf(1).id, undefined, 'só a célula com gráfico tem id');
+
+      // no arquivo: versão 3, a configuração junto da consulta. Ctrl+S no gráfico grava com a mudança que ainda estava a caminho
+      renamed[0]!.title = 'Total mensal';
+      await Promise.all([
+        api.notebookOutputs.dispatch(undefined, { key: last.key, type: 'charts', charts: renamed, rev: 4 }),
+        api.notebookOutputs.dispatch(undefined, { key: last.key, type: 'save' }),
+      ]);
+      assert.equal(nb8.isDirty, false);
+      const saved = JSON.parse(readFileSync(file8, 'utf8')) as { dbaser: number; cells: Record<string, unknown>[] };
+      assert.equal(saved.dbaser, 3);
+      assert.equal(saved.cells[0]!.id, cellId);
+      assert.deepEqual(saved.cells[0]!.charts, renamed);
+      assert.equal(saved.cells[1]!.charts, undefined);
+
+      // uma mudança que não veio da saída (desfazer no notebook, outra extensão) chega a ela. (O comando `undo` não serve no teste: o
+      // VS Code só o aplica ao notebook se a janela tiver o foco.)
+      sent.length = 0;
+      const outside = async (title: string) => {
+        const change = new vscode.WorkspaceEdit();
+        change.set(nb8.uri, [vscode.NotebookEdit.updateCellMetadata(0, { ...nb8.cellAt(0).metadata, charts: [{ ...renamed[0]!, title }] })]);
+        assert.ok(await vscode.workspace.applyEdit(change));
+        await waitFor(`a saída recebe "${title}"`, () => answers(last.key).at(-1)?.charts[0]?.title === title);
+      };
+      await outside('Outro');
+      await outside('Total mensal');
+
+      // executar de novo: os gráficos continuam, e a aba que estava aberta também
+      await api.notebookOutputs.dispatch(undefined, { key: last.key, type: 'chartView', view: 'g1' });
+      await runCells(nb8, 0, 1);
+      const again = payloads(nb8.cellAt(0)).at(-1)!;
+      assert.notEqual(again.key, last.key);
+      assert.deepEqual(again.charts, renamed);
+      assert.equal(again.chartView, 'g1');
+
+      // cópia da célula: leva os gráficos, com id próprio (e nome novo)
+      const copy = code(nb8.cellAt(0).document.getText(), 'sql', { ...nb8.cellAt(0).metadata });
+      await addCells(nb8, [copy]);
+      await waitFor('a cópia ganha um id só dela', () => metaOf(2).id !== undefined && metaOf(2).id !== cellId);
+      assert.deepEqual(metaOf(2).charts, renamed);
+      assert.equal(metaOf(0).id, cellId);
+
+      // o último gráfico apagado leva o id junto: o arquivo volta à versão de antes
+      await api.notebookOutputs.dispatch(undefined, { key: again.key, type: 'charts', charts: [], rev: 1 });
+      assert.deepEqual([metaOf(0).charts, metaOf(0).id, metaOf(0).name], [undefined, undefined, 'meses']);
+      const edit = new vscode.WorkspaceEdit();
+      edit.set(nb8.uri, [vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(2, 3))]);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      assert.ok(await nb8.save());
+      assert.equal((JSON.parse(readFileSync(file8, 'utf8')) as { dbaser: number }).dbaser, 2);
+
+      // mapas: o fundo de ruas (num servidor daqui) só é pedido depois que a pessoa libera, e a resposta volta para a saída que pediu
+      const config = () => vscode.workspace.getConfiguration('dbaser');
+      const asked: { url?: string; agent?: string; referer?: string }[] = [];
+      const server = createServer((req, res) => {
+        asked.push({ url: req.url, agent: req.headers['user-agent'], referer: req.headers.referer });
+        res.writeHead(200, { 'content-type': 'image/png' });
+        res.end(Buffer.from('89504e47', 'hex'));
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      const streets = api.notebookOutputs.streets!;
+      const got = (type: string) => sent.filter(([k, m]) => k === again.key && m.type === type).map(([, m]) => m);
+      try {
+        await config().update('map.tileServer', `http://127.0.0.1:${(server.address() as AddressInfo).port}/{z}/{x}/{y}.png`, vscode.ConfigurationTarget.Global);
+        const tile = (n: number) => api.notebookOutputs.dispatch(undefined, { key: again.key, type: 'tile', id: n, z: 3, x: 2, y: 4 });
+        await api.notebookOutputs.dispatch(undefined, { key: again.key, type: 'ready' });
+        assert.equal(got('prefs').at(-1)!.map.streets, false, 'vem desligado');
+        await tile(1);
+        streets.onAsk = () => false;
+        await api.notebookOutputs.dispatch(undefined, { key: again.key, type: 'streets', chart: 'm1' });
+        assert.deepEqual([got('tile').map((m) => [m.id, m.url, !!m.error]), got('map'), asked], [[[1, undefined, true]], [], []]);
+        streets.onAsk = () => true;
+        await api.notebookOutputs.dispatch(undefined, { key: again.key, type: 'streets', chart: 'm1' });
+        assert.deepEqual(got('map').map((m) => [m.streets, m.chart, m.attribution, m.link, m.invert]), [[true, 'm1', '© OpenStreetMap contributors', '', false]]);
+        assert.equal(config().inspect('map.streets')?.globalValue, true);
+        await tile(2);
+        assert.deepEqual(got('tile').at(-1), { type: 'tile', id: 2, url: 'data:image/png;base64,iVBORw==' });
+        assert.deepEqual(asked, [{ url: '/3/2/4.png', agent: `DBaser/${pkg.version} (VS Code extension)`, referer: undefined }]);
+      } finally {
+        streets.onAsk = undefined;
+        for (const key of ['map.streets', 'map.tileServer']) await config().update(key, undefined, vscode.ConfigurationTarget.Global);
+        server.close();
+        server.closeAllConnections();
+      }
+    } finally {
+      api.notebookOutputs.onSend = undefined;
+    }
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    step('gráficos: guardados na célula e no arquivo (versão 3), mudança de fora chega à saída, executar de novo mantém a aba, cópia com id próprio, apagar volta ao que era; mapas: ruas só depois de liberadas');
+  }
 
   // o primeiro notebook (arquivo): o Python dele rodava na pasta do notebook; fechar também encerra
   const firstLocal = session.localId;

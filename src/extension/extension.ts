@@ -24,6 +24,7 @@ import { isReadOnlyStatement } from '../core/explain';
 import { QueryHistory } from '../core/history';
 import { showHistory } from './historyView';
 import { NotebookSupport } from './notebook';
+import { MAP_PREF_KEYS, MapStreets } from './mapTiles';
 import { NotebookOutputs } from './notebookOutputs';
 import { configureSshHosts } from './sshHosts';
 import { PlanDocs } from './planView';
@@ -135,7 +136,7 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
   );
   results.onRelation = (m) => resultRelations.handle(m);
   // as saídas dos notebooks usam a mesma grade (renderizador de notebook) e o mesmo exportador/limite do painel
-  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered);
+  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered, new MapStreets(context));
   const notebooks = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id), context.extensionPath);
   // um arquivo que o pipeline gravou: as conexões de arquivos que o listam o mostram (relidas, sem fechar a árvore)
   notebooks.onFilesWritten = (paths) => {
@@ -306,6 +307,7 @@ ${out.text}
     mgr.onDidChange(syncContext),
     // preferências da grade (limites de linhas): valem para o painel e para todas as abas de dados abertas
     vscode.workspace.onDidChangeConfiguration((e) => {
+      if (MAP_PREF_KEYS.some((k) => e.affectsConfiguration(k))) notebookOutputs.pushPrefs();
       if (!GRID_PREF_KEYS.some((k) => e.affectsConfiguration(k))) return;
       results.pushPrefs();
       tableTabs.pushPrefs();

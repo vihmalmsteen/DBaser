@@ -1,0 +1,9 @@
+{
+  "The address of the map server needs {z}, {x} and {y}: {0}": "O endereço do servidor de mapas precisa de {z}, {x} e {y}: {0}",
+  "Invalid address of the map server: {0}": "Endereço inválido do servidor de mapas: {0}",
+  "The map server did not send an image ({0}).": "O servidor de mapas não mandou uma imagem ({0}).",
+  "Turn On": "Ligar",
+  "Show streets behind the maps?": "Mostrar as ruas no fundo dos mapas?",
+  "DBaser will ask {0} for images of the area you look at. That server sees the area and your network address, and never your data, points or queries. It is the only part of the maps that uses the internet, and you can turn it off in the settings (dbaser.map.streets).": "O DBaser vai pedir a {0} as imagens da área que você estiver olhando. Esse servidor vê a área e o seu endereço de rede, e nunca os seus dados, pontos ou consultas. É a única parte dos mapas que usa a internet, e você pode desligá-la nas configurações (dbaser.map.streets).",
+  "The street background is turned off in the settings.": "O fundo de ruas está desligado nas configurações."
+}
