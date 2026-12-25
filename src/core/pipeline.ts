@@ -52,6 +52,7 @@ export function sqlSpans(sql: string, names: Iterable<string>): NameSpan[] {
   toks.forEach((tk, i) => {
     if (tk.kind !== 'word' && tk.kind !== 'quoted') return;
     if (toks[i - 1]?.kind === 'symbol' && toks[i - 1]!.value === '.') return;
+    if (toks[i - 1]?.value === '{' && toks[i - 2]?.value === '{') return; // `{{nome}}` é um filtro do painel, não um nó
     const hit = byLower.get(tk.value.toLowerCase());
     if (hit) out.push({ name: hit, start: tk.start, end: tk.end, quoted: tk.kind === 'quoted' });
   });

@@ -21,6 +21,7 @@
 - [SSH tunnel](#ssh-tunnel)
 - [Compare data](#compare-data)
 - [Notebooks](#notebooks)
+- [Dashboards](#dashboards)
 - [ER diagram](#er-diagram)
 - [MCP server (AI agents)](#mcp-server-ai-agents)
 - [Known limitations](#known-limitations)
@@ -544,7 +545,7 @@ The notes under the bar also say which names were not recognized, which rows had
 
 The outlines come with DBaser, so a map asks nothing of the internet. **Street background** is the exception, and it is off: the first time you check it, DBaser asks if it may download the images. The map server ([OpenStreetMap](https://www.openstreetmap.org/) by default) then sees the area you look at and your network address, never your data. The answer is kept in your user settings (`dbaser.map.streets`), so opening somebody else's notebook does not turn it on. `dbaser.map.tileServer` and `dbaser.map.tileAttribution` choose another server.
 
-**Where charts are kept. The configuration is saved in the `.dbnb` file, next to the cell's query, so it goes to version control with it. **Ctrl+Z** and **Ctrl+Y** in the chart panel undo and redo your changes, deleting a chart included. The data is not saved: after opening a notebook, run the cell to see its charts. A notebook with charts uses version 3 of the format, which older DBaser versions refuse to open; without charts, the file stays as it was.
+**Where charts are kept.** The configuration is saved in the `.dbnb` file, next to the cell's query, so it goes to version control with it. **Ctrl+Z** and **Ctrl+Y** in the chart panel undo and redo your changes, deleting a chart included. The data is not saved: after opening a notebook, run the cell to see its charts. A notebook with charts uses version 3 of the format, which older DBaser versions refuse to open; without charts, the file stays as it was.
 
 ### Notebooks as pipelines
 
@@ -579,6 +580,89 @@ mode: append        # append | overwrite | create
 It writes into the **cell's connection** (status bar; with Local as the default it asks right away). `append` inserts, creating the table when it does not exist — with column types taken from the node: 64-bit integers, decimals with their precision, dates with time zone, booleans; `overwrite` deletes the existing rows first; `create` refuses an existing table. Columns are matched by name (any order or case); a node column the table does not have is an error rather than silently dropped. It all runs in **one transaction**: if anything fails — or you stop it — nothing stays written, and a table this write created is dropped. Works with PostgreSQL, MySQL, SQL Server, SQLite, DuckDB and Databricks (Databricks has no multi-statement transaction, and was not tested against a real workspace). In Python: `dbaser.write(df_or_node_name, "schema.table", connection="prod", mode="append")`. Rows go as batched `INSERT`s: fine up to hundreds of thousands of rows, slow for millions.
 
 **Writing a node to a file.** In a write cell, `file:` instead of `table:` writes the node into a file — the format comes from the extension: `.csv`/`.tsv`, `.parquet`, `.xlsx`, `.json` (a list of objects) or `.jsonl` (one per line). The path is relative to the notebook's folder (missing folders are created); no connection is involved. `mode:` is `overwrite` by default; `create` refuses an existing file; `append` adds the rows at the end of a CSV (its columns, matched by name, must exist in the file's header) and, in Parquet, Excel and JSON — which cannot be appended to — reads the file, joins the node by column name (new columns are added) and writes it again. Options: `delimiter:` and `header:` for CSV (`delimiter: tab` too), `sheet:` for Excel (the whole workbook is written: one sheet per file). The file is written to a temporary file next to it and swapped in at the end, so a failure never leaves half a file. The write button asks *File* or a connection; with File it opens a save dialog in the notebook's folder. In Python: `dbaser.write(df_or_node_name, file="output/x.parquet", mode="overwrite")`. A write cell whose connection is a **Files connection** also works: `table:` then names one of the files it lists (`table: clientes.parquet` or `table: clientes`). A **Files connection** can now list a file that does not exist yet, or is empty (*New file…* in the form): the tree shows it as *not created yet* (an unreadable file shows *could not be read*, with the reason, without taking the other files down), and when a write cell (or `dbaser.write`) writes it, the connection is read again and the file becomes one of its tables. In *Objects*, written files can be opened (a query in Results), renamed (same folder and extension; the write cells follow) and deleted.
+
+## Dashboards
+
+A dashboard (`.dbdash`) puts charts, tables and text from your notebooks on one screen, with filters at the top and automatic refresh. Each card points to a cell of a notebook, and the dashboard runs that cell's query by itself: the notebook does not need to be open. One dashboard can use several notebooks.
+
+**Create one** with **Add Cell to a Dashboard…** (the button on each notebook cell, which asks which dashboard, or creates one) or with **DBaser: New Dashboard…** in the Command Palette.
+
+### Arrange the cards
+
+**Edit** turns on editing, and **Done** turns it off:
+
+- **Add** brings charts, tables and markdown cells from a notebook.
+- Drag a card by its title to move it, and by its edges or corner to resize it. The others make room.
+- With the keyboard, select the title of a card: arrows move it, **Shift+arrows** resize it, **Delete** removes it.
+- The `⋯` menu of a card renames it, changes it to another chart or to the table of the same cell, or removes it.
+
+These changes are edits to the file: **Ctrl+Z** undoes them and **Ctrl+S** saves them. In a narrow window the cards go one below the other.
+
+Outside editing, the `⋯` menu shows the data behind a chart, exports it, and opens the cell in its notebook.
+
+### Refresh
+
+**Refresh** runs the queries again. The list beside it does that by itself every 5, 10, 20, 30 or 60 seconds, or at another interval (at least 5 seconds). The next refresh only starts counting when the previous one ends, and a dashboard in a hidden tab does not query the database.
+
+A cell used by several cards runs once per refresh. The cells it depends on in the [pipeline](#notebooks-as-pipelines) run too. The dashboard has its own sessions and its own Local DuckDB and Python, so it does not get in the way of your editors and notebooks. Each query brings up to `dbaser.maxRows` rows, and the card says when there were more.
+
+When you edit a notebook, its texts and chart settings change on the dashboard right away. A changed query runs when the notebook is saved.
+
+With `dbaser.dashboard.refreshOnOpen` turned off, a dashboard opens empty and waits for **Refresh**.
+
+### Filters
+
+In editing, **Add filter** creates a filter with a **name** and one of these types:
+
+| Type | What appears at the top | In the query of each cell |
+|---|---|---|
+| **List of values** | A list with the options returned by a cell you choose, such as `SELECT DISTINCT product FROM sales` | `[[AND product IN ({{product}})]]` |
+| **Text** | A text box | `[[AND name LIKE '%{{search}}%']]` |
+| **Number** | A number box | `[[AND total >= {{minimum}}]]` |
+| **Date** | A date box | `[[AND day >= {{since}}]]` |
+
+In the cell's query, `{{name}}` is where the value goes, and the part between `[[` and `]]` is left out when nothing is chosen:
+
+```sql
+SELECT month, sum(total) AS total
+FROM sales
+WHERE total > 0
+  [[AND product IN ({{product}})]]
+GROUP BY month
+ORDER BY month
+```
+
+- DBaser writes the value the way the database expects it, with quotes when needed. Do not put quotes around `{{name}}`, except to build a text, as in `'%{{search}}%'`.
+- Choosing a value runs only the cells that use that filter, and the ones that depend on them.
+- A `{{name}}` outside `[[ ]]` is required: the card waits until a value is chosen.
+- A part with two filters stays only when both have a value. For a period, write one part for each date: `[[AND day >= {{since}}]] [[AND day <= {{until}}]]`.
+- Keep the `WHERE` outside the parts, so that any combination of filters makes a valid query. If the query has no other condition, start with `WHERE 1 = 1`.
+- For a list, you can show one column and filter by another, such as the name and the id. With one choice only, use `= {{product}}`.
+- **Use as default** saves the current choices in the file, and the dashboard opens with them. Other choices are not saved in the file.
+- In the notebook nothing is chosen, so the cell runs without the `[[ ]]` parts. The status bar of the cell shows the filters it uses.
+- Filters also work in MongoDB (`[[, product: { $in: [{{product}}] }]]`) and Redis cells. Python code does not read them, but it can use the result of a SQL cell that does.
+
+### What a dashboard runs
+
+A dashboard runs by itself, so it only runs what reads:
+
+| Cell | On a dashboard |
+|---|---|
+| Queries that only read, and Local cells that create or change tables in the dashboard's own DuckDB | Run |
+| Python, cells that read files or web addresses directly (`FROM 'x.csv'`), and queries that call a function that may write | Run after you allow them, once per cell. If the code changes, DBaser asks again |
+| Commands that write to a database or to a file, and write cells | Never run |
+
+When cells are waiting, a notice at the top says how many. **Allow all…** shows every one of them, with the reason, and allows them together. **Allow…** on a card shows only the cells that card needs.
+
+What you allow is remembered on this computer only: a dashboard that came from someone else asks again.
+
+To never be asked, choose **Always Allow** in the same dialog, or turn on `dbaser.dashboard.allowWithoutAsking`. It applies to every dashboard you open, including the ones that come from other people, and their Python would run as soon as they open: turn it on only if you trust all of them. It works only in your user settings, so a project cannot turn it on. Commands that write still never run.
+
+### The file
+
+The `.dbdash` file is readable JSON, made for version control. It has the cards, their positions, the filters and the interval, and no data and no queries. The path to each notebook is relative to the dashboard's folder, so keep them together when moving. If a notebook or a cell is no longer there, the card says so. **Open Dashboard as Text**, in the `⋯` menu of the editor, shows the JSON.
+
+A cell gets a fixed `id` in its notebook when it goes to a dashboard. That uses version 3 of the notebook format, which older DBaser versions refuse to open.
 
 ## ER diagram
 
@@ -651,6 +735,7 @@ The complete list, by area. The short version is in the [README](../README.md#kn
 - **Compare data**: only tables/views from SQL databases and files (not Redis/Mongo/Databricks); both tables go into memory; dates with a time zone other than UTC are not normalized (they appear as different); the script does not handle dependencies between tables (FKs).
 - **ER diagram**: the full DDL does not include standalone routines, events or storage options; the filegroup of SQL Server partitions becomes `PRIMARY`; a partitioned heap in SQL Server is not read; a GRANT to a user that does not exist at the destination makes the script stop; it reads one table at a time (in huge schemas it takes a few seconds) and is written for the **same engine** (it does not translate types between databases); in PostgreSQL a partitioned table comes out without the `PARTITION BY` clause; the side panel reads the indexes of one table at a time (there is no "see all the schema's indexes"); grouping by schema only exists when the scope mixes schemas; relations between schemas that detour go through a lane outside the diagram (with many relations this becomes a bundle of parallel lines); SQL databases only (Redis/Mongo/Databricks do not have it); relations coming from **other** schemas into the scope do not appear (only the ones leaving it); the automatic layout is not optimal in schemas with hundreds of relations (use **Columns: keys only**, drag and save the layout); relations are the ones **declared** in the database (real foreign keys — it does not guess from column names); the on-screen appearance with the VS Code theme (colors) has no automated test (the export has fixed colors).
 - **Notebooks**: the file does not store outputs, so a chart only shows after its cell runs; charts draw the rows that were fetched (see the **Limit** button) and cannot be exported as an image yet. Editing an output saves to the database and repeats the command in that output; a cell run again replaces its outputs.
+- **Dashboards**: they are read inside VS Code, with your own connections: there is no web page to share. A filter's options come from a cell, up to 10,000. Python code does not read the filters.
 - **Editing query results**: only a plain SELECT of one table with its whole primary key (no joins, grouping, DISTINCT, window functions or CTEs); only the main database of SQLite/DuckDB (not attached ones or temporary tables); not MongoDB/Redis. If the query is repeated after a successful Save and fails, the changes are saved and the grid shows the error.
 - **MySQL**: edit rollback only applies to InnoDB tables (MyISAM ones write each command immediately).
 - **SQL Server**: `decimal`/`numeric`/`money` arrive as a JS number (>~15 digits lose precision; `bigint` is exact, but in T-SQL the literal `9223372036854775807` is `numeric`). `datetime2` loses precision below milliseconds; `datetimeoffset` is shown in UTC.

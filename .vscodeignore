@@ -34,6 +34,7 @@ node_modules/**/examples/**
 dev-local/**
 saidas/**
 *.dbnb
+*.dbdash
 *.parquet
 *.xlsx
 *.csv

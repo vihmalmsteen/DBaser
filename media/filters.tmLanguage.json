@@ -1,0 +1,27 @@
+{
+  "name": "DBaser dashboard filters",
+  "scopeName": "source.sql.dbaser-filters",
+  "injectionSelector": "L:source.sql -comment -string",
+  "patterns": [
+    { "match": "\\[\\[", "name": "punctuation.section.embedded.begin.dbaser-filter.sql" },
+    { "match": "\\[[^\\[\\]\\r\\n]*\\](?=\\])", "name": "text.bracketed.sql" },
+    { "match": "\\]\\]", "name": "punctuation.section.embedded.end.dbaser-filter.sql" },
+    {
+      "begin": "'(?=[^'\\r\\n]*\\{\\{\\s*[\\p{L}_][\\p{L}\\p{N}_]*\\s*\\}\\}[^'\\r\\n]*')",
+      "end": "'",
+      "name": "string.quoted.single.sql",
+      "patterns": [{ "include": "#filter" }]
+    },
+    { "include": "#filter" }
+  ],
+  "repository": {
+    "filter": {
+      "match": "(\\{\\{)\\s*([\\p{L}_][\\p{L}\\p{N}_]*)\\s*(\\}\\})",
+      "captures": {
+        "1": { "name": "punctuation.section.embedded.begin.dbaser-filter.sql" },
+        "2": { "name": "variable.parameter.dbaser-filter.sql" },
+        "3": { "name": "punctuation.section.embedded.end.dbaser-filter.sql" }
+      }
+    }
+  }
+}

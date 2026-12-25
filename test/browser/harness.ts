@@ -340,9 +340,11 @@ export async function buildRenderer(): Promise<Record<string, string>> {
     return r.outputFiles[0].text as string;
   };
   const vendor = ['echarts', 'leaflet', 'atlas', 'cities'];
-  const [renderer, ...parts] = await Promise.all([build('renderer/index.mjs', false), ...vendor.map((v) => build(`renderer/${v}.mjs`, true))]);
-  return { '/out/notebookRenderer.js': renderer!, ...Object.fromEntries(vendor.map((v, i) => [`/out/vendor/${v}.js`, parts[i]!])) };
+  const [renderer, dashboard, ...parts] = await Promise.all([build('renderer/index.mjs', false), build('renderer/dashboard.mjs', false), ...vendor.map((v) => build(`renderer/${v}.mjs`, true))]);
+  return { '/out/notebookRenderer.js': renderer!, '/out/dashboard.js': dashboard!, ...Object.fromEntries(vendor.map((v, i) => [`/out/vendor/${v}.js`, parts[i]!])) };
 }
+
+const LIGHT = ':root{--vscode-foreground:#3b3b3b;--vscode-editor-background:#ffffff;--vscode-panel-border:#e5e5e5;--vscode-descriptionForeground:#616161;--vscode-input-background:#ffffff;--vscode-input-foreground:#3b3b3b;--vscode-input-border:#cecece;--vscode-button-secondaryBackground:#e5e5e5;--vscode-button-secondaryForeground:#3b3b3b;--vscode-editorWidget-background:#f8f8f8;--vscode-editorGroupHeader-tabsBackground:#f8f8f8;--vscode-list-hoverBackground:#f2f2f2}';
 
 /** O renderizador numa página servida por endereço (e não por blob): o `import()` da biblioteca de gráficos é relativo ao arquivo dele. */
 export async function openRenderer(browser: Browser, files: Record<string, string>, options: { width?: number; height?: number; light?: boolean; css?: string } = {}): Promise<RendererPage> {
@@ -352,8 +354,7 @@ export async function openRenderer(browser: Browser, files: Record<string, strin
   const requests: string[] = [];
   page.on('pageerror', (e: Error) => errors.push(String(e)));
   page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-  const light = ':root{--vscode-foreground:#3b3b3b;--vscode-editor-background:#ffffff;--vscode-panel-border:#e5e5e5;--vscode-descriptionForeground:#616161;--vscode-input-background:#ffffff;--vscode-input-foreground:#3b3b3b;--vscode-input-border:#cecece;--vscode-button-secondaryBackground:#e5e5e5;--vscode-button-secondaryForeground:#3b3b3b;--vscode-editorWidget-background:#f8f8f8;--vscode-editorGroupHeader-tabsBackground:#f8f8f8;--vscode-list-hoverBackground:#f2f2f2}';
-  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><style>${THEME}${options.light ? light : ''} body { margin: 0; background: var(--vscode-editor-background); color: var(--vscode-foreground); } ${options.css ?? ''}</style></head><body><div id="o1"></div><div id="o2"></div></body></html>`;
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><style>${THEME}${options.light ? LIGHT : ''} body { margin: 0; background: var(--vscode-editor-background); color: var(--vscode-foreground); } ${options.css ?? ''}</style></head><body><div id="o1"></div><div id="o2"></div></body></html>`;
   await page.route('**/*', (route: { request(): { url(): string }; fulfill(o: S): Promise<void> }) => {
     const path = new URL(route.request().url()).pathname;
     requests.push(path);
@@ -376,6 +377,60 @@ export async function openRenderer(browser: Browser, files: Record<string, strin
     render: (id, data, elId = 'o1') => page.evaluate(`window.__render(${JSON.stringify(id)}, ${JSON.stringify(data)}, ${JSON.stringify(elId)})`),
     recv: (msg) => page.evaluate(`window.__recv(${JSON.stringify(msg)})`),
     sent: async (type) => ((await page.evaluate('window.__sent')) as S[]).filter((m) => !type || m.type === type),
+    close: () => ctx.close(),
+  };
+}
+
+// ---- painel (.dbdash) ---------------------------------------------------------------------------------------------------------
+
+export interface DashboardPage {
+  page: Page;
+  errors: string[];
+  requests: string[];
+  /** A extensão manda uma mensagem à página. */
+  send(msg: S): Promise<void>;
+  /** O que a página pediu à extensão. */
+  sent(type?: string): Promise<S[]>;
+  /** O que está na tela (o mesmo gancho dos testes de integração). */
+  state(): Promise<S>;
+  close(): Promise<void>;
+}
+
+/** A página de um painel, com a política de segurança (CSP) de verdade: o que ela proibisse apareceria nos erros. */
+export async function openDashboard(browser: Browser, files: Record<string, string>, options: { width?: number; height?: number; light?: boolean; saved?: S; locale?: string } = {}): Promise<DashboardPage> {
+  const { dashboardHtml } = await import('../../src/extension/dashboardHtml');
+  const origin = 'http://dbaser.test';
+  const html = dashboardHtml({ cspSource: origin }, (f) => `${origin}/media/${f}`, `${origin}/out/dashboard.js`)
+    .replace('</head>', `<style>${THEME}${options.light ? LIGHT : ''}</style></head>`);
+  const ctx = await browser.newContext({ viewport: { width: options.width ?? 1200, height: options.height ?? 800 }, reducedMotion: 'reduce', locale: options.locale });
+  const page: Page = await ctx.newPage();
+  const errors: string[] = [];
+  const requests: string[] = [];
+  page.on('pageerror', (e: Error) => errors.push(String(e)));
+  page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  await page.addInitScript({ content: `window.__sent = []; window.__state = ${JSON.stringify(options.saved ?? {})}; window.acquireVsCodeApi = () => ({ postMessage: (m) => window.__sent.push(JSON.parse(JSON.stringify(m))), getState: () => window.__state, setState: (s) => { window.__state = s; } });` });
+  await page.route('**/*', (route: { request(): { url(): string }; fulfill(o: S): Promise<void> }) => {
+    const path = new URL(route.request().url()).pathname;
+    requests.push(path);
+    const body = path === '/' ? html : path.startsWith('/media/') ? readFileSync(join(media, path.slice('/media/'.length)), 'utf8') : files[path];
+    const type = path === '/' ? 'text/html' : path.endsWith('.css') ? 'text/css' : 'text/javascript';
+    return route.fulfill(body === undefined ? { status: 404, body: '' } : { contentType: `${type}; charset=utf-8`, body });
+  });
+  await page.goto(`${origin}/`);
+  const sent = async (type?: string) => ((await page.evaluate('window.__sent')) as S[]).filter((m) => !type || m.type === type);
+  const send = async (msg: S) => { await page.evaluate(`window.postMessage(${JSON.stringify(msg)}, '*'); new Promise((go) => setTimeout(go, 30))`); };
+  return {
+    page, errors, requests, sent, send,
+    async state() {
+      const before = (await sent('test:state')).length;
+      await send({ type: '__test' });
+      for (let i = 0; i < 100; i++) {
+        const all = await sent('test:state');
+        if (all.length > before) return all.at(-1)!;
+        await page.waitForTimeout(20);
+      }
+      throw new Error('o painel não respondeu ao gancho de teste');
+    },
     close: () => ctx.close(),
   };
 }

@@ -22,8 +22,8 @@ export type CellConnection = SavedConnection | 'local';
 export interface NotebookCell {
   type: CellType;
   /**
-   * Identifica a célula mesmo que ela mude de lugar, de nome ou de texto (o painel vai apontar para ela). Só existe em célula que
-   * precisa: a que tem gráfico.
+   * Identifica a célula mesmo que ela mude de lugar, de nome ou de texto (é para ele que um painel aponta). Só existe em célula que
+   * precisa: a que tem (ou teve) gráfico e a que foi posta num painel.
    */
   id?: string;
   /** Linguagem da célula de código: `sql` (padrão), `javascript` (MongoDB), `dbaser-redis`, `python` ou `dbaser-write` (gravação). */

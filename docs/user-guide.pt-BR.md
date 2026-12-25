@@ -21,6 +21,7 @@
 - [Túnel SSH](#túnel-ssh)
 - [Comparar dados](#comparar-dados)
 - [Notebooks](#notebooks)
+- [Painéis](#painéis)
 - [Diagrama ER](#diagrama-er)
 - [Servidor MCP (agentes de IA)](#servidor-mcp-agentes-de-ia)
 - [Limitações conhecidas](#limitações-conhecidas)
@@ -544,7 +545,7 @@ As notas embaixo da barra também dizem quais nomes não foram reconhecidos, que
 
 Os contornos vêm com o DBaser: um mapa não pede nada à internet. O **Fundo de ruas** é a exceção, e vem desligado: na primeira vez que você o marca, o DBaser pergunta se pode baixar as imagens. O servidor de mapas (por padrão, o [OpenStreetMap](https://www.openstreetmap.org/)) passa a ver a área que você está olhando e o seu endereço de rede, nunca os seus dados. A resposta fica nas suas configurações de usuário (`dbaser.map.streets`), então abrir o notebook de outra pessoa não liga nada. `dbaser.map.tileServer` e `dbaser.map.tileAttribution` escolhem outro servidor.
 
-**Onde os gráficos ficam. A configuração é gravada no arquivo `.dbnb`, junto da consulta da célula: vai para o controle de versão com ela. **Ctrl+Z** e **Ctrl+Y** no painel do gráfico desfazem e refazem as suas mudanças, inclusive a exclusão de um gráfico. Os dados não são gravados: depois de abrir um notebook, execute a célula para ver os gráficos dela. Um notebook com gráficos usa a versão 3 do formato, que versões antigas do DBaser se recusam a abrir; sem gráficos, o arquivo continua como era.
+**Onde os gráficos ficam.** A configuração é gravada no arquivo `.dbnb`, junto da consulta da célula: vai para o controle de versão com ela. **Ctrl+Z** e **Ctrl+Y** no painel do gráfico desfazem e refazem as suas mudanças, inclusive a exclusão de um gráfico. Os dados não são gravados: depois de abrir um notebook, execute a célula para ver os gráficos dela. Um notebook com gráficos usa a versão 3 do formato, que versões antigas do DBaser se recusam a abrir; sem gráficos, o arquivo continua como era.
 
 ### Notebooks como pipeline
 
@@ -579,6 +580,89 @@ mode: append        # append | overwrite | create
 Ela grava na **conexão da célula** (barra de status; com Local como padrão, pergunta na hora). `append` insere, criando a tabela se ela não existe — com os tipos vindos do nó: inteiros de 64 bits, decimais com a precisão, datas com fuso, booleanos; `overwrite` apaga as linhas que havia antes; `create` recusa uma tabela que já existe. As colunas casam pelo nome (em qualquer ordem e caixa); uma coluna do nó que a tabela não tem é erro, em vez de sumir em silêncio. Tudo roda numa **transação**: se algo falhar — ou você parar — nada fica gravado, e a tabela que esta gravação criou é removida. Funciona com PostgreSQL, MySQL, SQL Server, SQLite, DuckDB e Databricks (o Databricks não tem transação de vários comandos, e não foi testado contra um workspace de verdade). No Python: `dbaser.write(df_ou_nome_do_nó, "esquema.tabela", connection="prod", mode="append")`. As linhas vão em `INSERT`s em lotes: bom até centenas de milhares de linhas, lento para milhões.
 
 **Gravar um nó num arquivo.** Numa célula de gravação, `file:` no lugar de `table:` grava o nó num arquivo — o formato vem da extensão: `.csv`/`.tsv`, `.parquet`, `.xlsx`, `.json` (lista de objetos) ou `.jsonl` (um por linha). O caminho é relativo à pasta do notebook (as pastas que faltam são criadas); nenhuma conexão entra. `mode:` é `overwrite` por padrão; `create` recusa um arquivo que já existe; `append` acrescenta as linhas no fim de um CSV (as colunas dele, casadas pelo nome, têm que existir no cabeçalho do arquivo) e, em Parquet, Excel e JSON — que não aceitam acrescentar —, lê o arquivo, junta o nó pelo nome das colunas (colunas novas entram) e regrava. Opções: `delimiter:` e `header:` no CSV (`delimiter: tab` também), `sheet:` no Excel (o arquivo inteiro é gravado: uma planilha por arquivo). A gravação vai para um arquivo temporário ao lado e só no fim substitui o destino, então uma falha nunca deixa arquivo pela metade. O botão de gravação pergunta *Arquivo* ou uma conexão; com Arquivo, abre o diálogo de salvar na pasta do notebook. No Python: `dbaser.write(df_ou_nome_do_nó, file="saida/x.parquet", mode="overwrite")`. Uma célula de gravação cuja conexão é uma **conexão de arquivos** também funciona: `table:` então aponta um dos arquivos que ela lista (`table: clientes.parquet` ou `table: clientes`). Uma **conexão de arquivos** agora pode listar um arquivo que ainda não existe, ou está vazio (*Novo arquivo…* no formulário): a árvore o mostra como *ainda não existe* (um arquivo ilegível aparece como *não pôde ser lido*, com o motivo, sem derrubar os outros) e, quando uma célula de gravação (ou `dbaser.write`) o grava, a conexão é relida e o arquivo vira uma tabela dela. Em *Objetos*, os arquivos gravados podem ser abertos (uma consulta nos Resultados), renomeados (mesma pasta e extensão; as células de gravação acompanham) e apagados.
+
+## Painéis
+
+Um painel (`.dbdash`) junta gráficos, tabelas e textos dos seus notebooks numa tela só, com filtros no topo e atualização automática. Cada cartão aponta para uma célula de um notebook, e o painel executa a consulta dela sozinho: o notebook não precisa estar aberto. Um painel pode usar vários notebooks.
+
+**Para criar**, use **Adicionar a célula a um painel…** (o botão de cada célula do notebook, que pergunta em qual painel ou cria um) ou **DBaser: Novo painel…** na Paleta de Comandos.
+
+### Arrumar os cartões
+
+**Editar** liga a edição, e **Pronto** desliga:
+
+- **Adicionar** traz gráficos, tabelas e células de texto (markdown) de um notebook.
+- Arraste um cartão pelo título para mover, e pelas bordas ou pelo canto para mudar o tamanho. Os outros abrem espaço.
+- No teclado, selecione o título de um cartão: as setas movem, **Shift+setas** mudam o tamanho e **Delete** remove.
+- O menu `⋯` de um cartão renomeia, troca por outro gráfico ou pela tabela da mesma célula, ou remove.
+
+Essas mudanças são edições do arquivo: **Ctrl+Z** desfaz e **Ctrl+S** salva. Numa janela estreita, os cartões ficam um embaixo do outro.
+
+Fora da edição, o menu `⋯` mostra os dados de um gráfico, exporta e abre a célula no notebook dela.
+
+### Atualização
+
+**Atualizar** executa as consultas de novo. A lista ao lado faz isso sozinha a cada 5, 10, 20, 30 ou 60 segundos, ou em outro intervalo (no mínimo 5 segundos). A próxima atualização só começa a contar quando a anterior termina, e um painel numa aba escondida não consulta o banco.
+
+Uma célula usada por vários cartões é executada uma vez por atualização. As células de que ela depende no [pipeline](#notebooks-como-pipeline) também são executadas. O painel tem sessões próprias, e o DuckDB Local e o Python dele também são só dele: não atrapalha os seus editores e notebooks. Cada consulta traz até `dbaser.maxRows` linhas, e o cartão avisa quando havia mais.
+
+Ao editar um notebook, os textos e as configurações dos gráficos mudam no painel na hora. Uma consulta alterada é executada quando o notebook é salvo.
+
+Com `dbaser.dashboard.refreshOnOpen` desligado, o painel abre vazio e espera o **Atualizar**.
+
+### Filtros
+
+Na edição, **Adicionar filtro** cria um filtro com um **nome** e um destes tipos:
+
+| Tipo | O que aparece no topo | Na consulta de cada célula |
+|---|---|---|
+| **Lista de valores** | Uma lista com as opções que uma célula escolhida devolve, como `SELECT DISTINCT produto FROM vendas` | `[[AND produto IN ({{produto}})]]` |
+| **Texto** | Uma caixa de texto | `[[AND nome LIKE '%{{busca}}%']]` |
+| **Número** | Uma caixa de número | `[[AND total >= {{minimo}}]]` |
+| **Data** | Uma caixa de data | `[[AND dia >= {{desde}}]]` |
+
+Na consulta da célula, `{{nome}}` é onde o valor entra, e o trecho entre `[[` e `]]` sai da consulta quando nada está escolhido:
+
+```sql
+SELECT mes, sum(total) AS total
+FROM vendas
+WHERE total > 0
+  [[AND produto IN ({{produto}})]]
+GROUP BY mes
+ORDER BY mes
+```
+
+- O DBaser escreve o valor do jeito que o banco espera, com aspas quando precisa. Não ponha aspas em volta de `{{nome}}`, a não ser para montar um texto, como em `'%{{busca}}%'`.
+- Escolher um valor executa só as células que usam aquele filtro e as que dependem delas.
+- Um `{{nome}}` fora de `[[ ]]` é obrigatório: o cartão espera até um valor ser escolhido.
+- Um trecho com dois filtros só fica quando os dois têm valor. Para um período, escreva um trecho para cada data: `[[AND dia >= {{desde}}]] [[AND dia <= {{ate}}]]`.
+- Deixe o `WHERE` fora dos trechos, para que qualquer combinação de filtros forme uma consulta válida. Se a consulta não tem outra condição, comece com `WHERE 1 = 1`.
+- Numa lista, dá para mostrar uma coluna e filtrar por outra, como o nome e o id. Com uma escolha só, use `= {{produto}}`.
+- **Usar como padrão** grava no arquivo o que está escolhido agora, e o painel passa a abrir assim. As outras escolhas não vão para o arquivo.
+- No notebook nada está escolhido, então a célula é executada sem os trechos `[[ ]]`. A barra de status da célula mostra os filtros que ela usa.
+- Os filtros também funcionam em células do MongoDB (`[[, produto: { $in: [{{produto}}] }]]`) e do Redis. O código Python não lê os filtros, mas pode usar o resultado de uma célula SQL que lê.
+
+### O que um painel executa
+
+Um painel executa as consultas sozinho, então só executa o que lê:
+
+| Célula | Num painel |
+|---|---|
+| Consultas que só leem, e células Locais que criam ou mudam tabelas no DuckDB do próprio painel | Executa |
+| Python, células que leem arquivos ou endereços da internet diretamente (`FROM 'x.csv'`), e consultas que chamam uma função que pode gravar | Executa depois que você permite, uma vez por célula. Se o código mudar, o DBaser pergunta de novo |
+| Comandos que gravam num banco ou num arquivo, e células de gravação | Nunca executa |
+
+Quando há células esperando, um aviso no topo diz quantas são. **Permitir todas…** mostra cada uma delas, com o motivo, e permite todas juntas. **Permitir…**, num cartão, mostra só as células de que aquele cartão precisa.
+
+O que você permite vale só neste computador: um painel que veio de outra pessoa pergunta de novo.
+
+Para nunca mais ser perguntado, escolha **Permitir sempre** no mesmo diálogo, ou ligue `dbaser.dashboard.allowWithoutAsking`. Vale para todo painel que você abrir, inclusive os que vierem de outras pessoas, e o Python deles seria executado assim que abrissem: ligue só se confiar em todos. A opção só funciona nas suas configurações de usuário, então um projeto não consegue ligá-la. Comandos que gravam continuam sem executar.
+
+### O arquivo
+
+O `.dbdash` é um JSON legível, feito para o controle de versão. Tem os cartões, as posições, os filtros e o intervalo, e nenhum dado nem consulta. O caminho de cada notebook é relativo à pasta do painel: ao mover, leve os dois juntos. Se um notebook ou uma célula não existe mais, o cartão avisa. **Abrir painel como texto**, no menu `⋯` do editor, mostra o JSON.
+
+Uma célula ganha um `id` fixo no notebook quando vai para um painel. Isso usa a versão 3 do formato do notebook, que versões antigas do DBaser se recusam a abrir.
 
 ## Diagrama ER
 
@@ -651,6 +735,7 @@ A lista completa, por área. A versão curta está no [README](../README.pt-BR.m
 - **Comparar dados**: só tabelas/views de bancos SQL e arquivos (não Redis/Mongo/Databricks); as duas tabelas vão para a memória; datas com fuso diferente de UTC não são normalizadas (aparecem como diferentes); o script não trata dependências entre tabelas (FKs).
 - **Diagrama ER**: o DDL completo não inclui rotinas soltas, eventos nem opções de armazenamento; o filegroup das partições do SQL Server vira `PRIMARY`; heap particionado no SQL Server não é lido; GRANT a usuário que não existe no destino faz o script parar; lê uma tabela por vez (em esquemas enormes leva alguns segundos) e é escrito para o **mesmo motor** (não traduz tipos entre bancos); no PostgreSQL uma tabela particionada sai sem a cláusula `PARTITION BY`; o painel lateral lê índices de uma tabela por vez (não há "ver todos os índices do esquema"); o agrupamento por esquema só existe quando o escopo mistura esquemas; relações entre esquemas que desviam passam por uma pista fora do diagrama (em muitas relações isso vira um feixe de linhas paralelas); só bancos SQL (Redis/Mongo/Databricks não têm); relações vindas de **outros** esquemas para o escopo não aparecem (só as que saem dele); a disposição automática não é ótima em esquemas com centenas de relações (use **Colunas: só chaves**, arraste e grave a disposição); relações são as **declaradas** no banco (chaves estrangeiras de verdade — não adivinha pelo nome das colunas); a aparência na tela com o tema do VS Code (cores) não tem teste automático (a exportação tem cores fixas).
 - **Notebooks**: o arquivo não guarda saídas, então um gráfico só aparece depois que a célula dele é executada; os gráficos desenham as linhas buscadas (veja o botão **Limite**) e ainda não são exportados como imagem. Editar numa saída grava no banco e repete o comando daquela saída; executar a célula de novo troca as saídas.
+- **Painéis**: são vistos dentro do VS Code, com as suas próprias conexões: não há uma página web para compartilhar. As opções de um filtro vêm de uma célula, até 10.000. O código Python não lê os filtros.
 - **Edição de resultados de consulta**: só um SELECT simples de uma tabela com a chave primária inteira (sem junção, agrupamento, DISTINCT, função de janela ou CTE); só o banco principal do SQLite/DuckDB (não anexados nem tabelas temporárias); não em MongoDB/Redis. Se a consulta repetida depois de um Salvar bem-sucedido falhar, as alterações ficam gravadas e a grade mostra o erro.
 - **MySQL**: o rollback da edição só vale em tabelas InnoDB (as de MyISAM gravam cada comando na hora).
 - **SQL Server**: `decimal`/`numeric`/`money` chegam como número JS (>~15 dígitos perdem precisão; o `bigint` é exato, mas em T-SQL o literal `9223372036854775807` é `numeric`). `datetime2` perde a precisão abaixo de milissegundos; `datetimeoffset` é mostrado em UTC.

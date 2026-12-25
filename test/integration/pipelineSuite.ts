@@ -904,14 +904,14 @@ export async function run(): Promise<void> {
       assert.deepEqual(metaOf(2).charts, renamed);
       assert.equal(metaOf(0).id, cellId);
 
-      // o último gráfico apagado leva o id junto: o arquivo volta à versão de antes
+      // sem gráficos, a célula continua com o id: um painel pode apontar para ela
       await api.notebookOutputs.dispatch(undefined, { key: again.key, type: 'charts', charts: [], rev: 1 });
-      assert.deepEqual([metaOf(0).charts, metaOf(0).id, metaOf(0).name], [undefined, undefined, 'meses']);
+      assert.deepEqual([metaOf(0).charts, metaOf(0).id, metaOf(0).name], [undefined, cellId, 'meses']);
       const edit = new vscode.WorkspaceEdit();
       edit.set(nb8.uri, [vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(2, 3))]);
       assert.ok(await vscode.workspace.applyEdit(edit));
       assert.ok(await nb8.save());
-      assert.equal((JSON.parse(readFileSync(file8, 'utf8')) as { dbaser: number }).dbaser, 2);
+      assert.equal((JSON.parse(readFileSync(file8, 'utf8')) as { dbaser: number }).dbaser, 3);
 
       // mapas: o fundo de ruas (num servidor daqui) só é pedido depois que a pessoa libera, e a resposta volta para a saída que pediu
       const config = () => vscode.workspace.getConfiguration('dbaser');

@@ -37,3 +37,4 @@ RUN xvfb-run -a npm run test:pipeline
 RUN xvfb-run -a npm run test:folders
 RUN xvfb-run -a npm run test:connections
 RUN xvfb-run -a npm run test:files
+RUN xvfb-run -a npm run test:dashboard

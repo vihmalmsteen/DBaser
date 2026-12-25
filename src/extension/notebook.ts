@@ -7,7 +7,7 @@ import type { ConnectionManager } from '../core/connections';
 import { fileFormatOf, writeFileFromDuck } from '../core/fileWrite';
 import { onlyReformatted } from '../core/format';
 import { num, t, tn } from '../core/i18n';
-import { NODE_NAME, parseNotebook, resultToHtml, resultToText, serializeNotebook, type CellConnection, type NotebookFile } from '../core/notebook';
+import { NODE_NAME, parseNotebook, resultToHtml, resultToText, serializeNotebook, type CellConnection, type NotebookCell, type NotebookFile } from '../core/notebook';
 import {
   createdTables,
   dependenciesOf,
@@ -27,6 +27,7 @@ import { parseTableName, parseWriteCell, renamedTableText, type WriteSpec, WRITE
 
 type WriteHooks = Parameters<typeof writeTable>[3];
 import type { CellHandlers, PythonKernel, TablePayload } from '../core/pythonKernel';
+import { filtersIn, renderTemplate } from '../core/queryTemplate';
 import { splitStatements } from '../core/sql';
 import type { Driver, QueryResult } from '../core/types';
 import { quoteIdent } from '../core/values';
@@ -57,7 +58,7 @@ interface CellMeta {
   connection?: CellConnection;
   /** O nome foi dado automaticamente (não vai para o arquivo; um `df_N` sem esta marca também conta como automático). */
   auto?: boolean;
-  /** O que identifica a célula no arquivo (só a que tem gráfico precisa). */
+  /** O que identifica a célula no arquivo (a que tem gráfico ou está num painel). */
   id?: string;
   /** Os gráficos feitos com o resultado dela. */
   charts?: ChartConfig[];
@@ -149,6 +150,14 @@ const newCellId = (nb: vscode.NotebookDocument): string => {
   }
 };
 
+/** Uma célula como ela fica no arquivo. */
+function cellOf(kind: vscode.NotebookCellKind, language: string, source: string, m: CellMeta): NotebookCell {
+  const id = m.id ? { id: m.id } : {};
+  if (kind === vscode.NotebookCellKind.Markup) return { type: 'markdown', language: 'markdown', ...id, source };
+  return { type: 'code', language, ...id, source, ...(m.name ? { name: m.name } : {}), ...(m.connection ? { connection: m.connection } : {}), ...(m.charts?.length ? { charts: m.charts } : {}) };
+}
+const fileCell = (c: vscode.NotebookCell): NotebookCell => cellOf(c.kind, c.document.languageId, c.document.getText(), cellMeta(c));
+
 const asList = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
 /** O nome do nó foi dado automaticamente (`df_N`) e a pessoa não o escolheu: a célula pode adotar o nome do objeto que criou. */
@@ -176,12 +185,7 @@ class DbnbSerializer implements vscode.NotebookSerializer {
     const meta = (data.metadata ?? {}) as Meta;
     const file: NotebookFile = {
       ...(meta.connection ? { connection: meta.connection } : {}),
-      cells: data.cells.map((c) => {
-        const m = (c.metadata ?? {}) as CellMeta;
-        const id = m.id ? { id: m.id } : {};
-        if (c.kind === vscode.NotebookCellKind.Markup) return { type: 'markdown', language: 'markdown', ...id, source: c.value };
-        return { type: 'code', language: c.languageId, ...id, source: c.value, ...(m.name ? { name: m.name } : {}), ...(m.connection ? { connection: m.connection } : {}), ...(m.charts?.length ? { charts: m.charts } : {}) };
-      }),
+      cells: data.cells.map((c) => cellOf(c.kind, c.languageId, c.value, (c.metadata ?? {}) as CellMeta)),
     };
     return new TextEncoder().encode(serializeNotebook(file));
   }
@@ -351,7 +355,7 @@ export class NotebookSupport implements vscode.Disposable {
   }
 
   /** Acha uma conexão salva: pelo id nesta máquina; em outra, pelo nome. */
-  private resolveSaved(saved: { id: string; name: string }): string | undefined {
+  resolveSaved(saved: { id: string; name: string }): string | undefined {
     if (this.manager.get(saved.id)) return saved.id;
     return this.manager.list().find((c) => c.name === saved.name)?.id;
   }
@@ -513,7 +517,7 @@ export class NotebookSupport implements vscode.Disposable {
   }
 
   private savingCharts: Promise<void> = Promise.resolve();
-  /** Guarda os gráficos na célula, um pedido de cada vez; a célula ganha o id dela com o primeiro gráfico (e o perde com o último). */
+  /** Guarda os gráficos na célula, um pedido de cada vez. A célula ganha o id dela com o primeiro gráfico, e fica com ele: um painel pode apontar para ela. */
   private saveCharts(cellUri: string, charts: ChartConfig[], applying: () => void): Promise<void> {
     const save = async () => {
       applying();
@@ -521,9 +525,30 @@ export class NotebookSupport implements vscode.Disposable {
       if (!cell) return;
       const meta = cellMeta(cell);
       if (JSON.stringify(meta.charts ?? []) === JSON.stringify(charts)) return;
-      await this.setCellMeta(cell, charts.length > 0 ? { charts, id: meta.id ?? newCellId(cell.notebook) } : { charts: undefined, id: undefined });
+      await this.setCellMeta(cell, charts.length > 0 ? { charts, id: meta.id ?? newCellId(cell.notebook) } : { charts: undefined });
     };
     return (this.savingCharts = this.savingCharts.then(save, save));
+  }
+
+  /** O id da célula, para um painel apontar para ela (ganha um se ainda não tem). */
+  async cellId(cell: vscode.NotebookCell): Promise<string> {
+    await this.savingCharts.catch(() => undefined);
+    const current = cellMeta(cell).id;
+    if (current) return current;
+    const id = newCellId(cell.notebook);
+    await this.setCellMeta(cell, { id });
+    return id;
+  }
+
+  /** O notebook deste arquivo, se estiver aberto. */
+  openDocument(uri: vscode.Uri): vscode.NotebookDocument | undefined {
+    return vscode.workspace.notebookDocuments.find((n) => n.notebookType === NOTEBOOK_TYPE && !n.isClosed && n.uri.toString() === uri.toString());
+  }
+
+  /** O notebook aberto como ele iria para o arquivo (com o que ainda não foi gravado). */
+  fileOf(nb: vscode.NotebookDocument): NotebookFile {
+    const connection = (nb.metadata as Meta | undefined)?.connection;
+    return { ...(connection ? { connection } : {}), cells: nb.getCells().map(fileCell) };
   }
 
   private otherNames(cell: vscode.NotebookCell): string[] {
@@ -849,6 +874,13 @@ export class NotebookSupport implements vscode.Disposable {
       item.tooltip = t('Uses the results of: {0}', deps.join(', '));
       items.push(item);
     }
+    const kind = target.engine === 'local' ? 'duckdb' : target.engine === 'remote' ? this.manager.get(target.connectionId)?.kind : undefined;
+    const filters = kind ? filtersIn(cell.document.getText(), kind) : undefined;
+    if (filters && filters.names.length > 0) {
+      const item = new vscode.NotebookCellStatusBarItem(`$(filter) ${filters.names.join(', ')}`, vscode.NotebookCellStatusBarAlignment.Left);
+      item.tooltip = `${t('Dashboard filters used in this query: {0}', filters.names.join(', '))}\n${t('Here in the notebook nothing is chosen: the parts between [[ and ]] are left out.')}`;
+      items.push(item);
+    }
     return items;
   }
 
@@ -928,9 +960,11 @@ export class NotebookSupport implements vscode.Disposable {
       const runFirst = () => new Error(t('This cell uses {0}, which has no result yet: run that cell first (or Run All).', dep));
       if (!up || up.target.engine !== 'remote') throw runFirst();
       const connectionId = up.target.connectionId;
-      if (!this.runner.canRepeat(connectionId, up.source)) throw runFirst();
+      // os filtros de painel que ela citar ficam de fora, como ao executá-la no notebook
+      const source = renderTemplate(up.source, { kind: this.manager.get(connectionId)?.kind ?? '' });
+      if (!this.runner.canRepeat(connectionId, source)) throw runFirst();
       const result = await this.runner.exclusive(connectionId, async (driver) => {
-        const statements = splitStatements(up.source, driver.splitOptions);
+        const statements = splitStatements(source, driver.splitOptions);
         if (statements.length !== 1) return undefined;
         return driver.execute(statements[0]!.text, { maxRows: pipelineMaxRows() });
       });
@@ -969,9 +1003,11 @@ export class NotebookSupport implements vscode.Disposable {
     let adopt = false;
     let lastShown: QueryResult | undefined;
     try {
+      // no notebook ninguém escolhe filtro de painel: os trechos `[[ ]]` saem, e a célula roda inteira
+      const source = renderTemplate(cell.document.getText(), { kind: local ? 'duckdb' : (config?.kind ?? '') });
       if (local) outputs.push(...(await this.loadDependencies(cell, all, session!)));
       await this.runner.exclusive(connectionId, async (driver) => {
-        const statements = splitStatements(cell.document.getText(), driver.splitOptions);
+        const statements = splitStatements(source, driver.splitOptions);
         if (statements.length === 0) throw new Error(t('The cell is empty.'));
         if (local && isPipelineEngine(driver)) await session!.configure(driver);
         if (local) {

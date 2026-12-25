@@ -64,6 +64,8 @@ const shipped = [
   node('src/drivers/sqliteWorker.ts', 'out/sqliteWorker.js'),
   // Renderizador das saídas de notebook (roda no iframe do notebook: ESM de navegador; o CSS da grade entra como texto).
   { entryPoints: ['renderer/index.mjs'], outfile: 'out/notebookRenderer.js', bundle: true, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text' }, metafile: true, logLevel: 'info' },
+  // A página dos painéis (.dbdash): a mesma grade e os mesmos gráficos, num módulo da webview.
+  { entryPoints: ['renderer/dashboard.mjs'], outfile: 'out/dashboard.js', bundle: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text' }, metafile: true, logLevel: 'info' },
   // O que o renderizador só carrega (import()) quando precisa: a biblioteca dos gráficos (ECharts) com o primeiro gráfico; a dos mapas
   // (Leaflet) e os contornos dos países e estados com o primeiro mapa; os dos municípios quando um mapa os mostra.
   ...['echarts', 'leaflet', 'atlas', 'cities'].map((name) => ({
@@ -93,7 +95,7 @@ const shipped = [
   },
 ];
 const tests = withTests
-  ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js'), node('test/integration/connectionsSuite.ts', 'out/test/connectionsSuite.js'), node('test/integration/filesSuite.ts', 'out/test/filesSuite.js')]
+  ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js'), node('test/integration/connectionsSuite.ts', 'out/test/connectionsSuite.js'), node('test/integration/filesSuite.ts', 'out/test/filesSuite.js'), node('test/integration/dashboardSuite.ts', 'out/test/dashboardSuite.js')]
   : [];
 
 /**

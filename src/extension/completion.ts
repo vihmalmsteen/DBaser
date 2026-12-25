@@ -6,6 +6,7 @@ import { ANY_KIND, type SqlDoc } from '../core/sqlReference';
 import { analyzeMongo, suggestMongo, suggestRedis } from '../core/completionNosql';
 import type { ConnectionManager } from '../core/connections';
 import type { NodeRef } from '../core/types';
+import { plainText } from '../core/queryTemplate';
 import { analyzeSql } from '../core/sqlContext';
 import type { EditorBindings } from './editorBindings';
 
@@ -128,7 +129,9 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
       const target = this.sqlTarget(doc);
       if (!target) return undefined;
       kind = target.kind;
-      const ctx = analyzeSql(text, offset, tokenOptionsFor(kind));
+      const plain = plainText(text, offset, kind);
+      if (plain === undefined) return undefined; // o nome de um filtro de painel: {{nome}}
+      const ctx = analyzeSql(plain, offset, tokenOptionsFor(kind));
       // Espaço e "(" só disparam onde há um nome a escolher; palavras-chave a cada espaço seria ruído. Sem conexão não há nomes.
       if (byTrigger && (kind === ANY_KIND || (context.triggerCharacter !== '.' && !(ctx.kind === 'table' || ctx.kind === 'column')))) return undefined;
       range = ctx;
@@ -140,7 +143,9 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
       const config = connectionId ? this.manager.get(connectionId) : undefined;
       if (!connectionId || !config || this.bindings.languageOf(config) !== doc.languageId) return undefined;
       if (doc.languageId === 'javascript' && config.kind === 'mongodb') {
-        const ctx = analyzeMongo(text, offset);
+        const plain = plainText(text, offset, config.kind);
+        if (plain === undefined) return undefined;
+        const ctx = analyzeMongo(plain, offset);
         if (ctx.kind === 'none') return undefined;
         range = ctx;
         load = suggestMongo(ctx, this.catalogFor(connectionId)!);

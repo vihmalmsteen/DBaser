@@ -43,9 +43,9 @@ const clean = (c) => {
 /**
  * Liga os gráficos a uma saída. `root`: a raiz da grade; `post(m)`: manda à extensão; `onLayout(px)`: a altura que o gráfico pede (0 = a
  * tabela está na tela). `state` = `{ charts, view, panel, maps, mapPrefs }`, o que a saída mostrava. Devolve `{ result, receive, map, tile, state,
- * dispose }`.
+ * dispose }`. `fixed`: um cartão de painel, que mostra um gráfico só, do tamanho do cartão: sem abas, sem configurar, sem guardar.
  */
-export function attachCharts({ root, post, onLayout, state }) {
+export function attachCharts({ root, post, onLayout, state, fixed = false }) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
   const $ = (id) => root.querySelector('#' + id);
@@ -93,8 +93,10 @@ export function attachCharts({ root, post, onLayout, state }) {
   ]);
   const side = el('div', { id: 'cpanel' }, [form, foot]);
   const main = el('div', { id: 'cmain' }, [el('div', { id: 'cbody' }, [notes, legend, box]), side]);
-  $('toolbar').prepend(tabs);
-  $('findbtn').before(create, edit);
+  if (!fixed) {
+    $('toolbar').prepend(tabs);
+    $('findbtn').before(create, edit);
+  }
   $('main').after(main);
   const maps = attachMaps({ win, el, box, legend, tip, post, state: state.maps || {}, onTrouble: (why) => { if (trouble !== why) { trouble = why; showNotes(); } } });
   const isText = (e) => e.tagName === 'INPUT' && e.type !== 'checkbox';
@@ -109,7 +111,7 @@ export function attachCharts({ root, post, onLayout, state }) {
   for (const part of [tabs, create, edit, main]) part.addEventListener('keydown', undoKeys);
   // As teclas daqui (digitar um título, Esc...) não são atalhos da grade nem do notebook, onde "a" ou "dd" mexem nas células. Os
   // atalhos do VS Code (executar, paleta...) seguem para ele.
-  main.addEventListener('keydown', (e) => {
+  if (!fixed) main.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (e.key === 'Escape' && panel) { panel = false; refresh(); edit.focus(); }
@@ -365,7 +367,7 @@ export function attachCharts({ root, post, onLayout, state }) {
   function drawKpi(model, chart) {
     const fmt = Logic.formatOf(chart.options);
     const value = fmt.full(model.v, model.raw);
-    const kids = [el('div', { class: 'kl', text: chart.title || model.label }), el('div', { class: value.length > 18 ? 'kv long' : 'kv', text: value })];
+    const kids = [...(fixed && chart.title ? [] : [el('div', { class: 'kl', text: chart.title || model.label })]), el('div', { class: value.length > 18 ? 'kv long' : 'kv', text: value })];
     if (model.compare) {
       const against = `${model.compare.label}: ${fmt.full(model.compare.v, model.compare.raw)}`;
       kids.push(el('div', { class: 'kd ' + (model.delta?.tone ?? '') }, [...(model.delta ? [el('b', { text: `${model.delta.arrow} ${model.delta.text}` })] : []), against]));
@@ -374,7 +376,7 @@ export function attachCharts({ root, post, onLayout, state }) {
   }
 
   function showEmpty(message, action) {
-    empty.replaceChildren(el('div', { text: message }), ...(action && !panel ? [el('button', { text: t('Edit chart'), onclick: () => { panel = true; refresh(); } })] : []));
+    empty.replaceChildren(el('div', { text: message }), ...(action && !panel && !fixed ? [el('button', { text: t('Edit chart'), onclick: () => { panel = true; refresh(); } })] : []));
     empty.hidden = false;
   }
 
@@ -428,6 +430,7 @@ export function attachCharts({ root, post, onLayout, state }) {
     if (!charting()) { release(); maps.hide(); return; }
     const model = Logic.prepare(chart, result);
     box.setAttribute('aria-label', Logic.labelOf(chart, charts));
+    if (fixed) box.style.minHeight = model.ok && model.tall ? model.tall + 'px' : ''; // no cartão, quem é alto demais rola
     const isMap = model.ok && (model.kind === 'points' || model.kind === 'regions');
     box.setAttribute('role', isMap ? 'group' : 'img');
     if (!isMap) { maps.hide(); legend.hidden = true; warnings = model.notices; showNotes(); }
@@ -461,7 +464,9 @@ export function attachCharts({ root, post, onLayout, state }) {
         if (z && Number.isFinite(z.startValue) && Number.isFinite(z.endValue)) instance.setOption({ xAxis: Logic.timeAxis(z.startValue, z.endValue, canvas.clientWidth, model.grain) }, { lazyUpdate: true });
       });
     }
-    const option = Logic.buildOption(model, chart, theme, { tip, width: canvas.clientWidth, height: canvas.clientHeight, animate: !win.matchMedia('(prefers-reduced-motion: reduce)').matches });
+    const again = fixed && instance.getOption(); // um cartão que se atualiza: os dados trocam no lugar, sem repetir a animação de entrada
+    const option = Logic.buildOption(model, chart, theme, { tip, width: canvas.clientWidth, height: canvas.clientHeight, animate: !again && !win.matchMedia('(prefers-reduced-motion: reduce)').matches });
+    if (again) keepView(option, again);
     box.__chart = { model, option, instance };
     instance.resize();
     try {
@@ -470,6 +475,16 @@ export function attachCharts({ root, post, onLayout, state }) {
       release();
       showEmpty(t('The chart could not be drawn: {0}', e instanceof Error ? e.message : e), true);
     }
+  }
+
+  /** O que a pessoa escondeu na legenda e o trecho em que ela deu zoom continuam depois de uma atualização. */
+  function keepView(option, before) {
+    const legends = [option.legend].flat().filter(Boolean);
+    legends.forEach((l, i) => { const off = before.legend?.[i]?.selected; if (off && Object.values(off).includes(false)) l.selected = off; });
+    [option.dataZoom].flat().filter(Boolean).forEach((z, i) => {
+      const was = before.dataZoom?.[i];
+      if (was && (was.start > 0.01 || was.end < 99.99)) Object.assign(z, { start: was.start, end: was.end, startValue: undefined, endValue: undefined });
+    });
   }
 
   /** A altura que a saída pede para o gráfico. Um Sankey com muitos itens é tão alto quanto precisa para o nome de cada um caber; mapas também têm a deles. */
@@ -542,6 +557,8 @@ export function attachCharts({ root, post, onLayout, state }) {
       if (current()?.type.startsWith('map')) refresh();
     },
     tile: (m) => maps.tile(m),
+    /** Mostra outro gráfico da lista, ou a tabela (`table`). */
+    show(next) { if (view !== next) { view = next; refresh(); } },
     state: () => ({ charts, view, panel, past, future, maps: maps.state() }),
     dispose() {
       flush();

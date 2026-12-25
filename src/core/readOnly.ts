@@ -1,6 +1,7 @@
 import { tokenOptionsFor } from './completion';
-import { isReadOnlyStatement } from './explain';
-import { tokenize } from './sqlContext';
+import { isReadOnlyStatement, statementWords } from './explain';
+import { RESERVED, tokenize, type Token } from './sqlContext';
+import { byName, docsFor } from './sqlReference';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // "Este comando só lê?" — o que o servidor MCP pode executar sem pedir confirmação à pessoa. Checagens de TEXTO, conservadoras
@@ -42,13 +43,11 @@ const DUCKDB_OUTSIDE = new Set([
   'SCAN_ARROW_IPC', 'GLOB', 'SNIFF_CSV', 'PARQUET_METADATA', 'PARQUET_SCHEMA', 'PARQUET_FILE_METADATA', 'PARQUET_KV_METADATA',
   'PARQUET_BLOOM_PROBE', 'QUERY', 'QUERY_TABLE', 'ICEBERG_SCAN', 'ICEBERG_METADATA', 'ICEBERG_SNAPSHOTS', 'DELTA_SCAN', 'SQLITE_SCAN',
   'SQLITE_ATTACH', 'POSTGRES_SCAN', 'POSTGRES_SCAN_PUSHDOWN', 'POSTGRES_QUERY', 'POSTGRES_EXECUTE', 'MYSQL_SCAN', 'MYSQL_QUERY',
-  'MYSQL_EXECUTE', 'ST_READ', 'ST_READ_META', 'GETENV', 'DUCKDB_SECRETS', 'WHICH_SECRET',
+  'MYSQL_EXECUTE', 'ST_READ', 'ST_READ_META', 'GETENV', 'DUCKDB_SECRETS', 'WHICH_SECRET', 'READ_DUCKDB', 'READ_SINGLE_CSV_FILE',
+  'READ_SINGLE_JSON_FILE', 'READ_SINGLE_PARQUET_FILE', 'PARQUET_FULL_METADATA', 'PARQUET_PAGE_INDEX', 'JSON_EXECUTE_SERIALIZED_SQL',
 ]);
 const DUCKDB_KINDS = new Set(['duckdb', 'files']);
-/**
- * Texto (ou nome entre aspas) com cara de caminho, URL ou arquivo: no DuckDB, `FROM 'x.csv'` / `FROM "x.parquet"` lê o arquivo
- * direto ("replacement scan"). Conservador: um `WHERE nome = 'a/b'` também pede confirmação.
- */
+/** Texto (ou nome entre aspas) com cara de caminho, URL ou arquivo. */
 const PATH_LIKE = /:\/\/|[\\/]|^['"`$]*~|\.(csv|tsv|txt|parquet|json|jsonl|ndjson|xlsx|xls|arrow|ipc|avro|db|duckdb|sqlite|sqlite3)(\.(gz|zst))?['"`$]*$/i;
 
 /**
@@ -62,11 +61,91 @@ const MSSQL_STATEMENTS = new Set([
   'CONTINUE', 'IF', 'RECEIVE', 'SEND', 'MOVE', 'GET', 'SETUSER', 'REVERT', 'BULK', 'READTEXT', 'WRITETEXT', 'UPDATETEXT',
 ]);
 
+/** Onde a leitura do comando está: no lugar de uma tabela, no alvo de INSERT/UPDATE, na condição de um JOIN ou num valor. */
+interface Clause {
+  at: 'table' | 'target' | 'on' | 'value';
+  /** Já houve um JOIN aqui: o próximo `USING (...)` é a condição dele, e não uma tabela (`DELETE ... USING 'x.csv'`). */
+  joined: boolean;
+  /** Dentro dos argumentos de uma função que não se conhece (uma macro do banco, uma extensão): ela pode abrir o arquivo. */
+  unknown: boolean;
+}
+/** Depois destas vem uma tabela. */
+const TABLE_NEXT = new Set(['FROM', 'JOIN', 'PIVOT', 'UNPIVOT', 'PIVOT_WIDER', 'PIVOT_LONGER', 'SUMMARIZE', 'DESCRIBE', 'SHOW', 'TABLE']);
+/** Depois destas vêm valores. Só palavras reservadas do DuckDB: as outras podem ser o apelido de uma tabela (`FROM t set, 'x.csv'`). */
+const VALUE_NEXT = new Set(['SELECT', 'WHERE', 'GROUP', 'ORDER', 'HAVING', 'QUALIFY', 'LIMIT', 'OFFSET', 'WINDOW', 'RETURNING']);
+/** Palavras que vêm antes de um parêntese sem ser o nome de uma função (além das reservadas). */
+const NOT_CALLS = new Set(['ANY', 'SOME', 'OVER', 'FILTER', 'ROLLUP', 'CUBE', 'SETS', 'GROUP', 'QUALIFY', 'EXCLUDE', 'RENAME', 'COLUMNS', 'ILIKE', 'MATERIALIZED', 'LATERAL', 'ROW', 'ARRAY']);
+/** Funções do próprio DuckDB que lidam com textos e a referência do autocomplete não traz. */
+const TEXT_FUNCTIONS = new Set([
+  'TRY_STRPTIME', 'STR_SPLIT', 'STRING_SPLIT_REGEX', 'STR_SPLIT_REGEX', 'STRING_TO_ARRAY', 'REGEXP_EXTRACT_ALL', 'REGEXP_FULL_MATCH', 'REPLACE', 'PREFIX',
+  'SUFFIX', 'GROUP_CONCAT', 'LISTAGG', 'LIST_HAS', 'ARRAY_CONTAINS', 'LIST_VALUE', 'LIST_FILTER', 'LIST_TRANSFORM', 'LIST_REDUCE', 'LIST_AGGREGATE',
+  'LIST_POSITION', 'UCASE', 'LCASE', 'DATEPART', 'JSON_EXTRACT_STRING', 'JSON_VALUE', 'STRUCT_PACK', 'STRUCT_EXTRACT', 'LEVENSHTEIN', 'JACCARD',
+  'JARO_WINKLER_SIMILARITY', 'STRIP_ACCENTS', 'SHA256', 'HASH', 'FIRST', 'LAST', 'MODE', 'MAP', 'DECODE', 'ENCODE', 'PARSE_FILENAME', 'PARSE_PATH',
+  'PARSE_DIRPATH', 'URL_ENCODE', 'URL_DECODE',
+]);
+let duckdbFunctions: ReadonlyMap<string, unknown> | undefined;
+const isKnownFunction = (name: string): boolean => TEXT_FUNCTIONS.has(name) || (duckdbFunctions ??= byName(docsFor('functions', 'duckdb'))).has(name);
+
+/**
+ * No DuckDB, `FROM 'x.csv'` / `FROM "x.parquet"` lê o arquivo direto ("replacement scan"). O mesmo texto como valor ou nome de coluna
+ * (`"Ingresso/Produto"`, `'%m/%Y'`, `WHERE pasta = 'a/b'`) não abre nada: só conta o que está no lugar de uma tabela. Conservador: o que
+ * não dá para situar conta como tabela.
+ */
+function readsPath(tokens: readonly Token[]): boolean {
+  const start = (): Clause => ({ at: 'table', joined: false, unknown: false });
+  let outer: Clause[] = [];
+  let now = start();
+  const word = (i: number) => (tokens[i]?.kind === 'word' ? tokens[i]!.value.toUpperCase() : '');
+  for (const [i, tok] of tokens.entries()) {
+    const next = tokens[i + 1]?.value;
+    if (tok.kind === 'string' || tok.kind === 'quoted') {
+      if (!PATH_LIKE.test(tok.kind === 'string' ? tok.text : tok.value)) continue;
+      // `'x.csv'.funcao()` é o mesmo que `funcao('x.csv')`
+      if (now.at === 'table' || now.at === 'target' || (tok.kind === 'string' && (now.unknown || next === '.'))) return true;
+    } else if (tok.kind === 'word') {
+      const w = word(i);
+      if (TABLE_NEXT.has(w) || (w === 'DESC' && tokens[i - 1]?.value === '(')) {
+        // `a IS [NOT] DISTINCT FROM b` compara valores
+        if (w === 'FROM' && word(i - 1) === 'DISTINCT' && (word(i - 2) === 'IS' || (word(i - 2) === 'NOT' && word(i - 3) === 'IS'))) continue;
+        now.at = 'table';
+        now.joined ||= w === 'JOIN';
+      } else if (w === 'INTO' || w === 'UPDATE') now.at = 'target';
+      else if (w === 'USING') {
+        now.at = now.joined && next === '(' ? 'on' : 'table';
+        now.joined = false;
+      } else if (tokens[i - 1]?.value === '.' && tokens[i - 1]!.kind === 'symbol') continue; // `esquema.where` é um nome
+      else if (VALUE_NEXT.has(w)) now.at = 'value';
+      else if (w === 'ON' && now.at !== 'value') now.at = 'on';
+      else if (w === 'SET' && now.at === 'target') now.at = 'value';
+      else if (w === 'VALUES' && next === '(' && (now.at === 'target' || i === 0 || tokens[i - 1]!.value === '(')) now.at = 'value';
+    } else if (tok.value === '(') {
+      const before = tokens[i - 1];
+      const name = before?.kind === 'quoted' ? before.value.toUpperCase() : word(i - 1);
+      const call = name !== '' && (before!.kind === 'quoted' || (!RESERVED.has(name) && !NOT_CALLS.has(name)));
+      outer.push(now);
+      now = { at: now.at === 'table' ? 'table' : 'value', joined: false, unknown: now.unknown || (call && !isKnownFunction(name)) };
+    } else if (tok.value === ')') now = outer.pop() ?? start();
+    else if (tok.value === ',' && now.at === 'on') now.at = 'table'; // `FROM a JOIN b ON a.x = b.x, 'y.csv'`
+    else if (tok.value === ';') {
+      outer = [];
+      now = start();
+    }
+  }
+  return false;
+}
+
+/** Um comando do DuckDB que sai do banco: lê arquivos do disco ou da rede, outro banco, ou segredos. */
+export function readsOutside(statement: string): boolean {
+  const tokens = tokenize(statement, tokenOptionsFor('duckdb')).filter((t) => t.kind !== 'comment');
+  if (tokens.some((t, i) => (t.kind === 'word' || t.kind === 'quoted') && tokens[i + 1]?.value === '(' && DUCKDB_OUTSIDE.has(t.value.toUpperCase()))) return true;
+  return readsPath(tokens);
+}
+
 /** Um comando SQL (já separado) só lê? Para os bancos SQL; `kind` decide como o texto é lido (colchetes, barra invertida). */
 export function sqlOnlyReads(kind: string, statement: string): boolean {
   const options = tokenOptionsFor(kind);
   const tokens = tokenize(statement, options).filter((t) => t.kind !== 'comment');
-  const words = tokens.filter((t) => t.kind === 'word').map((t) => t.value.toUpperCase());
+  const words = statementWords(tokens);
   if (words.length === 0) return false;
   if (kind === 'mssql' && words.some((w) => MSSQL_STATEMENTS.has(w))) return false;
   const duck = DUCKDB_KINDS.has(kind);
@@ -76,7 +155,7 @@ export function sqlOnlyReads(kind: string, statement: string): boolean {
     const name = tok.value.toUpperCase();
     if (SIDE_EFFECTS.has(name) || (duck && DUCKDB_OUTSIDE.has(name))) return false;
   }
-  if (duck && tokens.some((t) => (t.kind === 'string' || t.kind === 'quoted') && PATH_LIKE.test(t.kind === 'string' ? t.text : t.value))) return false;
+  if (duck && readsPath(tokens)) return false;
   if (isReadOnlyStatement(statement, options)) return true;
   return METADATA.has(words[0]!) && !words.some((w) => NOT_READ.has(w));
 }

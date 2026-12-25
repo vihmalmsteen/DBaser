@@ -64,6 +64,45 @@ describe('sqlOnlyReads', () => {
     // fora do DuckDB, nomes como "query" e textos com barra não mudam nada
     assert.ok(reads("select * from t where path = 'a/b.csv'", 'postgres'));
   });
+  it('DuckDB e arquivos: um nome ou texto com barra só é um arquivo no lugar de uma tabela', () => {
+    for (const sql of [
+      `SELECT "Ingresso/Produto", strftime("Data de Compra", '%m/%Y') FROM vendas WHERE "Ingresso/Produto" IN ('a/b', 'c.csv') GROUP BY 1, "Ingresso/Produto" ORDER BY 2, "Ingresso/Produto"`,
+      `WITH a AS (SELECT * FROM t WHERE x = 'a/b'), b AS (FROM u) SELECT replace(a.y, '/', '-') FROM a JOIN b ON a.k = 'x/y' AND b.k <> 'z/w'`,
+      `SELECT * FROM t JOIN u USING ("a/b") WHERE "a/b" IS NOT DISTINCT FROM 'c/d'`,
+      `SELECT * FROM (VALUES ('a/b', 1), ('c/d', 2)) v(x, y)`,
+      `SELECT * EXCLUDE ("a/b"), CASE WHEN url LIKE 'https://%' THEN 'web' END AS "x/y" FROM t QUALIFY row_number() OVER (PARTITION BY "a/b" ORDER BY "c/d") = 1`,
+      `FROM t SELECT DISTINCT ON ("a/b") "a/b", 'c/d'`,
+    ])
+      assert.ok(reads(sql, 'files'), sql);
+    for (const sql of [
+      `SELECT "a/b" FROM t, 'x.csv'`,
+      `SELECT 'a/b' FROM t JOIN u ON t.a = u.a, "x.csv"`,
+      `SELECT 'a/b' FROM t JOIN u USING (a), 'x.csv'`,
+      `SELECT * FROM t WHERE a = 'k' AND b IN (SELECT a FROM 'x.csv')`,
+      `SELECT * FROM t WHERE EXISTS (FROM 'x.csv')`,
+      `SELECT 1 UNION ALL FROM 'x.csv'`,
+      `SELECT 1 UNION ALL TABLE "x.csv"`,
+      `SELECT * FROM (PIVOT 'x.csv' ON a USING sum(b))`,
+      `SELECT * FROM t WHERE a IN (SELECT a FROM (DESC 'x.csv'))`,
+      // nomes que parecem palavras do SQL não escondem a tabela seguinte
+      `SELECT * FROM t set, 'x.csv'`,
+      `SELECT * FROM t values, 'x.csv'`,
+      `SELECT * FROM main.select, 'x.csv'`,
+      `SELECT 1.FROM 'x.csv'`,
+      `SELECT * FROM apelido: 'x.csv'`,
+      // uma função que não é do DuckDB (uma macro, uma extensão) pode abrir o que recebe
+      `SELECT minha_macro('/etc/passwd')`,
+      `SELECT "minha macro"(concat('/etc/', 'passwd'))`,
+      `SELECT '/etc/passwd'.minha_macro()`,
+      `SELECT * FROM json_execute_serialized_sql('{}')`,
+    ])
+      assert.ok(!reads(sql, 'files'), sql);
+  });
+  it('replace() e truncate() como função são leitura', () => {
+    for (const kind of ['postgres', 'mysql', 'sqlite', 'mssql', 'duckdb', 'databricks']) assert.ok(reads("SELECT replace(a, 'x', 'y') FROM t", kind), kind);
+    assert.ok(reads('SELECT truncate(1.234, 2)', 'mysql'));
+    for (const [kind, sql] of [['sqlite', 'WITH a AS (SELECT 1) REPLACE INTO t SELECT * FROM a'], ['mssql', 'SELECT 1 TRUNCATE TABLE t'], ['mysql', 'REPLACE (a) VALUES (1)'], ['postgres', "EXPLAIN ANALYZE SELECT replace(a, 'x', 'y') FROM t"]] as const) assert.ok(!reads(sql, kind), sql);
+  });
   it('SQL Server: comando T-SQL colado num SELECT sem ";" não é leitura', () => {
     for (const sql of ['SELECT 1 KILL 52', 'select 1 shutdown', "select 1 backup database x to disk = 'c:\\x.bak'", "SELECT 1 WAITFOR DELAY '00:01:00'", 'select 1 use master', 'select 1 dbcc freeproccache', 'select 1 deny select on t to x', 'select 1 begin tran', 'select 1 set implicit_transactions on'])
       assert.ok(!reads(sql, 'mssql'), sql);

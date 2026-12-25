@@ -1,3 +1,4 @@
+import { optionalParts } from '../queryTemplate';
 import { tokenize, type Token, type TokenizeOptions } from '../sqlContext';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -72,7 +73,11 @@ export interface AtomOptions extends TokenizeOptions {
  * só (até o fim): o formatador não mexe no que não consegue ler.
  */
 export function atomsOf(text: string, options: AtomOptions = {}): Atom[] {
-  let toks = tokenize(text, options);
+  // um trecho opcional do painel (`[[AND x IN ({{x}})]]`) é uma peça só, lida como um comentário numa linha dele
+  const optional = optionalParts(text, options);
+  let readable = text;
+  for (const p of optional) readable = `${readable.slice(0, p.start)}/*${'-'.repeat(p.end - p.start - 4)}*/${readable.slice(p.end)}`;
+  let toks = tokenize(readable, options);
   let unread: number | undefined;
   const open = toks.findIndex((t) => t.open);
   if (open >= 0) {
@@ -174,6 +179,7 @@ export function atomsOf(text: string, options: AtomOptions = {}): Atom[] {
 
     if (t.kind === 'comment') {
       take('comment', t.end);
+      if (optional.some((p) => p.start === t.start) && out.length > 1) out[out.length - 1]!.lines ||= 1;
     } else if (t.kind === 'word') {
       if (next && STRING_PREFIX.test(c) && next.kind === 'string') take('string', next.end);
       else if (/^u$/i.test(c) && next?.text === '&' && adjacent(i + 1) && /^(?:string|quoted)$/.test(toks[i + 2]!.kind)) take('string', toks[i + 2]!.end);

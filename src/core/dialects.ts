@@ -84,6 +84,9 @@ export const mssqlDialect: SqlDialect = {
   insertDefaults: (table) => `INSERT INTO ${table} DEFAULT VALUES`,
 };
 
+/** Só os literais: o Databricks não tem aba de dados (nem dialeto). Duas aspas seguidas lá são dois textos colados: a aspa vai com barra. */
+export const databricksLiteral = literalWith({ str: (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`, bool: (b) => (b ? 'TRUE' : 'FALSE') });
+
 export const sqliteDialect: SqlDialect = {
   quote: quoteDouble,
   table: (path) => path.map(quoteDouble).join('.'),

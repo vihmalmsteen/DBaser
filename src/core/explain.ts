@@ -1,4 +1,4 @@
-import { tokenize, type TokenizeOptions } from './sqlContext';
+import { tokenize, type Token, type TokenizeOptions } from './sqlContext';
 import type { JsonValue, QueryResult } from './types';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -59,13 +59,23 @@ export function sqlitePlanText(result: QueryResult): string {
 /** Palavras que, em qualquer ponto do comando, mostram que ele escreve (ou trava) dados ou o schema. */
 const WRITES = new Set(['INSERT', 'UPDATE', 'DELETE', 'MERGE', 'DROP', 'CREATE', 'ALTER', 'TRUNCATE', 'GRANT', 'REVOKE', 'REPLACE', 'COPY', 'CALL', 'EXEC', 'EXECUTE', 'INTO', 'LOCK', 'VACUUM', 'REINDEX', 'ATTACH', 'DETACH']);
 
+/** Também são funções de texto e de número (`replace(nome, 'a', 'b')`, `truncate(x, 2)`): seguidas de parêntese, nunca começam uma escrita. */
+const ALSO_FUNCTIONS = new Set(['REPLACE', 'TRUNCATE']);
+
+/** As palavras de um comando (sem comentários, textos e nomes entre aspas), em maiúsculas; sem as que ali são só uma função. */
+export function statementWords(tokens: readonly Token[]): string[] {
+  const code = tokens.filter((t) => t.kind !== 'comment');
+  return code.filter((t, i) => t.kind === 'word' && !(i > 0 && code[i + 1]?.value === '(' && ALSO_FUNCTIONS.has(t.value.toUpperCase()))).map((t) => t.value.toUpperCase());
+}
+
 /**
  * O comando só lê? O EXPLAIN ANALYZE executa de verdade, então só é oferecido para SELECT/WITH sem escrita.
  * É uma checagem de texto: uma função que escreve (`select nextval(...)`) passa, por isso a extensão ainda confirma.
  */
 export function isReadOnlyStatement(sql: string, options: TokenizeOptions = {}): boolean {
-  const words = tokenize(sql, options).filter((t) => t.kind === 'word').map((t) => t.value.toUpperCase());
+  const words = statementWords(tokenize(sql, options));
   if (words.length === 0) return false;
-  if (!['SELECT', 'WITH', 'VALUES', 'TABLE'].includes(words[0]!)) return false;
+  // FROM, PIVOT, UNPIVOT e SUMMARIZE no começo: consultas do DuckDB (`FROM vendas SELECT ano`)
+  if (!['SELECT', 'WITH', 'VALUES', 'TABLE', 'FROM', 'PIVOT', 'UNPIVOT', 'SUMMARIZE'].includes(words[0]!)) return false;
   return !words.some((w) => WRITES.has(w));
 }

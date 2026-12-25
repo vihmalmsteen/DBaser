@@ -42,6 +42,7 @@ O DBaser é um cliente de dados que mora dentro do VS Code. Você tem uma árvor
 - **Uma grade de resultados que não atrapalha.** Virtualizada (dezenas de milhares de linhas não pesam), colunas redimensionáveis e reordenáveis, ordenação, busca com `Ctrl+F`, painel de valor para texto longo e JSON, somas exatas na seleção, copiar em 12 formatos e exportar para CSV, Excel, Parquet, JSON, Markdown, HTML, XML e SQL.
 - **Edite o dado onde você o vê.** Numa aba de tabela (inclusive documentos do MongoDB e chaves do Redis) e direto num resultado de consulta quando é uma leitura simples de uma tabela com a chave primária. Espie a linha para a qual uma chave estrangeira aponta sem sair da grade.
 - **Notebooks.** Arquivos `.dbnb` com células SQL: o resultado abre como a mesma grade interativa logo abaixo da célula, editável, com cronômetro e botão Cancelar para consultas longas. Transforme um resultado em **gráfico** ou **mapa** e alterne entre ele e a tabela.
+- **Painéis.** Gráficos, tabelas e textos dos seus notebooks numa tela só, com filtros alimentados por consultas e atualização automática, num arquivo que dá para versionar.
 - **Diagrama ER.** Layout automático, hover que acende as duas pontas de uma relação, foco na vizinhança e exportação para Mermaid, DDL completo, SVG ou PNG.
 - **Leve os dados de um lado para o outro.** Dump e restauração em SQL sem ferramentas externas, e comparação de dados entre bancos que gera um script para igualar um lado ao outro.
 - **Conecte do seu jeito.** Cole uma string de conexão, descubra conexões nos arquivos `.env`, passe por um túnel SSH.
@@ -159,6 +160,13 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 - Vários comandos numa célula dão uma saída cada, e as saídas prontas ficam na tela enquanto a próxima roda.
 - **Gráficos** do resultado de uma célula: barras, linha, dispersão, KPI, rosca, histograma, Sankey e **mapas** (pontos por latitude e longitude, ou países, UFs e municípios do Brasil pintados por um valor, com contornos que funcionam sem internet). Escolha as colunas e alterne entre tabela e gráfico; a configuração fica gravada no arquivo do notebook.
 - Veja [Notebooks](docs/user-guide.pt-BR.md#notebooks).
+
+### Painéis
+
+- Arquivos `.dbdash` que mostram gráficos, tabelas e textos de células de notebooks. O painel executa as consultas sozinho, sem abrir o notebook.
+- **Filtros** no topo: uma lista com valores que uma consulta devolve, texto, número ou data. No SQL, escreva `[[AND produto IN ({{produto}})]]`; o trecho entre `[[ ]]` sai da consulta quando nada está escolhido.
+- **Atualização automática** a partir de 5 segundos. Um painel só executa o que lê; Python e outros códigos são executados depois que você permite.
+- Veja [Painéis](docs/user-guide.pt-BR.md#painéis).
 
 ### Analisar e mover dados
 

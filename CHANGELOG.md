@@ -23,6 +23,8 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - **Resizable details panel in the ER diagram**: drag its left edge (double-click: default width). The width is kept for the next diagrams.
 - **Charts in notebooks**: **Create chart** in a cell's result draws it as bars, line, scatter, KPI, donut, histogram or Sankey. You choose the columns, a cell can have several charts, and tabs switch between the table and each chart. The configuration is saved in the `.dbnb` file with the query; notebooks with charts use version 3 of the format, which older DBaser versions refuse to open.
 - **Maps in notebooks**, two more chart types. **Point map**: one point per row by latitude and longitude, with size, legend and label. **Region map**: countries, Brazilian states or Brazilian cities colored by a value, recognized by name, abbreviation or code (ISO, IBGE). The outlines come with the extension and work offline. A street background is optional and off by default: it asks before downloading anything (`dbaser.map.streets`), and the server can be changed (`dbaser.map.tileServer`, `dbaser.map.tileAttribution`).
+- **Dashboards** (`.dbdash` files): charts, tables and text from notebook cells on one screen. Add them with the button on each cell or with **New Dashboard…**, then drag and resize the cards. The dashboard runs the queries by itself, without opening the notebook, and can refresh every few seconds. It only runs what reads: Python and cells that read files directly ask once, one by one or all together, and commands that write never run. `dbaser.dashboard.refreshOnOpen` chooses whether it runs when opened, and `dbaser.dashboard.allowWithoutAsking` (off by default) stops the questions.
+- **Dashboard filters**: a list with values returned by a query, text, number or date. In the cell, write `[[AND product IN ({{product}})]]`: DBaser puts the chosen values there, quoted for the database, and leaves out the part between `[[ ]]` when nothing is chosen, as when the cell runs in the notebook.
 
 ### Changed
 
@@ -38,6 +40,8 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - Scripts were split in the wrong place at a `;` after an escaped quote in a MySQL or Databricks `"text"` or a PostgreSQL or DuckDB `E'text'`, and after a quote or a `;` in a MySQL `#` comment.
 - A notebook cell edited and then put back as it was is no longer marked as outdated in the pipeline.
 - Appending from a notebook to a CSV saved by Excel or exported by DBaser left it with mixed line endings, and DBaser could no longer read it; the new lines now end like the ones already in the file.
+- Queries that use `replace()` or `truncate()`, or that start with `FROM`, `PIVOT` or `SUMMARIZE` in DuckDB, were taken for writes: the MCP server asked before running them and EXPLAIN ANALYZE refused them.
+- On DuckDB and Files connections, the MCP server asked before running a query just because a column name or a text had a `/`, as in `"Ticket/Product"` or `'%m/%Y'`. It now asks only when a path is in the place of a table.
 - A Files connection reread after a notebook writes one of its files now also shows the new columns of tables that were already expanded.
 
 ## [0.1.8] - 2026-12-23

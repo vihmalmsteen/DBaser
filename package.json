@@ -56,16 +56,17 @@
     "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/sqlReference.unit.ts && tsx test/format.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/charts.unit.ts && tsx test/maps.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/sqlReference.unit.ts && tsx test/format.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/charts.unit.ts && tsx test/maps.unit.ts && tsx test/queryTemplate.unit.ts && tsx test/dashboard.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
     "test:pipeline": "node esbuild.mjs --tests && node test/integration/runPipeline.mjs",
     "test:folders": "node esbuild.mjs --tests && node test/integration/runFolders.mjs",
     "test:connections": "node esbuild.mjs --tests && node test/integration/runConnections.mjs",
     "test:files": "node esbuild.mjs --tests && node test/integration/runFiles.mjs",
+    "test:dashboard": "node esbuild.mjs --tests && node test/integration/runDashboard.mjs",
     "test:python": "tsx test/python.ts",
     "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
-    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/charts.ts && tsx test/browser/maps.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts && tsx test/browser/erd.ts",
-    "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/sqlReference.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts && tsx test/mcpDb.ts",
+    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/charts.ts && tsx test/browser/maps.ts && tsx test/browser/dashboard.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts && tsx test/browser/erd.ts",
+    "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/sqlReference.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts && tsx test/mcpDb.ts && tsx test/dashboardDb.ts",
     "test:db:down": "docker compose -f test/docker/compose.yml down",
     "docs": "node scripts/docs.mjs",
     "maps": "node scripts/maps.mjs",
@@ -369,6 +370,24 @@
         "icon": "$(cloud-upload)"
       },
       {
+        "command": "dbaser.dashboard.new",
+        "title": "%command.dashboard.new.title%",
+        "category": "DBaser",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "dbaser.dashboard.addCell",
+        "title": "%command.dashboard.addCell.title%",
+        "category": "DBaser",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "dbaser.dashboard.openAsText",
+        "title": "%command.dashboard.openAsText.title%",
+        "category": "DBaser",
+        "icon": "$(go-to-file)"
+      },
+      {
         "command": "dbaser.pipelineObjects.refresh",
         "title": "%command.pipelineObjects.refresh.title%",
         "category": "DBaser",
@@ -470,6 +489,11 @@
         "category": "DBaser"
       }
     ],
+    "configurationDefaults": {
+      "workbench.diffEditorAssociations": {
+        "*.dbdash": "default"
+      }
+    },
     "customEditors": [
       {
         "viewType": "dbaser.file",
@@ -502,6 +526,16 @@
           },
           {
             "filenamePattern": "*.ndjson"
+          }
+        ]
+      },
+      {
+        "viewType": "dbaser.dashboard",
+        "displayName": "%customEditor.dashboard.displayName%",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.dbdash"
           }
         ]
       }
@@ -773,6 +807,11 @@
       ],
       "editor/title": [
         {
+          "command": "dbaser.dashboard.openAsText",
+          "when": "activeCustomEditorId == dbaser.dashboard",
+          "group": "1_dbaser@1"
+        },
+        {
           "command": "dbaser.runQuery",
           "when": "dbaser.isQueryEditor",
           "group": "navigation@1"
@@ -837,6 +876,17 @@
           "command": "dbaser.notebook.addWriteCell",
           "when": "notebookType == dbaser-notebook && notebookCellType == code",
           "group": "inline/cell@10"
+        },
+        {
+          "command": "dbaser.dashboard.addCell",
+          "when": "notebookType == dbaser-notebook",
+          "group": "inline/cell@11"
+        }
+      ],
+      "file/newFile": [
+        {
+          "command": "dbaser.dashboard.new",
+          "group": "notebook"
         }
       ],
       "commandPalette": [
@@ -855,6 +905,14 @@
         {
           "command": "dbaser.notebook.addWriteCell",
           "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.dashboard.addCell",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.dashboard.openAsText",
+          "when": "activeCustomEditorId == dbaser.dashboard"
         },
         {
           "command": "dbaser.refreshConnection",
@@ -1197,6 +1255,17 @@
           "default": true,
           "description": "%config.csv.bom.description%"
         },
+        "dbaser.dashboard.refreshOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.dashboard.refreshOnOpen.description%"
+        },
+        "dbaser.dashboard.allowWithoutAsking": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "%config.dashboard.allowWithoutAsking.description%"
+        },
         "dbaser.map.streets": {
           "type": "boolean",
           "default": false,
@@ -1339,6 +1408,12 @@
           "DBaser Write"
         ],
         "configuration": "./media/write-language.json"
+      },
+      {
+        "id": "json",
+        "extensions": [
+          ".dbdash"
+        ]
       }
     ],
     "grammars": [
@@ -1346,6 +1421,13 @@
         "language": "dbaser-write",
         "scopeName": "source.dbaser-write",
         "path": "./media/write.tmLanguage.json"
+      },
+      {
+        "scopeName": "source.sql.dbaser-filters",
+        "path": "./media/filters.tmLanguage.json",
+        "injectTo": [
+          "source.sql"
+        ]
       }
     ],
     "mcpServerDefinitionProviders": [

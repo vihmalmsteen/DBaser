@@ -1,0 +1,464 @@
+// Painéis (.dbdash) DENTRO do VS Code (npm run test:dashboard): um painel que aponta para células de um notebook fechado executa as consultas
+// sozinho e desenha de verdade; filtros executam só o que depende deles; atualização automática; o que não é leitura não roda ou pergunta;
+// mudar o painel é editar o arquivo (desfazer, salvar); mudar o notebook chega ao painel. Exceção lançada = teste falhou.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import * as vscode from 'vscode';
+import pkg from '../../package.json';
+import type { DashboardFile } from '../../src/core/dashboard';
+import type { NotebookFile } from '../../src/core/notebook';
+import { Dashboards, type DashboardPanel } from '../../src/extension/dashboard';
+import type { DbaserApi } from '../../src/extension/extension';
+import { reachable } from '../helpers';
+
+const step = (msg: string) => console.log(`  ✔ ${msg}`);
+type S = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+async function waitFor<T>(what: string, probe: () => T | undefined | false | Promise<T | undefined | false>, ms = 20_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await probe();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`Timeout esperando: ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+const VENDAS = 'SELECT mes, produto, total FROM venda WHERE total > 0 [[AND produto IN ({{produto}})]] [[AND mes >= {{desde}}]] ORDER BY id';
+const BAR = { id: 'g1', type: 'bar', title: 'Vendas por mês', fields: { x: 'mes', y: ['total'], series: 'produto' } };
+const KPI = { id: 'g2', type: 'kpi', title: 'Receita', fields: { value: 'soma' } };
+
+export async function run(): Promise<void> {
+  const api = (await vscode.extensions.getExtension(`${pkg.publisher}.${pkg.name}`)!.activate()) as DbaserApi;
+  const { dashboards, manager } = api;
+  const dir = mkdtempSync(join(tmpdir(), 'dbaser-dash-'));
+  mkdirSync(join(dir, 'notebooks'));
+  const python = process.env.DBASER_TEST_PYTHON;
+  if (python) await vscode.workspace.getConfiguration('dbaser').update('python.path', python, vscode.ConfigurationTarget.Global);
+  const win = vscode.window as unknown as Record<string, unknown>;
+  const { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage } = win;
+  const errors: string[] = [];
+  win.showErrorMessage = async (message: string) => void errors.push(message);
+
+  const sqlite = join(dir, 'loja.sqlite');
+  const db = new DatabaseSync(sqlite);
+  db.exec("CREATE TABLE venda(id INTEGER PRIMARY KEY, mes TEXT, produto TEXT, total INTEGER); INSERT INTO venda(mes, produto, total) VALUES ('2026-01', 'café', 10), ('2026-01', 'pão', 5), ('2026-02', 'café', 20), ('2026-02', 'pão d''água', 7)");
+  const loja = await manager.add({ name: 'loja', kind: 'sqlite', options: { path: sqlite } });
+  const conn = { id: loja.id, name: 'loja' };
+
+  const notebook: NotebookFile = {
+    connection: conn,
+    cells: [
+      { type: 'markdown', id: 'intro', language: 'markdown', source: '# Vendas\n\nDo time de **dados**.' },
+      { type: 'code', id: 'vendas', language: 'sql', name: 'vendas', source: VENDAS, charts: [BAR] },
+      { type: 'code', id: 'soma', language: 'sql', connection: 'local', name: 'resumo', source: 'SELECT sum(total) AS soma FROM vendas', charts: [KPI] },
+      { type: 'code', id: 'produtos', language: 'sql', name: 'produtos', source: 'SELECT DISTINCT produto FROM venda ORDER BY 1' },
+      { type: 'code', id: 'apaga', language: 'sql', source: 'DELETE FROM venda' },
+      { type: 'code', id: 'py', language: 'python', name: 'dobro', source: 'dobro = [{"dobro": 42}]\ndobro' },
+      { type: 'code', language: 'sql', name: 'sem_id', source: 'SELECT count(*) AS n FROM venda' },
+    ],
+  } as NotebookFile;
+  const nbPath = join(dir, 'notebooks', 'vendas.dbnb');
+  const saveNotebook = (nb = notebook) => writeFileSync(nbPath, JSON.stringify({ dbaser: 3, ...nb }));
+  saveNotebook();
+  const ref = (cell: string) => ({ notebook: 'notebooks/vendas.dbnb', cell });
+  const first: DashboardFile = {
+    cards: [
+      { id: 'k0', show: 'text', ...ref('intro'), x: 0, y: 0, w: 12, h: 2 },
+      { id: 'k1', show: 'chart', ...ref('vendas'), chart: 'g1', x: 0, y: 2, w: 6, h: 8 },
+      { id: 'k2', show: 'chart', ...ref('soma'), chart: 'g2', x: 6, y: 2, w: 3, h: 4 },
+      { id: 'k3', show: 'table', ...ref('vendas'), x: 6, y: 6, w: 6, h: 8 },
+    ],
+    filters: [{ name: 'produto', label: 'Produto', type: 'list', from: ref('produtos'), multiple: true }],
+  };
+  const dashPath = join(dir, 'vendas.dbdash');
+  const uri = vscode.Uri.file(dashPath);
+  writeFileSync(dashPath, JSON.stringify({ dashboard: 1, ...first }));
+  const onDisk = () => JSON.parse(readFileSync(dashPath, 'utf8')) as DashboardFile;
+
+  const panelOf = (u = uri) => dashboards.list().find((p) => p.document.uri.toString() === u.toString());
+  const states: S[] = [];
+  const open = async (u = uri) => {
+    await vscode.commands.executeCommand('vscode.openWith', u, Dashboards.viewType);
+    const p = await waitFor('o painel abrir', () => panelOf(u));
+    p.panel.webview.onDidReceiveMessage((m: S) => { if (m.type === 'test:state') states.push(m); });
+    return p;
+  };
+  /** O que está desenhado na página de verdade. */
+  const screen = async (p: DashboardPanel): Promise<S> => {
+    const n = states.length;
+    await p.panel.webview.postMessage({ type: '__test' });
+    await waitFor('a página responder', () => states.length > n);
+    return states.at(-1)!;
+  };
+  /** Espera a página chegar a um estado. */
+  const until = async (p: DashboardPanel, what: string, ok: (s: S) => unknown, ms?: number): Promise<S> => {
+    let last: S = {};
+    return waitFor(what, async () => { last = await screen(p); return ok(last) ? last : undefined; }, ms).catch((e: Error) => { throw new Error(`${e.message}; na tela: ${JSON.stringify(last)}`); });
+  };
+  const cellOf = (p: DashboardPanel, id: string) => p.run.cell('notebooks/vendas.dbnb', id);
+  const rows = (p: DashboardPanel, id: string) => cellOf(p, id).shown?.result.rows;
+  const card = (s: S, id: string): S => (s.cards as S[]).find((c) => c.id === id) ?? {};
+
+  try {
+    // ---- abre e executa, com o notebook fechado ----
+    const p = await open();
+    let s = await until(p, 'os cartões desenhados', (x) => card(x, 'k1').chart && card(x, 'k2').chart && card(x, 'k3').rows > 0);
+    assert.deepEqual(s.cards.map((c: S) => [c.id, c.title, c.state]), [['k0', 'Text', 'ok'], ['k1', 'Vendas por mês', 'ok'], ['k2', 'Receita', 'ok'], ['k3', 'vendas', 'ok']]);
+    assert.match(card(s, 'k0').text, /<h1>Vendas<\/h1>/);
+    assert.match(card(s, 'k0').text, /<strong>dados<\/strong>/);
+    assert.deepEqual(s.refused, [], 'a política de segurança da página não barrou nada');
+    assert.equal(rows(p, 'vendas')!.length, 4);
+    assert.deepEqual(rows(p, 'soma'), [[42]].map((r) => r.map((v) => (typeof rows(p, 'soma')![0]![0] === 'string' ? String(v) : v))));
+    assert.equal(cellOf(p, 'apaga').state, 'idle', 'só roda o que os cartões e os filtros usam');
+    assert.equal(vscode.workspace.notebookDocuments.length, 0, 'sem abrir o notebook');
+    assert.equal(manager.status(loja.id), 'disconnected', 'nem a sessão que a pessoa usa');
+    assert.equal(p.document.isDirty, false);
+    step('abre um painel de um notebook fechado: gráficos, tabela e texto desenhados, cada consulta uma vez');
+
+    // ---- filtros: opções pela consulta, e só o que depende deles roda de novo ----
+    assert.deepEqual(p.run.options('produto').items.map((o) => o.value), ['café', 'pão', "pão d'água"]);
+    const before = cellOf(p, 'produtos').at;
+    await p.receive({ type: 'filter', name: 'produto', values: ['café', "pão d'água"] });
+    await p.run.settled();
+    assert.deepEqual(rows(p, 'vendas')!.map((r) => r[1]), ['café', 'café', "pão d'água"]);
+    assert.equal(Number(rows(p, 'soma')![0]![0]), 37, 'o que usa o resultado filtrado também muda');
+    assert.equal(cellOf(p, 'produtos').at, before, 'a célula das opções não rodou de novo');
+    assert.equal(p.document.isDirty, false, 'escolher num filtro não muda o arquivo');
+    s = await until(p, 'o filtro na tela', (x) => x.filters[0]?.shown === "café, pão d'água");
+    await p.receive({ type: 'filter', name: 'produto', values: ["x' OR '1'='1"] });
+    await p.run.settled();
+    assert.equal(rows(p, 'vendas')!.length, 0, 'um valor nunca vira comando');
+    await p.receive({ type: 'filter', name: 'produto', values: [] });
+    await p.run.settled();
+    assert.equal(rows(p, 'vendas')!.length, 4);
+    step('filtro de lista: opções vindas de uma célula, vários valores, e só executa o que depende dele');
+
+    // ---- criar um filtro pela tela, com uma célula que ainda não tem id ----
+    const sent: S[] = [];
+    p.onSend = (m) => sent.push(m);
+    assert.deepEqual(p.run.cited(), ['desde']);
+    await p.receive({ type: 'filter:cells' });
+    const offered = sent.find((m) => m.type === 'filter:cells')!.cells as S[];
+    assert.deepEqual(offered.map((c) => c.label), ['vendas', 'resumo', 'produtos', '', 'dobro', 'sem_id']);
+    await p.receive({ type: 'filter:probe', notebook: offered[5]!.notebook, index: offered[5]!.index });
+    assert.deepEqual(sent.find((m) => m.type === 'filter:columns')!.columns.map((c: S) => c.name), ['n']);
+    await p.receive({ type: 'filter:save', filter: { name: 'desde', type: 'list', from: { notebook: offered[5]!.notebook, index: offered[5]!.index }, value: 'n' } });
+    assert.ok(sent.some((m) => m.type === 'filter:saved'));
+    const given = (JSON.parse(readFileSync(nbPath, 'utf8')) as NotebookFile).cells[6]!.id;
+    assert.match(given!, /^[A-Za-z0-9_-]{1,64}$/, 'a célula ganhou um id no arquivo do notebook');
+    await waitFor('o filtro no painel', () => p.file.filters.length === 2);
+    assert.equal(p.file.filters[1]!.from!.cell, given);
+    await p.receive({ type: 'filter:save', filter: { name: 'PRODUTO', type: 'text' } });
+    assert.match(sent.filter((m) => m.type === 'filter:problem').at(-1)!.message, /already a filter named PRODUTO/);
+    await p.receive({ type: 'filter:save', original: 'desde', filter: { name: 'desde', label: 'Desde', type: 'text' } });
+    await waitFor('o filtro mudar', () => p.file.filters[1]?.type === 'text');
+    await p.receive({ type: 'filter', name: 'desde', values: ['2026-02'] });
+    await p.run.settled();
+    assert.equal(rows(p, 'vendas')!.length, 2);
+    await p.receive({ type: 'filter:default' });
+    await waitFor('o padrão', () => JSON.stringify(p.file.filters[1]!.default) === '["2026-02"]');
+    assert.equal(p.document.isDirty, true);
+    assert.ok(await p.document.save());
+    assert.deepEqual(onDisk().filters.map((f) => [f.name, f.default]), [['produto', undefined], ['desde', ['2026-02']]]);
+    step('filtro criado pela tela: colunas da célula, id gravado no notebook, nome repetido recusado, valor padrão no arquivo');
+
+    // ---- mover é editar o arquivo: desfaz, refaz e salva como qualquer texto ----
+    await p.receive({ type: 'layout', cards: [{ id: 'k2', x: 9, y: 2, w: 3, h: 400 }] });
+    await waitFor('o arquivo mudar', () => p.file.cards[2]!.x === 9);
+    assert.equal(p.file.cards[2]!.h, 60, 'os limites do arquivo valem para o que vem da tela');
+    const undone = () => p.file.cards[2]!.x === 6 && p.file.cards[2]!.h === 4;
+    for (let i = 0; i < 5 && !undone(); i++) {
+      // numa janela sem o foco do sistema (várias suítes ao mesmo tempo), ele pode estar em outra parte do VS Code
+      p.panel.reveal();
+      await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+      await vscode.commands.executeCommand('undo');
+      await waitFor('desfazer', undone, 3000).catch(() => undefined);
+    }
+    assert.ok(undone(), 'Ctrl+Z desfaz');
+    assert.equal(p.document.isDirty, false);
+    step('mover um cartão muda o arquivo, e Ctrl+Z desfaz');
+
+    // ---- atualização automática ----
+    await p.receive({ type: 'interval', seconds: 5 });
+    await waitFor('o intervalo', () => p.file.refresh === 5);
+    db.exec("INSERT INTO venda(mes, produto, total) VALUES ('2026-03', 'leite', 100)");
+    await waitFor('o painel se atualizar sozinho', () => rows(p, 'vendas')?.length === 3, 12_000);
+    assert.equal(p.run.options('produto').items.length, 4, 'as opções do filtro também');
+    await p.run.settled();
+    await until(p, 'a tela', (x) => !x.busy);
+    // escondido, para; de volta à vista, atualiza
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ content: 'x' }));
+    assert.equal(p.panel.visible, false);
+    db.exec("INSERT INTO venda(mes, produto, total) VALUES ('2026-03', 'suco', 1)");
+    await new Promise((r) => setTimeout(r, 6500));
+    assert.equal(rows(p, 'vendas')!.length, 3, 'uma aba escondida não consulta o banco');
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    await waitFor('voltar a atualizar', () => rows(p, 'vendas')!.length === 4, 12_000);
+    await until(p, 'a página de volta, com os dados', (x) => card(x, 'k1').chart && card(x, 'k3').rows > 0);
+    win.showInputBox = async () => '2m';
+    await p.receive({ type: 'interval', seconds: 'ask' });
+    await waitFor('outro intervalo', () => p.file.refresh === 120);
+    await p.receive({ type: 'interval', seconds: 0 });
+    await waitFor('sem intervalo', () => p.file.refresh === undefined);
+    step('atualização automática: repete as consultas, para com a aba escondida e volta com ela');
+
+    // ---- o que o painel não executa, e o que pergunta ----
+    const total = () => (db.prepare('SELECT count(*) AS n FROM venda').get() as { n: number }).n;
+    const count = total();
+    await dashboards.put(uri, vscode.Uri.file(nbPath), [{ show: 'table', cell: 'apaga', label: '', detail: '' }, { show: 'table', cell: 'py', label: '', detail: '' }]);
+    s = await until(p, 'os dois avisos', (x) => (x.cards as S[]).filter((c) => c.state === 'refused' || c.state === 'ask').length === 2);
+    assert.deepEqual([cellOf(p, 'apaga').state, cellOf(p, 'py').state], ['refused', 'ask']);
+    assert.equal(total(), count, 'um painel não grava');
+    const pyCard = p.file.cards.find((c) => c.cell === 'py')!.id;
+    let asked = '';
+    let buttons: string[] = [];
+    p.onAsk = (detail, all) => { asked = detail; buttons = all; return undefined; };
+    await p.receive({ type: 'allow', id: pyCard });
+    assert.match(asked, /dobro — It is Python code\.\ndobro = /);
+    assert.deepEqual(buttons, ['Allow', 'Always Allow', 'Open Notebook']);
+    assert.equal(cellOf(p, 'py').state, 'ask');
+    p.onAsk = () => 'Allow';
+    await p.receive({ type: 'allow', id: pyCard });
+    await waitFor('o Python rodar', () => ['ok', 'error'].includes(cellOf(p, 'py').state), 60_000);
+    assert.deepEqual([cellOf(p, 'py').message, rows(p, 'py')?.map((r) => r.map(Number))], [undefined, [[42]]]);
+    step('o que grava não roda num painel; Python roda depois que a pessoa autoriza');
+
+    // ---- muitas células esperando: todas de uma vez, ou nunca mais perguntar ----
+    const csv = join(dir, 'extra.csv').replaceAll('\\', '/');
+    writeFileSync(csv, 'n\n1\n2\n');
+    const askPath = join(dir, 'pede.dbnb');
+    const askCells = [
+      { type: 'code', id: 'a1', language: 'sql', connection: 'local', name: 'arquivo', source: `SELECT * FROM '${csv}'` },
+      { type: 'code', id: 'a2', language: 'sql', connection: 'local', name: 'soma_arquivo', source: `SELECT sum(n) AS s FROM read_csv('${csv}')` },
+      { type: 'code', id: 'a3', language: 'sql', connection: 'local', name: 'usa', source: 'SELECT count(*) AS q FROM arquivo' },
+      // uma barra no nome de uma coluna ou num texto não é um arquivo
+      { type: 'code', id: 'barra', language: 'sql', connection: 'local', name: 'barra', source: `SELECT replace("a/b", '/', '-') AS x FROM (SELECT 'c/d' AS "a/b") WHERE "a/b" <> 'e/f.csv'` },
+      { type: 'code', id: 'grava', language: 'sql', connection: 'local', name: 'grava', source: `COPY (SELECT 1) TO '${csv}'` },
+    ];
+    const saveAsks = () => writeFileSync(askPath, JSON.stringify({ dbaser: 3, cells: askCells }));
+    saveAsks();
+    const askDash = join(dir, 'pede.dbdash');
+    writeFileSync(askDash, JSON.stringify({ dashboard: 1, cards: askCells.map((c, i) => ({ id: c.id, show: 'table', notebook: 'pede.dbnb', cell: c.id, x: (i % 3) * 4, y: Math.floor(i / 3) * 8, w: 4, h: 8 })) }));
+    const pa = await open(vscode.Uri.file(askDash));
+    const askState = () => askCells.map((c) => pa.run.cell('pede.dbnb', c.id).state);
+    await until(pa, 'o aviso no topo', (x) => !x.busy && x.asking === '2 cells are waiting for your permission to run.');
+    assert.deepEqual(askState(), ['ask', 'ask', 'ask', 'ok', 'refused']);
+    const seen: { detail: string; buttons: string[] }[] = [];
+    const answers: (string | undefined)[] = ['Allow All (2)…', undefined, 'Allow All'];
+    pa.onAsk = (detail, all) => { seen.push({ detail, buttons: all }); return answers.shift(); };
+    await pa.receive({ type: 'allow', id: 'a2' });
+    assert.deepEqual(seen.map((x) => x.buttons), [['Allow', 'Allow All (2)…', 'Open Notebook'], ['Allow All', 'Always Allow']], 'do cartão dá para passar para todas');
+    assert.ok(!seen[0]!.detail.includes('arquivo — ') || seen[0]!.detail.includes('soma_arquivo — '));
+    assert.ok(seen[1]!.detail.includes("arquivo — It reads files") && seen[1]!.detail.includes('soma_arquivo — It reads files') && seen[1]!.detail.includes('SELECT sum(n)'), seen[1]!.detail);
+    assert.deepEqual(askState(), ['ask', 'ask', 'ask', 'ok', 'refused'], 'desistir não permite nada');
+    await pa.receive({ type: 'allowAll' });
+    await waitFor('tudo rodar', () => !pa.run.busy && askState().join() === 'ok,ok,ok,ok,refused');
+    await until(pa, 'o aviso sair', (x) => x.asking === undefined);
+    // o código mudou: pergunta de novo, e desta vez a pessoa liga a configuração
+    askCells[1]!.source += ' WHERE n > 1';
+    saveAsks();
+    await until(pa, 'pedir de novo', (x) => !x.busy && x.asking === '1 cell is waiting for your permission to run.');
+    const always = () => vscode.workspace.getConfiguration('dbaser').inspect<boolean>('dashboard.allowWithoutAsking');
+    pa.onAsk = (_detail, all) => all.find((b) => b === 'Always Allow');
+    await pa.receive({ type: 'allowAll' });
+    await waitFor('rodar sem perguntar', () => !pa.run.busy && askState().join() === 'ok,ok,ok,ok,refused');
+    assert.deepEqual([always()?.globalValue, always()?.workspaceValue], [true, undefined]);
+    const sum = () => String(pa.run.cell('pede.dbnb', 'a2').shown?.result.rows[0]?.[0]);
+    assert.equal(sum(), '2');
+    askCells[1]!.source = askCells[1]!.source.replace('n > 1', 'n > 0');
+    saveAsks();
+    await waitFor('o código novo rodar sem perguntar', () => !pa.run.busy && sum() === '3');
+    await vscode.workspace.getConfiguration('dbaser').update('dashboard.allowWithoutAsking', undefined, vscode.ConfigurationTarget.Global);
+    await pa.receive({ type: 'refresh' });
+    await waitFor('desligada, volta a perguntar', () => !pa.run.busy && askState().join() === 'ok,ask,ok,ok,refused');
+    assert.equal(readFileSync(csv, 'utf8'), 'n\n1\n2\n', 'e o que grava nunca rodou');
+    pa.panel.dispose();
+    await vscode.commands.executeCommand('vscode.openWith', uri, Dashboards.viewType);
+    step('permissões: todas de uma vez (do aviso no topo ou de um cartão), de novo se o código muda, e a configuração que não pergunta');
+
+    // ---- escrever uma consulta com filtros: as cores e o autocomplete não param no trecho ----
+    const EXCERPT = `WITH a AS (\n  SELECT * FROM venda WHERE total > 0\n  [[AND produto IN ({{produto}})]]\n)\nSELECT count(*) FROM a JOIN venda v ON v.mes = a.mes\nWHERE a.mes LIKE 'x%' [[AND v.produto LIKE '%{{busca}}%']]\nGROUP BY v.`;
+    const sqlPath = join(dir, 'cores.sql');
+    writeFileSync(sqlPath, `${EXCERPT}mes\nHAVING count(*) > 1;\n`);
+    const tokens = await vscode.commands.executeCommand<{ c: string; t: string }[]>('_workbench.captureSyntaxTokens', vscode.Uri.file(sqlPath));
+    const scopeOf = (text: string) => tokens.filter((x) => x.c.trim() === text).map((x) => x.t).join('\n');
+    for (const word of ['JOIN', 'GROUP BY', 'HAVING']) assert.match(scopeOf(word), /keyword/, `${word}: ${JSON.stringify(tokens.slice(0, 40))}`);
+    assert.match(scopeOf('produto'), /variable\.parameter\.dbaser-filter/);
+    assert.match(scopeOf('busca'), /string.*variable\.parameter\.dbaser-filter/);
+    assert.ok(!tokens.some((x) => x.t.includes('text.bracketed')));
+    const typing = join(dir, 'escreve.dbnb');
+    writeFileSync(typing, JSON.stringify({ dbaser: 3, connection: conn, cells: [EXCERPT, `${EXCERPT}mes, coalesce(v.mes, `].map((source) => ({ type: 'code', language: 'sql', source })) }));
+    const written = await vscode.workspace.openNotebookDocument(vscode.Uri.file(typing));
+    const doc = (i: number) => written.cellAt(i).document;
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc(0).uri, doc(0).positionAt(EXCERPT.length));
+    assert.deepEqual(list.items.map((i) => (typeof i.label === 'string' ? i.label : i.label.label)).slice(0, 4), ['id', 'mes', 'produto', 'total']);
+    const help = await vscode.commands.executeCommand<vscode.SignatureHelp>('vscode.executeSignatureHelpProvider', doc(1).uri, doc(1).positionAt(doc(1).getText().length));
+    assert.match(help.signatures[0]!.label.toLowerCase(), /coalesce/);
+    assert.equal(help.activeParameter ?? help.signatures[0]!.activeParameter, 1);
+    step('consulta com filtros: cores, autocomplete e parâmetros continuam depois do trecho, dentro e fora de uma CTE');
+
+    // ---- mudar o notebook chega ao painel ----
+    const nb = await vscode.workspace.openNotebookDocument(vscode.Uri.file(nbPath));
+    await vscode.window.showNotebookDocument(nb, { viewColumn: vscode.ViewColumn.Beside });
+    const stamp = cellOf(p, 'produtos').at;
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(nb.cellAt(1).document.uri, new vscode.Range(0, 0, 99, 0), VENDAS.replace('total > 0', 'total > 6'));
+    edit.replace(nb.cellAt(0).document.uri, new vscode.Range(0, 0, 0, 99), '# Vendas novas');
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await until(p, 'o texto acompanhar', (x) => /Vendas novas/.test(card(x, 'k0').text));
+    assert.equal(rows(p, 'vendas')!.length, 4, 'a consulta espera o notebook ser salvo');
+    assert.ok(await nb.save());
+    await waitFor('a consulta nova', () => rows(p, 'vendas')!.length === 3 && !p.run.busy);
+    assert.equal(cellOf(p, 'produtos').at, stamp, 'só a célula que mudou (e quem a usa) rodou');
+    step('notebook editado: textos na hora, consultas quando ele é salvo, e só as que mudaram');
+
+    // ---- o botão da célula ----
+    const titles: string[] = [];
+    win.showQuickPick = async (items: S[], o: S) => {
+      titles.push(o.title);
+      return o.canPickMany ? items.filter((i) => i.piece.show === 'table') : items.find((i) => i.uri?.toString() === uri.toString()) ?? items[0];
+    };
+    win.showInformationMessage = async (message: string) => void titles.push(message);
+    const cards = p.file.cards.length;
+    await vscode.commands.executeCommand('dbaser.dashboard.addCell', nb.cellAt(2));
+    await waitFor('o cartão novo', () => p.file.cards.length === cards + 1);
+    assert.deepEqual(titles, ['What goes on the dashboard?', 'Which dashboard?', '1 card added to vendas.dbdash.']);
+    assert.deepEqual([p.file.cards.at(-1)!.show, p.file.cards.at(-1)!.cell], ['table', 'soma']);
+    const other = join(dir, 'notebooks', 'outro.dbdash');
+    win.showQuickPick = async (items: S[], o: S) => (o.canPickMany ? [items[0]] : items.at(-1));
+    win.showSaveDialog = async () => vscode.Uri.file(other);
+    await vscode.commands.executeCommand('dbaser.dashboard.addCell', nb.cellAt(1));
+    const p2 = await waitFor('o painel novo aberto', () => panelOf(vscode.Uri.file(other)));
+    assert.deepEqual(p2.file.cards.length === 0 ? JSON.parse(readFileSync(other, 'utf8')).cards.map((c: S) => [c.show, c.chart, c.notebook]) : p2.file.cards.map((c) => [c.show, c.chart, c.notebook]), [['chart', 'g1', 'vendas.dbnb']]);
+    await waitFor('o painel novo executar', () => p2.run.cell('vendas.dbnb', 'vendas').state === 'ok');
+    p2.panel.dispose();
+    step('o botão da célula: põe num painel que já existe, ou cria um');
+
+    // ---- cartão: trocar de gráfico, renomear, remover; exportar ----
+    await p.receive({ type: 'show', id: 'k3', chart: 'g1' });
+    win.showInputBox = async () => ' Meu título ';
+    await p.receive({ type: 'title', id: 'k3' });
+    await p.receive({ type: 'remove', id: 'k0' });
+    await waitFor('o arquivo', () => p.file.cards.every((c) => c.id !== 'k0'));
+    assert.deepEqual([p.file.cards.find((c) => c.id === 'k3')!.chart, p.file.cards.find((c) => c.id === 'k3')!.title], ['g1', 'Meu título']);
+    await until(p, 'o gráfico no lugar da tabela', (x) => card(x, 'k3').chart && card(x, 'k3').title === 'Meu título');
+    const out = join(dir, 'saida.csv');
+    win.showSaveDialog = async () => vscode.Uri.file(out);
+    win.showQuickPick = async (items: S[]) => items.find((i) => /csv/i.test(JSON.stringify(i))) ?? items[0];
+    await p.receive({ type: 'card', id: 'k1', message: { type: 'export', format: 'csv' } });
+    await waitFor('o arquivo exportado', () => existsSync(out));
+    assert.match(readFileSync(out, 'utf8'), /mes.produto.total/);
+    step('cartão: trocar pelo gráfico da célula, renomear, remover e exportar');
+
+    // ---- o arquivo do painel mudou por fora, ou pela metade ----
+    assert.ok(await p.document.save());
+    const good = readFileSync(dashPath, 'utf8');
+    const full = new vscode.Range(0, 0, 9999, 0);
+    const half = new vscode.WorkspaceEdit();
+    half.replace(uri, full, good.slice(0, good.length - 10));
+    await vscode.workspace.applyEdit(half);
+    await until(p, 'a explicação', (x) => /not valid JSON/.test(x.problem ?? ''));
+    const at = cellOf(p, 'vendas').at;
+    const fixed = new vscode.WorkspaceEdit();
+    fixed.replace(uri, full, good);
+    await vscode.workspace.applyEdit(fixed);
+    await until(p, 'os cartões de volta', (x) => !x.problem && card(x, 'k1').chart);
+    assert.equal(cellOf(p, 'vendas').at, at, 'sem executar de novo');
+    step('JSON pela metade: explica, e volta sem consultar de novo');
+
+    // ---- a célula ou o notebook sumiu ----
+    await vscode.commands.executeCommand('workbench.action.focusSecondEditorGroup');
+    const cut = new vscode.WorkspaceEdit();
+    cut.set(nb.uri, [vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(2, 3))]);
+    await vscode.workspace.applyEdit(cut);
+    await until(p, 'o aviso da célula', (x) => /no longer in the notebook vendas\.dbnb/.test(card(x, 'k2').message ?? ''));
+    assert.ok(await nb.save());
+    await vscode.commands.executeCommand('workbench.action.closeEditorsInOtherGroups').then(undefined, () => undefined);
+    step('célula apagada do notebook: o cartão diz');
+
+    // ---- num servidor (PostgreSQL do test:db, se estiver de pé): sessões paralelas e só de leitura, e interromper ----
+    if (await reachable(55432)) {
+      const pg = await manager.add({ name: 'pg', kind: 'postgres', options: { host: '127.0.0.1', port: '55432', user: 'postgres', database: 'dbaser', ssl: 'prefer' }, secrets: { password: 'dbaser' } });
+      const cells = [
+        ...[1, 2, 3].map((i) => ({ type: 'code', id: `s${i}`, language: 'sql', name: `s${i}`, source: `SELECT pg_backend_pid() AS pid, current_setting('default_transaction_read_only') AS so_le, (SELECT count(*) FROM generate_series(1, 4000000)) AS n` })),
+        { type: 'code', id: 'lenta', language: 'sql', name: 'lenta', source: 'SELECT count(*) AS n FROM generate_series(1, 100000) a, generate_series(1, 100000) b [[WHERE a.a = {{x}}]]' },
+        { type: 'code', id: 'esquema', language: 'sql', name: 'esquema', source: 'SET search_path TO pg_catalog; SHOW search_path' },
+        { type: 'code', id: 'depois', language: 'sql', name: 'depois', source: 'SHOW search_path' },
+        { type: 'code', id: 'seq', language: 'sql', name: 'seq', source: `SELECT nextval('dbaser_dash_seq') AS n, current_setting('default_transaction_read_only') AS so_le` },
+      ];
+      writeFileSync(join(dir, 'pg.dbnb'), JSON.stringify({ dbaser: 3, connection: { id: pg.id, name: 'pg' }, cells }));
+      const at = (id: string, i: number) => ({ id, show: 'table', notebook: 'pg.dbnb', cell: id, x: (i % 3) * 4, y: 0, w: 4, h: 8 });
+      const pgPath = join(dir, 'pg.dbdash');
+      writeFileSync(pgPath, JSON.stringify({ dashboard: 1, cards: ['s1', 's2', 's3'].map(at) }));
+      const q = await open(vscode.Uri.file(pgPath));
+      const run = (id: string) => q.run.cell('pg.dbnb', id);
+      await waitFor('as três consultas', () => ['s1', 's2', 's3'].every((c) => run(c).state === 'ok')).catch((e: Error) => { throw new Error(`${e.message}: ${['s1', 's2', 's3'].map((c) => `${run(c).state} ${run(c).message}`).join('; ')}`); });
+      const got = ['s1', 's2', 's3'].map((c) => run(c).shown!.result.rows[0]!);
+      assert.equal(new Set(got.map((r) => r[0])).size, 3, 'cada uma numa sessão, ao mesmo tempo');
+      assert.deepEqual(got.map((r) => r[1]), ['on', 'on', 'on'], 'no modo só leitura do banco');
+      await dashboards.put(q.document.uri, vscode.Uri.file(join(dir, 'pg.dbnb')), [{ show: 'table', cell: 'lenta', label: '', detail: '' }]);
+      await waitFor('a consulta demorada começar', () => run('lenta').state === 'running');
+      await new Promise((r) => setTimeout(r, 300));
+      const began = Date.now();
+      await q.receive({ type: 'stop' });
+      await waitFor('parar', () => !q.run.busy, 5000);
+      assert.ok(Date.now() - began < 4000);
+      assert.deepEqual([run('lenta').state, run('lenta').message, run('s1').state], ['error', 'Stopped.', 'ok']);
+      await q.receive({ type: 'remove', id: q.file.cards.at(-1)!.id });
+      for (const cell of ['esquema', 'depois']) {
+        await dashboards.put(q.document.uri, vscode.Uri.file(join(dir, 'pg.dbnb')), [{ show: 'table', cell, label: '', detail: '' }]);
+        await waitFor(cell, () => run(cell).state === 'ok' || run(cell).state === 'error');
+      }
+      assert.match(String(run('esquema').shown?.result.rows[0]![0]), /pg_catalog/, run('esquema').message);
+      assert.doesNotMatch(String(run('depois').shown!.result.rows[0]![0]), /pg_catalog/, 'o esquema escolhido por uma célula não vaza para outra');
+      // autorizada, uma função que grava roda fora do modo só leitura; as outras consultas continuam nele
+      await api.runSql(pg.id, 'DROP SEQUENCE IF EXISTS dbaser_dash_seq; CREATE SEQUENCE dbaser_dash_seq');
+      await dashboards.put(q.document.uri, vscode.Uri.file(join(dir, 'pg.dbnb')), [{ show: 'table', cell: 'seq', label: '', detail: '' }]);
+      await waitFor('perguntar', () => run('seq').state === 'ask');
+      q.onAsk = () => 'Allow';
+      await q.receive({ type: 'allow', id: q.file.cards.at(-1)!.id });
+      await waitFor('a sequência', () => !q.run.busy && run('seq').state !== 'ask');
+      assert.deepEqual([run('seq').message, run('seq').shown?.result.rows[0]?.map(String)], [undefined, ['1', 'off']]);
+      await q.receive({ type: 'refresh' });
+      await waitFor('atualizar', () => !q.run.busy && String(run('seq').shown?.result.rows[0]?.[0]) === '2');
+      assert.deepEqual(['s1', 's2', 's3'].map((c) => run(c).shown!.result.rows[0]![1]), ['on', 'on', 'on']);
+      await api.runSql(pg.id, 'DROP SEQUENCE dbaser_dash_seq');
+      q.panel.dispose();
+      step('PostgreSQL: três consultas ao mesmo tempo em sessões só de leitura; Parar interrompe; o esquema não vaza');
+    } else console.log('  ↷ PostgreSQL do test:db fora do ar: sessões paralelas não conferidas');
+
+    // ---- outra versão do arquivo (Git) ----
+    const provider = vscode.workspace.registerFileSystemProvider('outro', {
+      onDidChangeFile: new vscode.EventEmitter<vscode.FileChangeEvent[]>().event,
+      watch: () => ({ dispose: () => undefined }), stat: () => ({ type: vscode.FileType.File, ctime: 0, mtime: 0, size: good.length }), readDirectory: () => [], createDirectory: () => undefined,
+      readFile: () => new TextEncoder().encode(good), writeFile: () => undefined, delete: () => undefined, rename: () => undefined,
+    });
+    const old = await open(uri.with({ scheme: 'outro' }));
+    await until(old, 'recusar', (x) => /only runs from its file/.test(x.problem ?? ''));
+    assert.equal(old.run.busy, false);
+    provider.dispose();
+    await vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.file(other));
+    const tab = await waitFor('a comparação', () => vscode.window.tabGroups.activeTabGroup.activeTab);
+    assert.ok(tab.input instanceof vscode.TabInputTextDiff, 'comparar dois painéis mostra o texto deles');
+    step('outra versão do arquivo (Git): não executa nada, e a comparação é de texto');
+
+    // ---- fechar solta as sessões ----
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await waitFor('fechar', () => dashboards.list().length === 0);
+    const lanes = () => [...(manager as unknown as { live: Map<string, unknown> }).live.keys()].filter((k) => k.includes('dashboard-'));
+    await waitFor(`fechar as sessões paralelas (${lanes().join(', ')})`, () => lanes().length === 0, 5000);
+    db.close();
+    await manager.disconnect(loja.id); // a sessão normal da conexão: quem abriu foi a exportação
+    await waitFor('soltar o arquivo do banco', () => { try { rmSync(sqlite); return true; } catch { return false; } }, 5000);
+    assert.deepEqual(errors, []);
+    step('fechar o painel fecha as sessões dele');
+  } finally {
+    Object.assign(win, { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage });
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* o VS Code ainda segura algum arquivo */ }
+  }
+}

@@ -26,6 +26,7 @@ import { showHistory } from './historyView';
 import { NotebookSupport } from './notebook';
 import { MAP_PREF_KEYS, MapStreets } from './mapTiles';
 import { NotebookOutputs } from './notebookOutputs';
+import { Dashboards } from './dashboard';
 import { configureSshHosts } from './sshHosts';
 import { PlanDocs } from './planView';
 import { McpSupport } from './mcp';
@@ -64,6 +65,8 @@ export interface DbaserApi {
   pipelineView: PipelineView;
   /** A vista Objetos do painel Pipeline. */
   pipelineObjects: PipelineObjects;
+  /** Os painéis (.dbdash) abertos. */
+  dashboards: Dashboards;
   erd: ErdPanels;
   /** Último estado enviado pelos ganchos de teste do painel de resultados. */
   resultsTestState(): unknown;
@@ -136,8 +139,11 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
   );
   results.onRelation = (m) => resultRelations.handle(m);
   // as saídas dos notebooks usam a mesma grade (renderizador de notebook) e o mesmo exportador/limite do painel
-  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered, new MapStreets(context));
+  const streets = new MapStreets(context);
+  const notebookOutputs = new NotebookOutputs(mgr, runner, exporter, queryLimit, openFiltered, streets);
   const notebooks = new NotebookSupport(mgr, runner, notebookOutputs, context.extension.id, (id) => completion.invalidate(id), context.extensionPath);
+  // painéis: gráficos, tabelas e textos de células de notebooks numa tela só
+  const dashboards = new Dashboards({ context, manager: mgr, runner, notebooks, exporter, streets });
   // um arquivo que o pipeline gravou: as conexões de arquivos que o listam o mostram (relidas, sem fechar a árvore)
   notebooks.onFilesWritten = (paths) => {
     const norm = (p: string) => (process.platform === 'win32' ? resolvePath(p).toLowerCase() : resolvePath(p));
@@ -584,6 +590,7 @@ ${out.text}
     compare,
     notebooks,
     notebookOutputs,
+    dashboards,
     pipelineView,
     pipelineObjects,
     erd,

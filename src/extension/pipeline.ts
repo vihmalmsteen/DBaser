@@ -73,7 +73,8 @@ export class PipelineSession implements vscode.Disposable {
   onDidChange?: () => void;
 
   constructor(
-    private readonly notebook: vscode.NotebookDocument,
+    /** O notebook aberto, ou só o endereço dele (um painel executa sem abri-lo). */
+    private readonly notebook: { readonly uri: vscode.Uri },
     private readonly manager: ConnectionManager,
     private readonly runner: QueryRunner,
     private readonly extensionPath: string,

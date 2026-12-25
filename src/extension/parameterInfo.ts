@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { tokenOptionsFor } from '../core/completion';
 import { activeParam, activeSignature, callsAt, signaturesOf } from '../core/signatureHelp';
+import { plainText } from '../core/queryTemplate';
 import { ANY_KIND } from '../core/sqlReference';
 import { documentation, featureOn, type CompletionProvider } from './completion';
 
@@ -20,7 +21,7 @@ export class ParameterInfoProvider implements vscode.SignatureHelpProvider {
     const target = this.completion.sqlTarget(doc);
     if (!target) return undefined;
     const { kind, catalog } = target;
-    const calls = callsAt(doc.getText(), doc.offsetAt(position), tokenOptionsFor(kind));
+    const calls = callsAt(plainText(doc.getText(), doc.offsetAt(position), kind) ?? '', doc.offsetAt(position), tokenOptionsFor(kind));
     if (calls.length === 0) return undefined;
 
     const loading = catalog?.routines() ?? Promise.resolve([]);

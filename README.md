@@ -41,6 +41,7 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 - **A results grid that gets out of the way.** Virtualized (tens of thousands of rows are fine), resizable and reorderable columns, sorting, `Ctrl+F` search, a value panel for long text and JSON, exact sums over selections, copy as 12 formats and export to CSV, Excel, Parquet, JSON, Markdown, HTML, XML and SQL.
 - **Edit data where you see it.** In a table tab (including MongoDB documents and Redis keys) and straight in a query result when it is a plain read of one table with its primary key. Peek at the row a foreign key points to without leaving the grid.
 - **Notebooks.** `.dbnb` files with SQL cells: the result opens as the same interactive grid right below the cell, editable, with a live timer and a Cancel button for long queries. Turn a result into a **chart** or a **map** and switch between it and the table.
+- **Dashboards.** Charts, tables and text from your notebooks on one screen, with filters fed by queries and automatic refresh, in a file you can version.
 - **ER diagram.** Automatic layout, hover that lights up both ends of a relation, neighborhood focus, and export to Mermaid, full DDL, SVG or PNG.
 - **Move data around.** SQL dump and restore without external tools, and a cross-database data comparison that produces a script to make one side match the other.
 - **Connect your way.** Paste a connection string, discover connections from `.env` files, go through an SSH tunnel.
@@ -158,6 +159,13 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - Several statements in a cell give one output each, and the finished outputs stay on screen while the next one runs.
 - **Charts** from a cell's result: bars, line, scatter, KPI, donut, histogram, Sankey and **maps** (points by latitude and longitude, or countries, Brazilian states and cities colored by a value, with outlines that work offline). Choose the columns and switch between table and chart; the configuration is saved in the notebook file.
 - See [Notebooks](docs/user-guide.md#notebooks).
+
+### Dashboards
+
+- `.dbdash` files that show charts, tables and text from notebook cells. The dashboard runs the queries by itself, without opening the notebook.
+- **Filters** at the top: a list with values returned by a query, text, number or date. In the SQL, write `[[AND product IN ({{product}})]]`; the part between `[[ ]]` is left out when nothing is chosen.
+- **Automatic refresh** from every 5 seconds. A dashboard only runs what reads; Python and other code runs after you allow it.
+- See [Dashboards](docs/user-guide.md#dashboards).
 
 ### Analyze and move data
 
