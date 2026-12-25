@@ -165,6 +165,7 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - `.dbdash` files that show charts, tables and text from notebook cells. The dashboard runs the queries by itself, without opening the notebook.
 - **Filters** at the top: a list with values returned by a query, text, number or date. In the SQL, write `[[AND product IN ({{product}})]]`; the part between `[[ ]]` is left out when nothing is chosen.
 - **Automatic refresh** from every 5 seconds. A dashboard only runs what reads; Python and other code runs after you allow it.
+- **Export to HTML**: one file that opens in any browser, offline, with the look of your theme and the charts still interactive.
 - See [Dashboards](docs/user-guide.md#dashboards).
 
 ### Analyze and move data

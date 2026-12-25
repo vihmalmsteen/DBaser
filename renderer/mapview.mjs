@@ -6,6 +6,7 @@
 import I18n from '../media/i18n.js';
 import Logic from '../media/chartlogic.js';
 import MapLogic from '../media/maplogic.js';
+import { vendor } from './vendor.mjs';
 
 const { t, tn } = I18n;
 
@@ -17,12 +18,11 @@ const BRAZIL = [[-33.9, -74.1], [5.4, -28.6]];
 
 /** Carrega uma vez só; se falhar, tenta de novo na próxima. */
 const once = (load) => { let p; return () => (p ??= load().catch((e) => { p = undefined; throw e; })); };
-const vendor = (file) => import(new URL('./vendor/' + file, import.meta.url).href);
 const polygonsOf = (f) => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates);
 
-const loadLeaflet = once(() => vendor('leaflet.js'));
+const loadLeaflet = once(() => vendor('leaflet'));
 const loadAtlas = once(async () => {
-  const [text, lib] = await Promise.all([vendor('atlas.js'), loadLeaflet()]);
+  const [text, lib] = await Promise.all([vendor('atlas'), loadLeaflet()]);
   const data = JSON.parse(text.default);
   const { states } = data.states.objects;
   // o Brasil é o contorno do IBGE (a soma dos estados), que casa com as divisas desenhadas em cima dele
@@ -43,7 +43,7 @@ const loadAtlas = once(async () => {
   };
 });
 const loadCities = once(async () => {
-  const [text, lib] = await Promise.all([vendor('cities.js'), loadLeaflet()]);
+  const [text, lib] = await Promise.all([vendor('cities'), loadLeaflet()]);
   const topo = JSON.parse(text.default);
   const known = new Map();
   const everything = { type: 'GeometryCollection', geometries: Object.values(topo.objects).flatMap((o) => o.geometries) };
@@ -492,6 +492,12 @@ export function attachMaps({ win, el, box, legend, tip, post, onTrouble, state }
       if (size.x === inner.clientWidth && size.y === inner.clientHeight) return;
       map.invalidateSize({ pan: false, animate: false });
       if (!moved) fit();
+    },
+
+    /** O mapa mostra os municípios, ou mostraria de perto (ver `backCities`): quem exporta o painel precisa saber se leva os contornos deles. */
+    get cities() {
+      if (!shown) return true;
+      return shown.data.kind === 'points' ? shown.data.series.some((s) => s.data.some((d) => d.lat >= BRAZIL[0][0] && d.lat <= BRAZIL[1][0] && d.lon >= BRAZIL[0][1] && d.lon <= BRAZIL[1][1])) : shown.data.level === 'city';
     },
 
     /** A resposta da extensão a um pedido de imagem. */

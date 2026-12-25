@@ -74,5 +74,9 @@
   "Empty dashboard": "Painel vazio",
   "Put here the charts, the tables and the texts of your notebooks. The dashboard runs their queries by itself, without opening the notebook.": "Ponha aqui os gráficos, as tabelas e os textos dos seus notebooks. O painel executa as consultas sozinho, sem abrir o notebook.",
   "Add from a notebook": "Adicionar de um notebook",
-  "The queries use filters that this dashboard does not have yet: {0}": "As consultas usam filtros que este painel ainda não tem: {0}"
+  "The queries use filters that this dashboard does not have yet: {0}": "As consultas usam filtros que este painel ainda não tem: {0}",
+  "Export to an HTML file that opens in any browser, with the charts still interactive": "Exportar para um arquivo HTML que abre em qualquer navegador, com os gráficos ainda interativos",
+  "Data from {0}": "Dados de {0}",
+  "The query has more rows: charts and totals here use only the first {0}.": "A consulta tem mais linhas: os gráficos e totais aqui usam só as primeiras {0}.",
+  "The last update failed: this data is from before it.": "A última atualização falhou: estes dados são de antes dela."
 }

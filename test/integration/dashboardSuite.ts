@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as vscode from 'vscode';
 import pkg from '../../package.json';
@@ -39,7 +39,7 @@ export async function run(): Promise<void> {
   const python = process.env.DBASER_TEST_PYTHON;
   if (python) await vscode.workspace.getConfiguration('dbaser').update('python.path', python, vscode.ConfigurationTarget.Global);
   const win = vscode.window as unknown as Record<string, unknown>;
-  const { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage } = win;
+  const { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage, showWarningMessage } = win;
   const errors: string[] = [];
   win.showErrorMessage = async (message: string) => void errors.push(message);
 
@@ -354,6 +354,40 @@ export async function run(): Promise<void> {
     assert.match(readFileSync(out, 'utf8'), /mes.produto.total/);
     step('cartão: trocar pelo gráfico da célula, renomear, remover e exportar');
 
+    // ---- o painel inteiro num arquivo HTML ----
+    const toExport = vscode.Uri.file(join(dir, 'para exportar.dbdash'));
+    writeFileSync(toExport.fsPath, JSON.stringify({
+      dashboard: 1, filters: first.filters,
+      cards: [{ id: 'e0', show: 'table', ...ref('apaga'), x: 0, y: 0, w: 12, h: 4 }, { id: 'e1', show: 'chart', ...ref('vendas'), chart: 'g1', x: 0, y: 4, w: 6, h: 8 }, { id: 'e2', show: 'text', ...ref('intro'), x: 6, y: 4, w: 6, h: 3 }],
+    }));
+    const pe = await open(toExport);
+    await until(pe, 'o painel a exportar', (x) => card(x, 'e1').chart && card(x, 'e0').state === 'refused');
+    const htmlPath = join(dir, 'relatório de vendas.html');
+    const dialogs: S[] = [];
+    const told: string[] = [];
+    win.showWarningMessage = async (message: string, o: S, ...buttons: string[]) => { dialogs.push({ message, detail: o.detail, buttons }); return dialogs.length > 1 ? buttons[0] : undefined; };
+    win.showSaveDialog = async (o: S) => { dialogs.push({ suggested: basename(o.defaultUri.fsPath), filters: o.filters }); return vscode.Uri.file(htmlPath); };
+    win.showInformationMessage = async (message: string) => void told.push(message);
+    await vscode.commands.executeCommand('dbaser.dashboard.export');
+    assert.deepEqual([dialogs.length, existsSync(htmlPath)], [1, false], 'desistir não grava nada');
+    assert.deepEqual(dialogs[0], { message: '1 card has no result to export.', detail: '• Table', buttons: ['Export Without Them'] });
+    // escolher num filtro e exportar em seguida: espera a consulta da escolha nova
+    void pe.receive({ type: 'filter', name: 'produto', values: ["pão d'água"] });
+    await pe.receive({ type: 'export' });
+    assert.deepEqual(dialogs.at(-1), { suggested: 'para exportar.html', filters: { HTML: ['html'] } });
+    assert.match(told[0]!, /^Dashboard exported to relatório de vendas\.html \(\d\.\d MB\)\. /);
+    const html = readFileSync(htmlPath, 'utf8');
+    if (process.env.DBASER_KEEP_EXPORT) writeFileSync(process.env.DBASER_KEEP_EXPORT, html);
+    const inside = JSON.parse(html.match(/id="exported">([\s\S]*?)<\/script>/)![1]!) as S;
+    assert.deepEqual(inside.dashboard.cards.map((c: S) => [c.id, c.y, c.w]), [['e1', 0, 6], ['e2', 0, 6]]);
+    assert.deepEqual(inside.data.map((d: S) => d.result.rows.map((r: unknown[]) => r[1])), [["pão d'água"]]);
+    assert.deepEqual(inside.dashboard.filters, [{ label: 'Produto', type: 'list', values: ["pão d'água"] }]);
+    assert.match(html, /<title>para exportar<\/title>[\s\S]*:root\{color-scheme:(dark|light);[^}]*--vscode-editor-background:#[0-9a-f]{6}[^}]*--vscode-font-family:/i, 'com as cores do tema em uso');
+    assert.match(html, /Apache License/, 'e os avisos de licença do que vai junto');
+    assert.doesNotMatch(html.replace(/<script(?! type="application)[\s\S]*?<\/script>/g, ''), /dbnb|SELECT |loja\.sqlite/, 'nem consulta, nem conexão, nem caminho');
+    pe.panel.dispose();
+    step('exportar para HTML: espera as consultas, avisa dos cartões vazios e grava só o que se vê, com o tema');
+
     // ---- o arquivo do painel mudou por fora, ou pela metade ----
     assert.ok(await p.document.save());
     const good = readFileSync(dashPath, 'utf8');
@@ -457,7 +491,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(errors, []);
     step('fechar o painel fecha as sessões dele');
   } finally {
-    Object.assign(win, { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage });
+    Object.assign(win, { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage, showWarningMessage });
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* o VS Code ainda segura algum arquivo */ }
   }

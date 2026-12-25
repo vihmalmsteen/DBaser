@@ -48,6 +48,7 @@ Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também apa
 | Adicionar célula de gravação (tabela ou arquivo) | `dbaser.notebook.addWriteCell` |
 | Novo painel… | `dbaser.dashboard.new` |
 | Adicionar a célula a um painel… | `dbaser.dashboard.addCell` |
+| Exportar painel para HTML… | `dbaser.dashboard.export` |
 | Abrir painel como texto | `dbaser.dashboard.openAsText` |
 | Atualizar objetos do pipeline | `dbaser.pipelineObjects.refresh` |
 | Apagar tabelas sem célula | `dbaser.pipelineObjects.dropOrphans` |

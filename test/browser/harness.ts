@@ -4,11 +4,12 @@
 //
 // Precisa do pacote `playwright-core` (só o driver; usa o navegador que já está instalado). Sem ele, ou sem navegador, os
 // testes avisam e saem com sucesso: `npm i -D playwright-core` para ligá-los. DBASER_BROWSER=<caminho> escolhe o executável.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { LiveDashboard } from '../../src/core/dashboardExport';
 
 export type S = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Page = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -335,12 +336,11 @@ export interface RendererPage {
 /** Os dois arquivos do renderizador, como o esbuild.mjs os gera (out/notebookRenderer.js e out/vendor/echarts.js), sem gravar nada. */
 export async function buildRenderer(): Promise<Record<string, string>> {
   const esbuild = createRequire(import.meta.url)('esbuild');
-  const build = async (entry: string, minify: boolean) => {
-    const r = await esbuild.build({ entryPoints: [resolve(here, '../..', entry)], bundle: true, minify, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text', '.json': 'text' }, write: false, logLevel: 'silent' });
-    return r.outputFiles[0].text as string;
-  };
-  const vendor = ['echarts', 'leaflet', 'atlas', 'cities'];
-  const [renderer, dashboard, ...parts] = await Promise.all([build('renderer/index.mjs', false), build('renderer/dashboard.mjs', false), ...vendor.map((v) => build(`renderer/${v}.mjs`, true))]);
+  const root = resolve(here, '../..');
+  const { WEB_VENDOR: vendor, webVendor } = (await import(pathToFileURL(join(root, 'scripts/webVendor.mjs')).href)) as { WEB_VENDOR: string[]; webVendor(name: string): S };
+  const build = async (options: S) => (await esbuild.build({ ...options, absWorkingDir: root, write: false, logLevel: 'silent' })).outputFiles[0].text as string;
+  const page = (entry: string) => build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text' } });
+  const [renderer, dashboard, ...parts] = await Promise.all([page('renderer/index.mjs'), page('renderer/dashboard.mjs'), ...vendor.map((v) => build(webVendor(v)))]);
   return { '/out/notebookRenderer.js': renderer!, '/out/dashboard.js': dashboard!, ...Object.fromEntries(vendor.map((v, i) => [`/out/vendor/${v}.js`, parts[i]!])) };
 }
 
@@ -433,4 +433,41 @@ export async function openDashboard(browser: Browser, files: Record<string, stri
     },
     close: () => ctx.close(),
   };
+}
+
+// ---- painel exportado (um arquivo HTML) -----------------------------------------------------------------------------------------
+
+export interface ExportedPage {
+  page: Page;
+  errors: string[];
+  /** Tudo o que a página tentou buscar fora do próprio arquivo: tem de ficar vazio. */
+  requests: string[];
+  /** O HTML gravado. */
+  html: string;
+  close(): Promise<void>;
+}
+
+const varsOf = (css: string): Record<string, string> => Object.fromEntries([...css.matchAll(/(--vscode-[\w-]+)\s*:\s*([^;}]+)/g)].map((m) => [m[1]!, m[2]!.trim()]));
+
+/** Grava o arquivo como a extensão grava e abre do disco (`file://`), sem rede. `theme`: variáveis a mais do tema. */
+export async function openExported(browser: Browser, files: Record<string, string>, live: LiveDashboard, options: { width?: number; height?: number; light?: boolean; cities?: boolean; clipboard?: boolean; touch?: boolean; notices?: string[] } = {}): Promise<ExportedPage> {
+  const { exportHtml, exportState, librariesFor, themeCss, themeNames } = await import('../../src/core/dashboardExport');
+  const css = readFileSync(join(media, 'dashboard.css'), 'utf8');
+  const script = files['/out/dashboard.js']!;
+  const state = exportState(live);
+  const all: Record<string, string> = { ...varsOf(THEME), ...(options.light ? varsOf(LIGHT) : {}) };
+  const theme = Object.fromEntries(themeNames(css, script).flatMap((n) => (all[n] ? [[n, all[n]]] : [])));
+  const html = exportHtml({ state, theme: themeCss(theme, !options.light), dark: !options.light, css, script, libraries: librariesFor(state, options.cities ?? false).map((n) => files[`/out/vendor/${n}.js`]!), notices: options.notices ?? [] });
+  const dir = mkdtempSync(join(tmpdir(), 'dbaser-export-'));
+  const file = join(dir, 'painel de março #1.html');
+  writeFileSync(file, html);
+  const ctx = await browser.newContext({ viewport: { width: options.width ?? 1200, height: options.height ?? 800 }, reducedMotion: 'reduce', offline: true, ...(options.touch ? { hasTouch: true, isMobile: true } : {}) });
+  const page: Page = await ctx.newPage();
+  const errors: string[] = [];
+  const requests: string[] = [];
+  page.on('pageerror', (e: Error) => errors.push(String(e)));
+  page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  page.on('request', (r: { url(): string }) => { if (r.url() !== pathToFileURL(file).href && !/^(data|blob):/.test(r.url())) requests.push(r.url()); });
+  await page.goto(pathToFileURL(file).href);
+  return { page, errors, requests, html, close: async () => { await ctx.close(); rmSync(dir, { recursive: true, force: true }); } };
 }

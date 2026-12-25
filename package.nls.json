@@ -83,6 +83,7 @@
   "view.pipeline.name": "Graph",
   "command.dashboard.new.title": "New Dashboard…",
   "command.dashboard.addCell.title": "Add Cell to a Dashboard…",
+  "command.dashboard.export.title": "Export Dashboard to HTML…",
   "command.dashboard.openAsText.title": "Open Dashboard as Text",
   "customEditor.dashboard.displayName": "DBaser Dashboard",
   "command.notebook.addWriteCell.title": "Add Write Cell (Table or File)",

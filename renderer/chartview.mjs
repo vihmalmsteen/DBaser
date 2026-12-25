@@ -8,6 +8,7 @@
 import I18n from '../media/i18n.js';
 import Logic from '../media/chartlogic.js';
 import { attachMaps } from './mapview.mjs';
+import { vendor } from './vendor.mjs';
 
 const { t } = I18n;
 const TABLE = 'table';
@@ -30,8 +31,7 @@ const ICONS = {
 };
 
 /** A biblioteca de desenho: um arquivo à parte, carregado na primeira vez que um gráfico aparece. */
-let library;
-const loadLibrary = () => (library ??= import(new URL('./vendor/echarts.js', import.meta.url).href).catch((e) => { library = undefined; throw e; }));
+const loadLibrary = () => vendor('echarts');
 
 /** O que vai para o arquivo: sem espaços sobrando no título nem opções no valor padrão (como `parseCharts` da extensão). */
 const clean = (c) => {
@@ -557,6 +557,8 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       if (current()?.type.startsWith('map')) refresh();
     },
     tile: (m) => maps.tile(m),
+    /** O gráfico é um mapa que usa os contornos dos municípios (na dúvida, sim). */
+    get cities() { return charts.some((c) => c.type.startsWith('map')) && maps.cities; },
     /** Mostra outro gráfico da lista, ou a tabela (`table`). */
     show(next) { if (view !== next) { view = next; refresh(); } },
     state: () => ({ charts, view, panel, past, future, maps: maps.state() }),

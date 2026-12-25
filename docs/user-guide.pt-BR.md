@@ -658,6 +658,18 @@ O que você permite vale só neste computador: um painel que veio de outra pesso
 
 Para nunca mais ser perguntado, escolha **Permitir sempre** no mesmo diálogo, ou ligue `dbaser.dashboard.allowWithoutAsking`. Vale para todo painel que você abrir, inclusive os que vierem de outras pessoas, e o Python deles seria executado assim que abrissem: ligue só se confiar em todos. A opção só funciona nas suas configurações de usuário, então um projeto não consegue ligá-la. Comandos que gravam continuam sem executar.
 
+### Exportar para HTML
+
+**Exportar…**, no topo do painel (ou **DBaser: Exportar painel para HTML…** na Paleta de Comandos), salva o painel como está na tela num arquivo HTML só. Ele abre em qualquer navegador, no computador ou no celular, sem VS Code, servidor nem internet.
+
+- A disposição e as cores são as do seu tema do VS Code: com um tema escuro, o arquivo sai escuro.
+- Os gráficos continuam respondendo ao mouse, as legendas ligam e desligam as séries, e os mapas aproximam e se movem. Nas tabelas dá para ordenar, buscar (**Ctrl+F**) e copiar. O botão no topo de um gráfico mostra os dados dele.
+- Não há banco por trás do arquivo. Os filtros aparecem com os valores que estavam escolhidos, sem dar para trocar, e nada se atualiza: o topo mostra quando os dados foram lidos. Para mandar outra escolha, escolha e exporte de novo.
+- Se há consultas rodando, a exportação espera por elas. Os cartões sem resultado são listados e ficam de fora, se você concordar.
+- Os mapas usam os contornos embutidos, sem o fundo de ruas, que vem da internet.
+
+Quem tiver o arquivo vê os dados que estão nele, inclusive as linhas que não cabem na tela. Ele leva o que os cartões mostram: das tabelas, o resultado inteiro; dos gráficos, só as colunas usadas. Consultas, conexões, nomes de arquivos e as outras opções dos filtros não vão.
+
 ### O arquivo
 
 O `.dbdash` é um JSON legível, feito para o controle de versão. Tem os cartões, as posições, os filtros e o intervalo, e nenhum dado nem consulta. O caminho de cada notebook é relativo à pasta do painel: ao mover, leve os dois juntos. Se um notebook ou uma célula não existe mais, o cartão avisa. **Abrir painel como texto**, no menu `⋯` do editor, mostra o JSON.

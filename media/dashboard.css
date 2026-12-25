@@ -145,3 +145,13 @@ dialog form, dialog .group { display: flex; flex-direction: column; gap: 11px; }
 dialog .foot { display: flex; align-items: center; gap: 6px; }
 button.danger { background: transparent; color: var(--vscode-errorForeground); }
 button.danger:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .25)); }
+
+/* ---- painel exportado: um arquivo HTML, aberto fora do VS Code ---- */
+.exported { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
+.exported #bar { gap: 6px 20px; padding: 9px 14px; }
+#name { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.exported .filter { padding: 2px 9px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); }
+.exported .filter .fv { max-width: 320px; white-space: nowrap; }
+.exported .cut { cursor: help; } .exported .cut:hover { background: transparent; }
+noscript { display: block; padding: 24px; line-height: 1.5; }
+@media print { html:has(> .exported), .exported, .exported #app { height: auto; overflow: visible; } .exported #board { overflow: visible; } .exported .card { break-inside: avoid; } }

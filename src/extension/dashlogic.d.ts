@@ -10,4 +10,8 @@ declare module '*/dashlogic.js' {
   }
   export function sizeFor(show: string, type?: string): Size;
   export function spotFor(cards: readonly Spot[], size: Size): Spot;
+  /** Sobe cada cartão até encostar no de cima. */
+  export function compact<T extends Spot & { id: string }>(cards: readonly T[]): T[];
+  /** Dois valores de um filtro são o mesmo. */
+  export function same(a: unknown, b: unknown): boolean;
 }

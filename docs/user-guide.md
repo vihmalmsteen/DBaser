@@ -658,6 +658,18 @@ What you allow is remembered on this computer only: a dashboard that came from s
 
 To never be asked, choose **Always Allow** in the same dialog, or turn on `dbaser.dashboard.allowWithoutAsking`. It applies to every dashboard you open, including the ones that come from other people, and their Python would run as soon as they open: turn it on only if you trust all of them. It works only in your user settings, so a project cannot turn it on. Commands that write still never run.
 
+### Export to HTML
+
+**Export…**, at the top of the dashboard (or **DBaser: Export Dashboard to HTML…** in the Command Palette), saves the dashboard as it is on the screen in one HTML file. It opens in any browser, on a computer or a phone, without VS Code, a server or an internet connection.
+
+- The layout and the colors are the ones of your VS Code theme: with a dark theme, the file is dark.
+- Charts still respond to the mouse, legends turn series on and off, and maps zoom and move. In tables you can sort, search (**Ctrl+F**) and copy. The button at the top of a chart shows its data.
+- There is no database behind the file. The filters appear with the values that were chosen, without changing them, and nothing refreshes: the top shows when the data was read. To send another choice, choose it and export again.
+- If queries are running, the export waits for them. Cards without a result are listed and left out if you agree.
+- Maps use the built-in outlines, without the street background, whose images come from the internet.
+
+Whoever has the file sees the data in it, including rows that do not fit on the screen. It carries what the cards show: whole results for tables, and only the columns used for charts. Queries, connections, file names and the other options of the filters are not included.
+
 ### The file
 
 The `.dbdash` file is readable JSON, made for version control. It has the cards, their positions, the filters and the interval, and no data and no queries. The path to each notebook is relative to the dashboard's folder, so keep them together when moving. If a notebook or a cell is no longer there, the card says so. **Open Dashboard as Text**, in the `⋯` menu of the editor, shows the JSON.

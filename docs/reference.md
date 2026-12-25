@@ -48,6 +48,7 @@ All of them are in the Command Palette under the **DBaser** category; many also 
 | Add Write Cell (Table or File) | `dbaser.notebook.addWriteCell` |
 | New Dashboard… | `dbaser.dashboard.new` |
 | Add Cell to a Dashboard… | `dbaser.dashboard.addCell` |
+| Export Dashboard to HTML… | `dbaser.dashboard.export` |
 | Open Dashboard as Text | `dbaser.dashboard.openAsText` |
 | Refresh Pipeline Objects | `dbaser.pipelineObjects.refresh` |
 | Delete Tables Without a Cell | `dbaser.pipelineObjects.dropOrphans` |

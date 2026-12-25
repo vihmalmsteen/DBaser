@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, extname, isAbsolute, relative } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import * as vscode from 'vscode';
 import type { ConnectionManager } from '../core/connections';
 import { emptyDashboard, MIN_REFRESH, parseChoices, parseDashboard, parseFilter, parseInterval, serializeDashboard, type DashboardCard, type DashboardFile } from '../core/dashboard';
+import { emptyCards, exportHtml, exportState, librariesFor, themeCss, themeNames, type LiveCard, type LiveCell, type LiveDashboard } from '../core/dashboardExport';
 import { approvalOf } from '../core/dashboardPlan';
-import { t, tn } from '../core/i18n';
+import { num, t, tn } from '../core/i18n';
 import { parseNotebook, serializeNotebook, type NotebookCell, type NotebookFile } from '../core/notebook';
-import type { JsonValue } from '../core/types';
+import type { JsonValue, QueryResult } from '../core/types';
 import * as Layout from '../../media/dashlogic.js';
 import { cellId, DashboardLanes, DashboardRun, notebookUri } from './dashboardRun';
 import { dashboardHtml } from './dashboardHtml';
@@ -27,6 +29,8 @@ const CODES_SHOWN = 6;
 const ASKS_SHOWN = 20;
 const ALWAYS = 'dashboard.allowWithoutAsking';
 const SETTLE_MS = 300;
+/** Quanto se espera a página dizer as cores dela, ao exportar. */
+const LOOK_MS = 10_000;
 
 export interface DashboardDeps {
   context: vscode.ExtensionContext;
@@ -109,6 +113,7 @@ export class Dashboards implements vscode.CustomTextEditorProvider, vscode.Dispo
       cmd('dbaser.dashboard.new', () => this.create()),
       cmd('dbaser.dashboard.addCell', (cell?: vscode.NotebookCell) => this.addCell(cell)),
       cmd('dbaser.dashboard.openAsText', (uri?: vscode.Uri) => this.openAsText(uri)),
+      cmd('dbaser.dashboard.export', () => [...this.open].find((p) => p.panel.active)?.receive({ type: 'export' })),
       vscode.workspace.onDidChangeConfiguration((e) => {
         for (const p of this.open) p.configured(e);
       }),
@@ -524,8 +529,8 @@ export class DashboardPanel implements vscode.Disposable {
     }, 30);
   }
 
-  private async pushNow(): Promise<void> {
-    if (this.disposed || !this.ready) return;
+  /** Os cartões como a página os desenha: a célula de cada um, com o gráfico, o texto ou o problema dela. */
+  private async cards() {
     const cards = [];
     for (const c of this.file.cards) {
       const info = this.run.info(c.notebook, c.cell);
@@ -536,8 +541,18 @@ export class DashboardPanel implements vscode.Disposable {
         ...(problem ? { problem } : {}), ...(chart ? { config: chart } : {}), ...(c.show !== 'text' ? { charts: info.charts ?? [] } : {}), ...(info.text !== undefined ? { text: info.text, html: await this.markdown(info.text) } : {}),
       });
     }
+    return cards;
+  }
+
+  private filters() {
+    return this.file.filters.map((f) => ({ ...f, selected: this.selected.get(f.name.toLowerCase()) ?? [], uses: f.from ? this.run.info(f.from.notebook, f.from.cell).filters : [], options: f.type === 'list' ? this.run.options(f.name) : undefined }));
+  }
+
+  private async pushNow(): Promise<void> {
+    if (this.disposed || !this.ready) return;
+    const cards = await this.cards();
     if (this.disposed) return;
-    const filters = this.file.filters.map((f) => ({ ...f, selected: this.selected.get(f.name.toLowerCase()) ?? [], uses: f.from ? this.run.info(f.from.notebook, f.from.cell).filters : [], options: f.type === 'list' ? this.run.options(f.name) : undefined }));
+    const filters = this.filters();
     const ids = new Set(this.file.cards.filter((c) => c.show !== 'text').map((c) => cellId(c.notebook, c.cell)));
     const cells: Record<string, unknown> = {};
     for (const c of this.file.cards) {
@@ -613,6 +628,10 @@ export class DashboardPanel implements vscode.Disposable {
           if (rows !== undefined) await saveSetting('maxRows', rows); // a mudança da configuração repete as consultas
           return;
         }
+        case 'export':
+          return await this.export();
+        case 'exported':
+          return this.looked?.(m);
         case 'filter:cells':
           return this.send({ type: 'filter:cells', cells: this.run.choices() });
         case 'filter:probe':
@@ -743,6 +762,96 @@ export class DashboardPanel implements vscode.Disposable {
     if (answer === allow) await this.owner.approve(list.map(({ cell }) => approvalOf(cell)));
     else if (answer === more) await (every ? vscode.workspace.getConfiguration('dbaser').update(ALWAYS, true, vscode.ConfigurationTarget.Global) : this.allow());
     else if (answer === open) await this.openCell(id);
+  }
+
+  // ---- exportar ----
+
+  /** Chega quando a página responde com as cores dela. */
+  private looked?: (m: Record<string, unknown>) => void;
+
+  /** As cores do tema, que só a página sabe, e se algum mapa precisa dos municípios. */
+  private look(names: readonly string[]): Promise<{ theme: Record<string, unknown>; dark: boolean; cities: boolean }> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(t('The dashboard did not answer: open its tab and try again.'))), LOOK_MS);
+      this.looked = (m) => {
+        clearTimeout(timer);
+        this.looked = undefined;
+        resolve({ theme: m.theme && typeof m.theme === 'object' ? (m.theme as Record<string, unknown>) : {}, dark: m.dark !== false, cities: m.cities !== false });
+      };
+      this.send({ type: 'export', names });
+    });
+  }
+
+  /** Espera as consultas que estão rodando: o que se vê enquanto isso é o resultado de antes, que pode ser o de outra escolha nos filtros. */
+  private async settle(): Promise<boolean> {
+    if (!this.run.busy) return true;
+    return await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('Waiting for the queries to finish…'), cancellable: true }, async (_progress, token) => {
+      while (this.run.busy && !this.disposed && !token.isCancellationRequested) await new Promise((r) => setTimeout(r, 100));
+      return !this.disposed && !token.isCancellationRequested;
+    });
+  }
+
+  private exporting = false;
+
+  private async export(): Promise<void> {
+    if (this.exporting || !this.isFile || this.problem) return;
+    this.exporting = true;
+    const done = await this.writeHtml().finally(() => { this.exporting = false; });
+    if (!done) return;
+    const open = t('Open in the Browser');
+    const show = t('Show in folder');
+    const size = num(done.bytes / 1024 / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const answer = await vscode.window.showInformationMessage(t('Dashboard exported to {0} ({1} MB). Whoever has the file sees the data in it.', basename(done.target.fsPath), size), ...(vscode.env.remoteName ? [] : [open]), show);
+    if (answer === open) await vscode.env.openExternal(done.target);
+    else if (answer === show) await vscode.commands.executeCommand('revealFileInOS', done.target);
+  }
+
+  /** Grava o painel como está na tela num arquivo HTML que abre em qualquer navegador (`undefined`: a pessoa desistiu, ou não há o que gravar). */
+  private async writeHtml(): Promise<{ target: vscode.Uri; bytes: number } | undefined> {
+    let cards: LiveCard[];
+    do {
+      if (!(await this.settle())) return undefined;
+      cards = await this.cards();
+    } while (this.run.busy); // recomeçou (atualização automática, um filtro) enquanto se liam os cartões
+    const live = this.live(cards); // daqui em diante, nada do que for executado muda o que sai
+    const empty = emptyCards(live);
+    if (empty.length === live.cards.length) {
+      void vscode.window.showInformationMessage(t('There is nothing to export yet: no card has a result.'));
+      return undefined;
+    }
+    if (empty.length > 0) {
+      const go = t('Export Without Them');
+      const names = empty.map((c) => `• ${c.title || c.config?.title || c.name || (c.config && CHART_NAMES()[c.config.type]) || (c.show === 'text' ? t('Text') : t('Table'))}`);
+      const detail = [names.slice(0, ASKS_SHOWN).join('\n'), ...(names.length > ASKS_SHOWN ? [tn('and {0} more', 'and {0} more', names.length - ASKS_SHOWN)] : [])].join('\n');
+      if ((await vscode.window.showWarningMessage(tn('{0} card has no result to export.', '{0} cards have no result to export.', empty.length), { modal: true, detail }, go)) !== go) return undefined;
+    }
+    const root = this.owner.deps.context.extensionPath;
+    const [css, script] = await Promise.all([readFile(join(root, 'media', 'dashboard.css'), 'utf8'), readFile(join(root, 'out', 'dashboard.js'), 'utf8')]);
+    const { theme, dark, cities } = await this.look(themeNames(css, script));
+    const target = await vscode.window.showSaveDialog({
+      title: t('Export dashboard'), saveLabel: t('Export'), filters: { HTML: ['html'] }, defaultUri: vscode.Uri.joinPath(this.document.uri, '..', `${live.name}.html`),
+    });
+    if (!target) return undefined;
+    const state = exportState(live);
+    const needed = librariesFor(state, cities);
+    const [notices, ...libraries] = await Promise.all([readFile(join(root, 'out', 'vendor', 'notices.json'), 'utf8'), ...needed.map((name) => readFile(join(root, 'out', 'vendor', `${name}.js`), 'utf8'))]);
+    const licenses = JSON.parse(notices!) as Record<string, string[]>;
+    const html = Buffer.from(exportHtml({ state, theme: themeCss(theme, dark), dark, css, script, libraries, notices: [...new Set(needed.flatMap((name) => licenses[name] ?? []))] }), 'utf8');
+    await writeFile(target.fsPath, html);
+    return { target, bytes: html.length };
+  }
+
+  private live(cards: LiveCard[]): LiveDashboard {
+    const cells: Record<string, LiveCell> = {};
+    const results = new Map<string, QueryResult>();
+    for (const c of this.file.cards) {
+      if (c.show === 'text') continue;
+      const id = cellId(c.notebook, c.cell);
+      const { state, at, shown } = this.run.cell(c.notebook, c.cell);
+      cells[id] = { state, at, truncated: shown?.result.truncated === true };
+      if (shown) results.set(id, shown.result);
+    }
+    return { name: basename(this.document.uri.path, '.dbdash'), cards, filters: this.filters(), cells, results };
   }
 
   /** Abre o notebook na célula do cartão. */

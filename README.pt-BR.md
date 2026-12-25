@@ -166,6 +166,7 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 - Arquivos `.dbdash` que mostram gráficos, tabelas e textos de células de notebooks. O painel executa as consultas sozinho, sem abrir o notebook.
 - **Filtros** no topo: uma lista com valores que uma consulta devolve, texto, número ou data. No SQL, escreva `[[AND produto IN ({{produto}})]]`; o trecho entre `[[ ]]` sai da consulta quando nada está escolhido.
 - **Atualização automática** a partir de 5 segundos. Um painel só executa o que lê; Python e outros códigos são executados depois que você permite.
+- **Exportar para HTML**: um arquivo só, que abre em qualquer navegador, sem internet, com a cara do seu tema e os gráficos ainda interativos.
 - Veja [Painéis](docs/user-guide.pt-BR.md#painéis).
 
 ### Analisar e mover dados

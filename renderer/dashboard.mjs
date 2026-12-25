@@ -15,7 +15,9 @@ import { attachCharts } from './chartview.mjs';
 
 I18n.configure(window.__I18N);
 const { t, tn, num } = I18n;
-const vscode = acquireVsCodeApi();
+/** Um painel exportado (src/core/dashboardExport.ts): o que a extensão mandaria à página já está no arquivo, e do outro lado não há ninguém. */
+const exported = JSON.parse(document.getElementById('exported')?.textContent ?? 'null');
+const vscode = exported ? { postMessage() {}, getState() {}, setState() {} } : acquireVsCodeApi();
 const post = (m) => vscode.postMessage(m);
 
 const ROW = 32; // altura de uma linha da grade do painel, sem o vão
@@ -43,6 +45,7 @@ const el = (tag, props = {}, kids = []) => {
 const PATHS = {
   refresh: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3', stop: 'M4 4h8v8H4z', add: 'M8 3v10M3 8h10', filter: 'M2 3h12l-4.5 5.5V13l-3-1.5v-3z', more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   lock: 'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5', error: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8M8 4.8v4M8 11h.01', edit: 'M3 13l.6-2.8L10.8 3 13 5.2 5.8 12.4zM9.5 4.3l2.2 2.2', close: 'M4 4l8 8M12 4l-8 8', down: 'M4.5 6.5L8 10l3.5-3.5',
+  export: 'M8 2.5v7M5 7l3 3 3-3M3 13h10', table: 'M2.5 3.5h11v9h-11zM2.5 6.5h11M6.5 6.5v6', chart: 'M3.5 13V8M8 13V3M12.5 13V6',
 };
 const icon = (name) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -54,7 +57,9 @@ const icon = (name) => {
   svg.append(path);
   return svg;
 };
-const time = (at) => new Date(at).toLocaleTimeString(I18n.locale === 'en' ? 'en-US' : I18n.locale);
+const language = I18n.locale === 'en' ? 'en-US' : I18n.locale;
+const time = (at) => new Date(at).toLocaleTimeString(language);
+const moment = (at) => new Date(at).toLocaleString(language, { dateStyle: 'short', timeStyle: 'short' });
 const every = (s) => (s % 3600 === 0 ? t('{0} h', s / 3600) : s % 60 === 0 ? t('{0} min', s / 60) : t('{0} s', s));
 
 // ---- o que se sabe ----
@@ -76,7 +81,10 @@ const editBtn = el('button', { id: 'edit', 'aria-pressed': 'false', onclick: () 
 const addBtn = el('button', { id: 'add', onclick: () => post({ type: 'add' }) }, [icon('add'), t('Add')]);
 const addFilter = el('button', { id: 'addfilter', onclick: () => openForm() }, [icon('filter'), t('Add filter')]);
 const keepBtn = el('button', { id: 'keep', text: t('Use as default'), title: t('The values chosen now become the ones the dashboard opens with'), onclick: () => post({ type: 'filter:default' }) });
-const bar = el('div', { id: 'bar' }, [filters, el('div', { id: 'tools' }, [keepBtn, addFilter, addBtn, updated, auto, refreshBtn, editBtn])]);
+const exportBtn = el('button', { id: 'export', title: t('Export to an HTML file that opens in any browser, with the charts still interactive'), onclick: () => post({ type: 'export' }) }, [icon('export'), t('Export…')]);
+const bar = el('div', { id: 'bar' }, exported
+  ? [el('h1', { id: 'name', text: exported.dashboard.name }), filters, el('div', { id: 'tools' }, [updated])]
+  : [filters, el('div', { id: 'tools' }, [keepBtn, addFilter, addBtn, updated, auto, refreshBtn, exportBtn, editBtn])]);
 const asking = el('span');
 const allowAll = el('button', { class: 'primary', onclick: () => post({ type: 'allowAll' }) });
 const askBar = el('div', { id: 'waiting', role: 'status', hidden: true }, [icon('lock'), asking, allowAll]);
@@ -149,6 +157,7 @@ function sanitize(html) {
         e.setAttribute(a, v);
       }
       if (n.tagName === 'INPUT') e.disabled = true;
+      if (exported && e.hasAttribute('href')) Object.assign(e, { target: '_blank', rel: 'noopener noreferrer' }); // no VS Code, quem abre o link é ele
       copy(n, e);
       to.append(e);
     }
@@ -158,6 +167,23 @@ function sanitize(html) {
   return out;
 }
 
+/** Copia sem a extensão (num painel exportado). */
+async function copyHere(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch { // o navegador não deixa a página usar a área de transferência direto
+    const from = document.activeElement;
+    const box = el('textarea', { style: 'position:fixed;opacity:0' });
+    box.value = text;
+    document.body.append(box);
+    box.select();
+    const done = document.execCommand('copy');
+    box.remove();
+    from?.focus?.();
+    if (!done) throw new Error('copy');
+  }
+}
+
 // ---- um cartão ----
 function createCard(id) {
   let card = null, cell = {};
@@ -165,7 +191,9 @@ function createCard(id) {
   let drawn = '', shownResult = null, peek = false; // peek: vendo os dados de um cartão de gráfico, só nesta aba
   const title = el('span', { class: 'title' });
   const cut = el('button', { class: 'cut', hidden: true, onclick: () => post({ type: 'limit' }) });
-  const more = el('button', { class: 'more', title: t('Card options'), 'aria-label': t('Card options'), 'aria-haspopup': 'menu', onclick: () => openMenu(more, menu()) }, [icon('more')]);
+  const more = exported
+    ? el('button', { class: 'more', onclick: () => { peek = !peek; paint(); } })
+    : el('button', { class: 'more', title: t('Card options'), 'aria-label': t('Card options'), 'aria-haspopup': 'menu', onclick: () => openMenu(more, menu()) }, [icon('more')]);
   const head = el('div', { class: 'head' }, [title, el('span', { class: 'spacer' }), cut, more]);
   const strip = el('div', { class: 'strip', hidden: true });
   const body = el('div', { class: 'body' });
@@ -173,7 +201,10 @@ function createCard(id) {
   const root = el('section', { class: 'card', 'data-id': id }, [el('i', { class: 'progress' }), head, strip, el('div', { class: 'stage' }, [body, cover]), ...['e', 's', 'se'].map((d) => el('span', { class: 'grip ' + d, 'data-dir': d }))]);
   canvas.append(root);
 
-  const inner = (message) => post({ type: 'card', id, message });
+  const inner = (message) => {
+    if (!exported) post({ type: 'card', id, message });
+    else if (message.type === 'copy') copyHere(message.text).then(() => grid?.send({ type: 'copied' }), () => undefined);
+  };
   function mount() {
     const host = el('div', { class: 'host' });
     const shadow = host.attachShadow({ mode: 'open' });
@@ -182,7 +213,7 @@ function createCard(id) {
     body.replaceChildren(host);
     const listeners = new Set();
     const handle = Grid.mount({
-      container, i18n: I18n, features: { limit: false, cancel: false },
+      container, i18n: I18n, features: { limit: false, cancel: false, ...(exported ? { export: false, copyAs: false } : {}) },
       host: { post: (m) => { if (m && m.type !== 'ready' && m.type !== 'view') inner(m); }, onMessage: (cb) => { listeners.add(cb); return () => listeners.delete(cb); } },
     });
     const send = (m) => { for (const cb of [...listeners]) cb(m); };
@@ -230,7 +261,13 @@ function createCard(id) {
   function paint() {
     const name = label();
     title.textContent = name;
-    title.title = [name, [card.file, card.name].filter(Boolean).join(' › '), cell.at && cell.state === 'ok' ? t('Updated at {0} ({1} ms)', time(cell.at), num(cell.ms ?? 0)) : ''].filter(Boolean).join('\n');
+    title.title = [name, [card.file, card.name].filter(Boolean).join(' › '), !cell.at || cell.state !== 'ok' ? '' : exported ? t('Data from {0}', moment(cell.at)) : t('Updated at {0} ({1} ms)', time(cell.at), num(cell.ms ?? 0))].filter(Boolean).join('\n');
+    if (exported) {
+      more.hidden = card.show !== 'chart';
+      more.title = peek ? t('Show chart') : t('Show data');
+      more.setAttribute('aria-label', more.title);
+      more.replaceChildren(icon(peek ? 'chart' : 'table'));
+    }
     root.setAttribute('aria-label', name);
     root.dataset.show = card.show;
     root.dataset.state = card.problem ? 'problem' : card.show === 'text' ? 'ok' : cell.state || 'idle';
@@ -265,7 +302,7 @@ function createCard(id) {
     cut.hidden = !got || !cell.truncated || (card.config?.type === 'kpi' && !peek); // o KPI só usa a primeira linha
     if (!cut.hidden) {
       cut.textContent = t('first {0} rows', num(got.result.rows.length));
-      cut.title = t('The query has more rows than the limit: charts and totals here use only the first {0}. Click to change the limit.', num(got.result.rows.length));
+      cut.title = exported ? t('The query has more rows: charts and totals here use only the first {0}.', num(got.result.rows.length)) : t('The query has more rows than the limit: charts and totals here use only the first {0}. Click to change the limit.', num(got.result.rows.length));
     }
     if (!got) {
       unmount();
@@ -280,7 +317,8 @@ function createCard(id) {
     }
     if (cell.state === 'error') {
       strip.hidden = false;
-      strip.replaceChildren(icon('error'), el('span', { text: t('Not updated: {0}', cell.message), title: cell.message }));
+      const text = exported ? t('The last update failed: this data is from before it.') : t('Not updated: {0}', cell.message);
+      strip.replaceChildren(icon('error'), el('span', { text, title: exported ? text : cell.message }));
     }
     if (got.result.columns.length === 0) {
       unmount();
@@ -546,6 +584,17 @@ function createFilter(f) {
 }
 const snippet = (f) => (f.type === 'list' && f.multiple ? `[[AND ${t('column')} IN ({{${f.name}}})]]` : f.type === 'text' ? `[[AND ${t('column')} LIKE '%{{${f.name}}}%']]` : `[[AND ${t('column')} = {{${f.name}}}]]`);
 
+/** Num painel exportado: o que estava escolhido, só para ler. */
+function drawChosen() {
+  filters.replaceChildren(...dash.filters.map((f) => {
+    const texts = f.values.map((v) => { const at = f.type === 'date' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(v); return at ? new Date(+at[1], at[2] - 1, +at[3]).toLocaleDateString(language) : v; });
+    const text = texts.length === 0 ? t('All') : texts.slice(0, 3).join(', ') + (texts.length > 3 ? ` +${num(texts.length - 3)}` : '');
+    return el('div', { class: 'filter' }, [el('span', { class: 'fl', text: f.label }), el('span', { class: 'fv', text, title: [f.label, ...texts.slice(0, 30)].join('\n') })]);
+  }));
+  filters.hidden = dash.filters.length === 0;
+  updated.textContent = dash.updatedAt > 0 ? t('Data from {0}', moment(dash.updatedAt)) : '';
+}
+
 function drawFilters() {
   const keys = new Set(dash.filters.map((f) => f.name));
   for (const [name, c] of controls) if (!keys.has(name)) { c.root.remove(); controls.delete(name); }
@@ -671,10 +720,8 @@ function drawAuto() {
   auto.classList.toggle('on', now > 0);
 }
 
-function draw() {
-  if (!dash) return;
-  if (editing === undefined) editing = dash.cards.length === 0;
-  const usable = !dash.problem;
+/** A barra de cima e o aviso de permissões. */
+function drawBar(usable) {
   document.body.classList.toggle('editing', editing && usable);
   bar.hidden = !usable;
   canvas.classList.toggle('off', !usable);
@@ -682,6 +729,7 @@ function draw() {
   addFilter.classList.toggle('wanted', dash.cited.length > 0);
   addFilter.title = dash.cited.length > 0 ? t('The queries use filters that this dashboard does not have yet: {0}', dash.cited.join(', ')) : '';
   keepBtn.hidden = !editing || dash.filters.length === 0;
+  exportBtn.hidden = !!editing || dash.cards.length === 0;
   editBtn.textContent = editing ? t('Done') : t('Edit');
   editBtn.setAttribute('aria-pressed', String(!!editing));
   refreshBtn.replaceChildren(icon(dash.busy ? 'stop' : 'refresh'), dash.busy ? t('Stop') : t('Refresh'));
@@ -693,6 +741,13 @@ function draw() {
   }
   drawAuto();
   drawFilters();
+}
+
+function draw() {
+  if (!dash) return;
+  if (editing === undefined) editing = dash.cards.length === 0;
+  const usable = !dash.problem;
+  if (exported) drawChosen(); else drawBar(usable);
   const ids = new Set(dash.cards.map((c) => c.id));
   for (const [id, v] of views) if (!ids.has(id)) { v.dispose(); views.delete(id); }
   for (const c of dash.cards) {
@@ -737,10 +792,17 @@ function receive(m) {
     case 'filter:columns': form?.columns(m); break;
     case 'filter:problem': form?.problem(m.message); break;
     case 'filter:saved': form?.dialog.close(); break;
+    case 'export': post({ type: 'exported', ...look(m.names), cities: [...views.values()].some((v) => v.grid?.charts.cities) }); break;
     case '__test': post({ type: 'test:state', ...testState() }); break;
   }
 }
-addEventListener('message', (e) => { if (e.data) receive(e.data); });
+/** As cores e letras do tema como estão agora, para um painel exportado sair igual. */
+function look(names) {
+  const style = getComputedStyle(document.documentElement);
+  const [r, g, b] = (getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+  return { theme: Object.fromEntries(names.map((n) => [n, style.getPropertyValue(n).trim()]).filter(([, v]) => v)), dark: 0.2126 * r + 0.7152 * g + 0.0722 * b < 128 };
+}
+if (!exported) addEventListener('message', (e) => { if (e.data) receive(e.data); });
 new ResizeObserver(() => { if (dash && !moving) arrange(); }).observe(board);
 
 // ---- testes de integração: o que está na tela de verdade ----
@@ -756,4 +818,5 @@ const testState = () => ({
   filters: [...controls].map(([name, c]) => ({ name, shown: c.root.querySelector('.fv')?.textContent ?? c.root.querySelector('input')?.value })),
 });
 
-post({ type: 'ready', selected: saved.selected });
+if (exported) for (const m of [...exported.data, exported.dashboard]) receive(m);
+else post({ type: 'ready', selected: saved.selected });

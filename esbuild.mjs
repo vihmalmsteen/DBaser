@@ -1,6 +1,7 @@
 import esbuild from 'esbuild';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { WEB_VENDOR, webVendor } from './scripts/webVendor.mjs';
 
 const watch = process.argv.includes('--watch');
 const withTests = process.argv.includes('--tests');
@@ -68,9 +69,7 @@ const shipped = [
   { entryPoints: ['renderer/dashboard.mjs'], outfile: 'out/dashboard.js', bundle: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022', loader: { '.css': 'text' }, metafile: true, logLevel: 'info' },
   // O que o renderizador só carrega (import()) quando precisa: a biblioteca dos gráficos (ECharts) com o primeiro gráfico; a dos mapas
   // (Leaflet) e os contornos dos países e estados com o primeiro mapa; os dos municípios quando um mapa os mostra.
-  ...['echarts', 'leaflet', 'atlas', 'cities'].map((name) => ({
-    entryPoints: [`renderer/${name}.mjs`], outfile: `out/vendor/${name}.js`, bundle: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022', legalComments: 'none', loader: { '.css': 'text', '.json': 'text' }, metafile: true, logLevel: 'info',
-  })),
+  ...WEB_VENDOR.map((name) => ({ ...webVendor(name), metafile: true, logLevel: 'info' })),
   ...Object.entries(VENDOR).map(([pkg, v]) => ({
     entryPoints: [pkg],
     outfile: 'out/vendor/' + v.file,
@@ -98,11 +97,8 @@ const tests = withTests
   ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js'), node('test/integration/connectionsSuite.ts', 'out/test/connectionsSuite.js'), node('test/integration/filesSuite.ts', 'out/test/filesSuite.js'), node('test/integration/dashboardSuite.ts', 'out/test/dashboardSuite.js')]
   : [];
 
-/**
- * Os arquivos gerados embutem código de terceiros sem os LICENSE que esses pacotes trazem em node_modules: junta os avisos de
- * licença de cada pacote embutido em out/third-party-notices.txt (vai no pacote da extensão).
- */
-function writeNotices(results) {
+/** Os avisos de licença de cada pacote que o esbuild embutiu nestes arquivos: `nome@versão` → texto. */
+function noticesOf(results) {
   const roots = new Set();
   for (const r of results) {
     for (const input of Object.keys(r.metafile?.inputs ?? {})) {
@@ -125,15 +121,32 @@ function writeNotices(results) {
     const body = texts.length ? texts.join('\n\n') : `No license file in the package; license declared in its package.json: ${license}.`;
     notices.set(id, `${id} (${license})\n\n${body}`);
   }
-  // Os contornos e nomes dos mapas (renderer/maps, gerados por scripts/maps.mjs): são dados, não pacotes.
-  notices.set('Malha Municipal Digital e localidades (IBGE)', 'Malha Municipal Digital e localidades, IBGE (CC BY 4.0)\n\nOutlines of the Brazilian states and cities and their names, by Instituto Brasileiro de Geografia e Estatística (IBGE),\nhttps://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais.html, licensed under Creative Commons\nAttribution 4.0 International (https://creativecommons.org/licenses/by/4.0/). Changed: the outlines of the cities were simplified.');
-  notices.set('Natural Earth', 'Natural Earth, 1:50m admin 0 countries (public domain)\n\nMade with Natural Earth. Free vector and raster map data @ naturalearthdata.com.');
+  return notices;
+}
+
+// Os contornos e nomes dos mapas (renderer/maps, gerados por scripts/maps.mjs): são dados, não pacotes.
+const IBGE = 'Malha Municipal Digital e localidades, IBGE (CC BY 4.0)\n\nOutlines of the Brazilian states and cities and their names, by Instituto Brasileiro de Geografia e Estatística (IBGE),\nhttps://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais.html, licensed under Creative Commons\nAttribution 4.0 International (https://creativecommons.org/licenses/by/4.0/). Changed: the outlines of the cities were simplified.';
+const NATURAL_EARTH = 'Natural Earth, 1:50m admin 0 countries (public domain)\n\nMade with Natural Earth. Free vector and raster map data @ naturalearthdata.com.';
+
+/**
+ * Os arquivos gerados embutem código de terceiros sem os LICENSE que esses pacotes trazem em node_modules: junta todos os avisos em
+ * out/third-party-notices.txt (vai no pacote da extensão) e, em out/vendor/notices.json, os das bibliotecas das páginas, que um painel exportado
+ * leva junto com elas.
+ */
+function writeNotices(results) {
+  const notices = noticesOf(results);
+  notices.set('Malha Municipal Digital e localidades (IBGE)', IBGE);
+  notices.set('Natural Earth', NATURAL_EARTH);
   const rule = '='.repeat(80);
   const header =
     'Third-party software bundled into the files of out/ by esbuild, with its license notices.\n' +
     'The packages that stay in node_modules (native code) carry their own license files.';
   const entries = [...notices.keys()].sort().map((id) => `${rule}\n${notices.get(id)}\n`);
   writeFileSync('out/third-party-notices.txt', `${header}\n\n${entries.join('\n')}`);
+  const own = Object.fromEntries(WEB_VENDOR.map((name) => [name, [...noticesOf(results.filter((r) => `out/vendor/${name}.js` in (r.metafile?.outputs ?? {}))).values()]]));
+  own.atlas.push(IBGE, NATURAL_EARTH);
+  own.cities.push(IBGE);
+  writeFileSync('out/vendor/notices.json', JSON.stringify(own));
 }
 
 const contexts = await Promise.all([...shipped, ...tests].map((b) => esbuild.context(b)));

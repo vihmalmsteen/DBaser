@@ -390,6 +390,30 @@ describe('barra e painel vazio', { skip }, () => {
       assert.equal(await p.page.locator('#auto').inputValue(), '90', 'até a extensão dizer o novo');
     }));
 
+  it('exportar: o botão pede à extensão, que pergunta as cores do tema e se algum mapa usa os municípios', () =>
+    withPage(async (p) => {
+      const map = (fields: S, rows: unknown[][], options: S = {}) => ({ config: { id: 'm', type: 'uf' in fields ? 'mapRegions' : 'mapPoints', fields: 'uf' in fields ? { region: 'uf', value: 'v' } : { lat: 'uf', lon: 'v' }, options }, rows });
+      const ask = async () => { await p.send({ type: 'export', names: ['--vscode-foreground', '--vscode-nao-existe'] }); return (await p.sent('exported')).at(-1)!; };
+      await show(p);
+      await p.page.click('#export');
+      assert.equal((await p.sent('export')).length, 1);
+      assert.deepEqual(await ask(), { type: 'exported', theme: { '--vscode-foreground': '#cccccc' }, dark: true, cities: false });
+      for (const [what, m, cities] of [
+        ['estados', map({ uf: 1 }, [['SP', 1]]), false], ['municípios', map({ uf: 1 }, [['Campinas', 1]], { level: 'city' }), true],
+        ['pontos fora do Brasil', map({}, [[48.8, 2.3]]), false], ['pontos no Brasil', map({}, [[-23.5, -46.6]]), true],
+      ] as const) {
+        await p.send({ type: 'data', source: src('m'), result: res(m.rows as unknown[][], [{ name: 'uf', type: 'text' }, { name: 'v', type: 'float' }]), limit: { rows: 200, all: false } });
+        await p.send(dash({ cards: [card('k' + what.length, 'chart', 'm', [0, 0, 12, 12], { chart: 'm', config: m.config })], cells: { [src('m')]: { state: 'ok', has: true, at: 1 } } }));
+        await p.page.locator('#cmap canvas').first().waitFor({ timeout: 8000 });
+        await p.page.waitForTimeout(100);
+        assert.equal((await ask()).cities, cities, what);
+      }
+      await p.page.click('#edit');
+      assert.equal(await p.page.locator('#bar #export').isVisible(), false, 'editando, não');
+      await p.send(dash({ cards: [] }));
+      assert.equal(await p.page.locator('#bar #export').isVisible(), false, 'nem sem cartões');
+    }));
+
   it('a página que volta conta à extensão as escolhas de antes', () =>
     withPage(async (p) => {
       assert.deepEqual((await p.sent('ready')).at(-1)!.selected, { mes: [2] });

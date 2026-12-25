@@ -83,6 +83,7 @@
   "view.pipeline.name": "Grafo",
   "command.dashboard.new.title": "Novo painel…",
   "command.dashboard.addCell.title": "Adicionar a célula a um painel…",
+  "command.dashboard.export.title": "Exportar painel para HTML…",
   "command.dashboard.openAsText.title": "Abrir painel como texto",
   "customEditor.dashboard.displayName": "Painel do DBaser",
   "command.notebook.addWriteCell.title": "Adicionar célula de gravação (tabela ou arquivo)",

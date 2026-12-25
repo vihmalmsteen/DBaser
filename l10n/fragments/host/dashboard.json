@@ -23,6 +23,7 @@
   "{0} has more than one value and is inside quotes: use it outside them, as in IN ({0}).": "{0} tem mais de um valor e está dentro de aspas: use-o fora delas, como em IN ({0}).",
   "Choose a value for {0} at the top of the dashboard.": "Escolha um valor para {0} no topo do painel.",
   "Text": "Texto",
+  "Table": "Tabela",
   "Table with the result": "Tabela com o resultado",
   "Bars": "Barras",
   "Line": "Linha",
@@ -80,5 +81,16 @@
   "A dashboard only runs queries that read: {0}": "Um painel só executa consultas de leitura: {0}",
   "A dashboard does not write: run this cell in the notebook.": "Um painel não grava: execute esta célula no notebook.",
   "Dashboard filters used in this query: {0}": "Filtros de painel usados nesta consulta: {0}",
-  "Here in the notebook nothing is chosen: the parts between [[ and ]] are left out.": "Aqui no notebook nada está escolhido: os trechos entre [[ e ]] ficam de fora."
+  "Here in the notebook nothing is chosen: the parts between [[ and ]] are left out.": "Aqui no notebook nada está escolhido: os trechos entre [[ e ]] ficam de fora.",
+  "Export dashboard": "Exportar painel",
+  "Export": "Exportar",
+  "Waiting for the queries to finish…": "Esperando as consultas terminarem…",
+  "The dashboard did not answer: open its tab and try again.": "O painel não respondeu: abra a aba dele e tente de novo.",
+  "There is nothing to export yet: no card has a result.": "Ainda não há o que exportar: nenhum cartão tem resultado.",
+  "{0} card has no result to export.": "{0} cartão não tem resultado para exportar.",
+  "{0} cards have no result to export.": "{0} cartões não têm resultado para exportar.",
+  "Export Without Them": "Exportar sem eles",
+  "Dashboard exported to {0} ({1} MB). Whoever has the file sees the data in it.": "Painel exportado para {0} ({1} MB). Quem tiver o arquivo vê os dados que estão nele.",
+  "Open in the Browser": "Abrir no navegador",
+  "This dashboard needs JavaScript. If you are seeing a preview, download the file and open it in a browser.": "Este painel precisa de JavaScript. Se você está vendo uma prévia, baixe o arquivo e abra num navegador."
 }

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { Script } from 'node:vm';
 
 const root = join(__dirname, '..');
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
@@ -33,12 +34,24 @@ describe('out/vendor', () => {
 
   it('gráficos: o ECharts fica em out/vendor/echarts.js, que a saída do notebook só busca quando há um gráfico para desenhar', async () => {
     const renderer = read('out/notebookRenderer.js');
-    assert.match(renderer, /new URL\("\.\/vendor\/echarts\.js", ?import\.meta\.url\)/);
+    assert.match(renderer, /new URL\(`\.\/vendor\/\$\{name\}\.js`, ?import\.meta\.url\)/);
     assert.ok(renderer.length < 400_000, `o renderizador tem ${renderer.length} bytes: o ECharts entrou nele?`);
     const lib = read('out/vendor/echarts.js');
     assert.ok(lib.length > 300_000 && lib.length < 900_000, `echarts.js tem ${lib.length} bytes: só as partes usadas deviam entrar`);
-    assert.match(lib, /export\s*\{[^}]*\binit\b/);
     assert.match(read('out/third-party-notices.txt'), /Apache ECharts/i);
+  });
+
+  it('as bibliotecas das páginas servem como estão dentro de um HTML (um painel exportado): scripts comuns, que se registram, com as licenças à parte', () => {
+    const notices = JSON.parse(read('out/vendor/notices.json')) as Record<string, string[]>;
+    const licenses: Record<string, RegExp> = { echarts: /zrender@[\s\S]*Apache License/, leaflet: /leaflet@[\s\S]*topojson-client@/, atlas: /IBGE[\s\S]*Natural Earth/, cities: /IBGE/ };
+    for (const [name, license] of Object.entries(licenses)) {
+      const code = read(`out/vendor/${name}.js`);
+      assert.doesNotMatch(code, /<\/script|<!--/i, name);
+      assert.doesNotThrow(() => new Script(code), `${name}: um módulo não compila como script`);
+      assert.ok(code.trimEnd().endsWith(`(globalThis.dbaserVendor??={}).${name}=dbaserLib;`), code.slice(-90));
+      assert.match(notices[name]!.join('\n'), license);
+    }
+    assert.doesNotMatch(read('out/dashboard.js'), /<\/script|<!--/i);
   });
 
   it('mapas: o Leaflet e os contornos ficam em arquivos próprios, os municípios separados do resto, com os créditos nos avisos', () => {
@@ -102,7 +115,7 @@ describe('vsce ls', () => {
     assert.ok(js.length <= 100, `${js.length} arquivos .js no pacote`);
     assert.ok(files.includes('out/vendor/databricks-sql.js') && files.includes('out/vendor/duckdb-node-api.js'));
     assert.ok(files.includes('out/vendor/mcp-sdk.js'));
-    assert.ok(files.includes('out/vendor/echarts.js') && files.includes('media/chart.css') && files.includes('media/chartlogic.js'));
+    assert.ok(files.includes('out/vendor/notices.json') && files.includes('out/vendor/echarts.js') && files.includes('media/chart.css') && files.includes('media/chartlogic.js'));
     for (const f of ['leaflet', 'atlas', 'cities']) assert.ok(files.includes(`out/vendor/${f}.js`), f);
     // só o que é da extensão (python/ = o kernel que as células Python do pipeline executam): nada de .venv, notas pessoais
     // (*.kanban.md), saídas de testes manuais ou pacotes antigos

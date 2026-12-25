@@ -73,7 +73,7 @@ export function resetTranslator(): void {
 export const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** JSON safe to place inside an inline <script>. */
-const safeJson = (value: unknown): string => JSON.stringify(value).replace(/</g, String.fromCharCode(92) + "u003c").split(String.fromCharCode(0x2028)).join(String.fromCharCode(92) + "u2028").split(String.fromCharCode(0x2029)).join(String.fromCharCode(92) + "u2029");
+export const safeJson = (value: unknown): string => JSON.stringify(value).replace(/</g, String.fromCharCode(92) + "u003c").split(String.fromCharCode(0x2028)).join(String.fromCharCode(92) + "u2028").split(String.fromCharCode(0x2029)).join(String.fromCharCode(92) + "u2029");
 
 /** The language and the translated texts a webview gets (a notebook renderer has no page of its own: the extension sends them with each output). */
 export const webviewI18nData = (): { locale: string; catalog: Record<string, string> } => ({ locale: currentLocale, catalog: webviewCatalog });

@@ -119,7 +119,7 @@
    * - `container`: o elemento que a grade preenche (precisa de altura definida: a janela inteira, ou N px numa saída de notebook);
    *   pode estar dentro de um ShadowRoot.
    * - `host`: `{ post(msg), onMessage(cb) → desliga }` — as mensagens de sempre (para a extensão / da extensão).
-   * - `i18n` (padrão: window.I18n), `test` (liga os ganchos `__test`), `features` ({ limit, cancel, export, copy, find, side }:
+   * - `i18n` (padrão: window.I18n), `test` (liga os ganchos `__test`), `features` ({ limit, cancel, export, copy, copyAs, find, side }:
    *   false esconde o controle; padrão: todos; `page: N` liga páginas de N linhas sobre o resultado já lido, 0 = rolagem) e `onMenu(open, neededHeight)` (um menu abriu, com a altura em px a partir do topo do
    *   container de que ele precisa para caber inteiro, ou fechou).
    */
@@ -138,7 +138,7 @@
       if (testReq !== null && m.type !== 'test:state') { testReqs++; host.post({ ...m, testReq }); }
       else host.post(m);
     };
-    const features = Object.assign({ limit: true, cancel: true, export: true, copy: true, find: true, side: true }, options.features || {});
+    const features = Object.assign({ limit: true, cancel: true, export: true, copy: true, copyAs: true, find: true, side: true }, options.features || {});
     const rootEl = skeleton(doc, options.i18n);
     container.appendChild(rootEl);
     const inst = { rootEl };
@@ -1678,7 +1678,7 @@
         order.forEach((i) => { const col = cols[i]; o[col.name] = getVal(r, i) === undefined ? null : getVal(r, i); });
         copyOut(JSON.stringify(o, null, 2), { rows: [r], pos: range(0, cols.length - 1) });
       });
-      items.push({ label: t('Copy as'), sub: rowsMenu('copy') });
+      if (features.copyAs) items.push({ label: t('Copy as'), sub: rowsMenu('copy') }); // quem monta os formatos é a extensão
       if (features.export) items.push({ label: t('Export'), sub: rowsMenu('export') });
       if (rel) {
         const fks = rel.fks.map((f, i) => [f, i]).filter(([f]) => f.columns.includes(name));
