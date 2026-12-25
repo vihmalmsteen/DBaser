@@ -352,6 +352,15 @@ describe('driver SQLite (processo filho)', () => {
     assert.deepEqual((await again.execute("SELECT nome FROM cliente WHERE nome = 'Persistido'")).rows, [['Persistido']]);
   });
 
+  it('a consulta que vem logo depois de um cancelamento não é cancelada junto', async () => {
+    const d = await mgr.driver(mgr.list()[0]!.id);
+    const long = assert.rejects(d.execute('WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 4000000000) SELECT count(*) FROM c'), /Query canceled\./);
+    await new Promise((r) => setTimeout(r, 50));
+    void d.cancel?.(); // ninguém espera: o processo ainda está saindo quando a próxima chega
+    assert.deepEqual((await d.execute('SELECT 2')).rows, [[2]]);
+    await long;
+  });
+
   it('banco em memória avisa que cancelar descarta o conteúdo', async () => {
     const m = await mgr.add({ name: 'mem', kind: 'sqlite', options: { path: ':memory:' } });
     const d = await mgr.driver(m.id);

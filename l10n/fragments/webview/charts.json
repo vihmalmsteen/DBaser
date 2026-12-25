@@ -1,6 +1,8 @@
 {
   "X axis": "Eixo X",
   "Y axis": "Eixo Y",
+  "Secondary Y axis": "Eixo Y secundário",
+  "{0} (right)": "{0} (direita)",
   "Legend": "Legenda",
   "Bars": "Barras",
   "Line": "Linha",

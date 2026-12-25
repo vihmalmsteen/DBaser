@@ -307,6 +307,58 @@ describe('filtros do painel', { skip }, () => {
       assert.deepEqual((await p.sent('filter')).map((m) => [m.name, m.values]), [['mes', ['ja']], ['min', [7.5]], ['desde', ['2026-02-01']]]);
     }));
 
+  it('obrigatório: sem valor, o filtro pede um e fica marcado, em vez de dizer que mostra tudo', () =>
+    withPage(async (p) => {
+      const others = [{ name: 'busca', type: 'text', required: true, selected: [], uses: [] }, { name: 'min', type: 'number', required: true, selected: [5], uses: [] }, { name: 'livre', type: 'text', selected: [], uses: [] }];
+      const message = 'Choose a value for Mês at the top of the dashboard.';
+      const pending = () => p.page.locator('.filter').evaluateAll((all: S[]) => all.filter((f) => f.querySelector('.pending')).map((f) => f.dataset.name)) as Promise<string[]>;
+      await show(p, { filters: [list({ required: true }), ...others], cells: { [src('c1')]: { state: 'waiting', message, has: false } } });
+      assert.equal(cardOf(await p.state(), 'a').message, message);
+      assert.equal(await fv(p), 'Choose…');
+      assert.match(await p.page.locator('.filter[data-name="mes"] .pick').getAttribute('title'), /^Mês\nRequired$/);
+      assert.deepEqual(await pending(), ['mes', 'busca']);
+      assert.deepEqual(await p.page.locator('.filter .fl').allInnerTexts(), ['Mês *', 'busca *', 'min *', 'livre']);
+      assert.deepEqual(await p.page.locator('.filter input').evaluateAll((all: S[]) => all.map((i) => [i.placeholder, i.getAttribute('aria-required')])), [['Required', 'true'], ['Required', 'true'], ['Any', null]]);
+      await p.page.click('.filter .pick');
+      await p.page.locator('.opts button', { hasText: 'Janeiro' }).click();
+      assert.deepEqual(await pending(), ['busca'], 'na hora, sem esperar a consulta');
+      await p.page.keyboard.press('Escape');
+      await p.page.fill('.filter[data-name="busca"] input', 'x');
+      assert.deepEqual(await pending(), []);
+      await p.page.click('.filter[data-name="min"] .clear');
+      assert.deepEqual(await pending(), ['min']);
+      await p.page.click('.filter[data-name="mes"] .clear');
+      assert.deepEqual(await pending(), ['mes', 'min']);
+      assert.deepEqual((await p.sent('filter')).filter((m) => m.name === 'mes').map((m) => m.values), [[1], []]);
+      // deixou de ser obrigatório: volta a dizer que mostra tudo
+      await p.send(dash({ filters: [list()] }));
+      assert.deepEqual([await fv(p), await pending(), await p.page.locator('.filter .fl').innerText()], ['All', [], 'Mês']);
+    }));
+
+  it('obrigatório no formulário: marcar, salvar, e o que ele explica', () =>
+    withPage(async (p) => {
+      await show(p, { filters: [{ name: 'mes', type: 'date', required: true, selected: [], uses: [] }] });
+      await p.page.click('#edit');
+      await p.page.click('#addfilter');
+      assert.equal(await p.page.locator('dialog input[name=required]').isChecked(), false);
+      assert.match(await p.page.locator('dialog .help').innerText(), /is left out when nothing is chosen/);
+      await p.page.fill('dialog input[name=name]', 'desde');
+      for (const type of ['list', 'text', 'number', 'date']) {
+        await p.page.selectOption('dialog select[name=type]', type);
+        assert.ok(await p.page.locator('dialog input[name=required]').isVisible(), type);
+      }
+      await p.page.check('dialog input[name=required]');
+      assert.match(await p.page.locator('dialog .help').innerText(), /left out only in the notebook/);
+      await p.page.click('dialog button[type=submit]');
+      assert.deepEqual((await p.sent('filter:save')).at(-1), { type: 'filter:save', filter: { name: 'desde', label: '', type: 'date', required: true } });
+      await p.send({ type: 'filter:saved' });
+      await p.page.click('.filter[data-name="mes"] .config');
+      assert.equal(await p.page.locator('dialog input[name=required]').isChecked(), true);
+      await p.page.uncheck('dialog input[name=required]');
+      await p.page.click('dialog button[type=submit]');
+      assert.deepEqual((await p.sent('filter:save')).at(-1), { type: 'filter:save', filter: { name: 'mes', label: '', type: 'date' }, original: 'mes' });
+    }));
+
   it('uma atualização no meio da digitação não apaga o que a pessoa escreve', () =>
     withPage(async (p) => {
       const filters = [{ name: 'mes', type: 'text', selected: [], uses: [] }];
@@ -344,6 +396,84 @@ describe('filtros do painel', { skip }, () => {
       assert.equal(await p.page.locator('dialog').count(), 0);
     }));
 
+  it('valor padrão de uma lista: escolhido no formulário, entre as opções da célula; outra coluna ou outro tipo começa sem ele', () =>
+    withPage(async (p) => {
+      const statuses = ['Canceled', 'Paid', 'Pending'].map((v) => ({ value: v, label: v }));
+      const columns = [{ name: 'status', type: 'text' }, { name: 'id', type: 'int' }];
+      await show(p, { filters: [] });
+      await p.page.click('#edit');
+      await p.page.click('#addfilter');
+      const usual = () => p.page.locator('dialog .pick .fv').innerText() as Promise<string>;
+      const save = async () => { await p.page.click('dialog button[type=submit]'); return (await p.sent('filter:save')).at(-1)!.filter as S; };
+      await p.page.fill('dialog input[name=name]', 'status');
+      assert.equal(await usual(), 'No default');
+      await p.send({ type: 'filter:cells', cells: [{ notebook: 'v.dbnb', index: 3, label: '', text: 'SELECT ...' }] });
+      await p.page.selectOption('dialog select[name=cell]', '0');
+      await p.send({ type: 'filter:columns', notebook: 'v.dbnb', index: 3, columns });
+      assert.deepEqual((await p.sent('filter:options')).at(-1), { type: 'filter:options', notebook: 'v.dbnb', index: 3, value: 'status', text: '' });
+      await p.page.click('dialog .pick');
+      assert.equal(await p.page.locator('dialog .opts').innerText(), 'Loading…');
+      await p.send({ type: 'filter:options', notebook: 'v.dbnb', index: 3, value: 'id', text: '', items: [{ value: 1, label: '1' }] });
+      assert.equal(await p.page.locator('dialog .opts').innerText(), 'Loading…', 'a resposta de outra coluna não entra');
+      await p.send({ type: 'filter:options', notebook: 'v.dbnb', index: 3, value: 'status', text: '', items: statuses });
+      await p.page.keyboard.type('paid');
+      await p.page.keyboard.press('Enter');
+      assert.equal((await p.sent('filter:save')).length, 0, 'Enter na busca não salva o filtro');
+      await p.page.keyboard.press('ArrowDown');
+      await p.page.keyboard.press('Enter');
+      assert.equal(await usual(), 'Paid');
+      await p.page.keyboard.press('Escape');
+      assert.deepEqual([await p.page.locator('dialog').count(), await p.page.locator('dialog .choices').isVisible()], [1, false], 'Esc fecha a lista, não o formulário');
+      assert.deepEqual(await save(), { name: 'status', label: '', type: 'list', from: { notebook: 'v.dbnb', index: 3 }, value: 'status', text: '', multiple: true, default: ['Paid'] });
+      // uma escolha só fica com um valor
+      await p.page.click('dialog .pick');
+      await p.page.fill('dialog .choices input', '');
+      await p.page.locator('dialog .opts button', { hasText: 'Pending' }).click();
+      assert.equal(await usual(), 'Paid, Pending');
+      await p.page.uncheck('dialog input[name=multiple]');
+      assert.equal(await usual(), 'Paid');
+      assert.deepEqual((await save()).default, ['Paid']);
+      // outra coluna: os valores são outros
+      await p.page.selectOption('dialog select[name=value]', 'id');
+      assert.equal(await usual(), 'No default');
+      assert.equal((await p.sent('filter:options')).at(-1)!.value, 'id');
+      assert.equal((await save()).default, undefined);
+      // nos outros tipos, uma caixa do tipo
+      for (const [type, typed, value] of [['number', '10.5', 10.5], ['date', '2026-01-31', '2026-01-31'], ['text', 'abc', 'abc']] as const) {
+        await p.page.selectOption('dialog select[name=type]', type);
+        assert.deepEqual([await p.page.locator('dialog .pick').isVisible(), await p.page.locator('dialog input[name=default]').inputValue()], [false, '']);
+        await p.page.fill('dialog input[name=default]', typed);
+        assert.deepEqual(await save(), { name: 'status', label: '', type, default: [value] });
+      }
+    }));
+
+  it('voltar ao padrão: o botão aparece quando a escolha é outra; "Usar como padrão" só vale quando há o que guardar', () =>
+    withPage(async (p) => {
+      const filters = [list({ default: [1, 2], selected: [2, 1] }), { name: 'desde', type: 'date', default: ['2026-01-31'], selected: ['2026-01-31'], uses: [] }, { name: 'livre', type: 'text', selected: [], uses: [] }];
+      await show(p, { filters });
+      const backs = () => p.page.locator('.filter').evaluateAll((all: S[]) => all.filter((f) => !f.querySelector('.back').hidden).map((f) => f.dataset.name)) as Promise<string[]>;
+      assert.deepEqual(await backs(), []);
+      await p.page.click('#edit');
+      assert.equal(await p.page.locator('#keep').isDisabled(), true, 'o painel já abre assim');
+      await p.page.click('.filter[data-name="mes"] .clear:not(.back)');
+      await p.page.fill('.filter[data-name="livre"] input', 'x');
+      assert.deepEqual(await backs(), ['mes'], 'sem valor padrão, não há para onde voltar');
+      assert.equal(await p.page.locator('.filter[data-name="mes"] .back').getAttribute('title'), 'Back to the default: Janeiro, Fevereiro');
+      await p.send(dash({ filters: [list({ default: [1, 2], selected: [] }), ...filters.slice(1)] }));
+      assert.equal(await p.page.locator('#keep').isDisabled(), false);
+      await p.page.click('.filter[data-name="mes"] .back');
+      assert.deepEqual((await p.sent('filter')).filter((m) => m.name === 'mes').map((m) => m.values), [[], [1, 2]]);
+      assert.deepEqual([await fv(p), await backs()], ['Janeiro, Fevereiro', []]);
+      await p.page.fill('.filter[data-name="desde"] input', '2026-02-15');
+      assert.deepEqual(await backs(), ['desde']);
+      await p.page.click('.filter[data-name="desde"] .back');
+      assert.equal(await p.page.locator('.filter[data-name="desde"] input').inputValue(), '2026-01-31');
+      // o valor padrão foi trocado no formulário e já vale: a escolha de antes não volta quando a página voltar
+      assert.ok('mes' in ((await p.page.evaluate('window.__state')) as S).selected);
+      await p.send({ type: 'filter:saved', reset: 'mes' });
+      assert.equal('mes' in ((await p.page.evaluate('window.__state')) as S).selected, false);
+    }));
+
   it('mudar e remover um filtro que já existe', () =>
     withPage(async (p) => {
       await show(p, { filters: [list({ value: 'id', text: 'nome', default: [1] })] });
@@ -377,6 +507,37 @@ describe('barra e painel vazio', { skip }, () => {
       assert.equal((await p.sent('asText')).length, 1);
       await show(p);
       assert.equal(await p.page.locator('.card[data-id="b"]').isVisible(), true);
+    }));
+
+  it('caminho do notebook: o botão só ao editar, e o cartão sem notebook oferece procurar o dele', () =>
+    withPage(async (p) => {
+      await show(p);
+      const button = p.page.locator('#notebook');
+      assert.equal(await button.isVisible(), false);
+      await p.page.click('#edit');
+      assert.equal(await p.page.locator('#notebook.wanted').count(), 0);
+      await button.click();
+      assert.deepEqual(await p.sent('notebook'), [{ type: 'notebook' }]);
+      const lost = { notebook: '../x/w.dbnb', problem: 'The notebook ../x/w.dbnb was not found.', absent: true };
+      const cards = CARDS().map((c) => (c.id === 'b' ? { ...c, ...lost } : c.id === 'c' ? { ...c, problem: 'This cell is no longer in the notebook v.dbnb.' } : c));
+      await p.send(dash({ cards }));
+      assert.equal(await p.page.locator('#notebook.wanted').count(), 1);
+      const buttons = (id: string) => p.page.locator(`.card[data-id="${id}"] .cover button`).allInnerTexts();
+      assert.equal(await p.page.locator('.card[data-id="b"] .title').innerText(), 'vendas');
+      await p.send(dash({ cards: cards.map((c) => (c.id === 'a' ? { ...c, ...lost, config: undefined } : c)) }));
+      assert.equal(await p.page.locator('.card[data-id="a"] .title').innerText(), 'Chart');
+      await p.send(dash({ cards }));
+      assert.deepEqual([await buttons('b'), await buttons('c')], [['Locate the notebook…', 'Remove from the dashboard'], ['Remove from the dashboard']]);
+      await p.page.click('#edit');
+      assert.deepEqual([await button.isVisible(), await buttons('b'), await p.page.locator('.card[data-id="c"] .cover .acts').count()], [false, ['Locate the notebook…'], 0]);
+      await p.page.click('.card[data-id="b"] .cover button');
+      assert.deepEqual((await p.sent('notebook')).at(-1), { type: 'notebook', path: '../x/w.dbnb' });
+      // um painel vazio não tem notebook para trocar; um que só tem um filtro de lista, tem
+      await p.page.click('#edit');
+      await p.send(dash({ cards: [] }));
+      assert.equal(await button.isVisible(), false);
+      await p.send(dash({ cards: [], filters: [list()] }));
+      assert.equal(await button.isVisible(), true);
     }));
 
   it('atualização automática: escolher na lista, e um intervalo que não é da lista', () =>

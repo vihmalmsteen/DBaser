@@ -43,7 +43,7 @@ export interface LiveCell {
 export interface LiveDashboard {
   name: string;
   cards: readonly LiveCard[];
-  filters: readonly (Pick<DashboardFilter, 'name' | 'label' | 'type'> & { selected: readonly JsonValue[]; options?: { items: readonly FilterOption[] } })[];
+  filters: readonly (Pick<DashboardFilter, 'name' | 'label' | 'type' | 'required'> & { selected: readonly JsonValue[]; options?: { items: readonly FilterOption[] } })[];
   cells: Readonly<Record<string, LiveCell>>;
   results: ReadonlyMap<string, QueryResult>;
 }
@@ -54,7 +54,8 @@ export interface ExportState {
     type: 'dashboard';
     name: string;
     cards: (Omit<LiveCard, 'problem'> & { charts: []; filters: [] })[];
-    filters: { label: string; type: string; values: string[] }[];
+    /** `required`: sem nada escolhido não quer dizer "todos", e sim que as consultas dele não rodaram. */
+    filters: { label: string; type: string; required?: true; values: string[] }[];
     cells: Record<string, LiveCell & { has: true }>;
     cited: [];
     busy: false;
@@ -121,7 +122,7 @@ export function exportState(d: LiveDashboard): ExportState {
         ...(c.title ? { title: c.title } : c.show === 'table' && c.name ? { title: c.name } : {}), ...(c.show === 'chart' && c.config ? { config: withoutStreets(c.config) } : {}),
         ...(c.show !== 'text' ? {} : c.html === undefined ? { text: c.text ?? '' } : { html: c.html.replace(COMMENTS, '') }),
       })),
-      filters: d.filters.map((f) => ({ label: f.label || f.name, type: f.type, values: f.selected.map((v) => f.options?.items.find((o) => Layout.same(o.value, v))?.label ?? String(v)) })),
+      filters: d.filters.map((f) => ({ label: f.label || f.name, type: f.type, ...(f.required ? { required: true } : {}), values: f.selected.map((v) => f.options?.items.find((o) => Layout.same(o.value, v))?.label ?? String(v)) })),
     },
     data,
   };

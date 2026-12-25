@@ -158,6 +158,15 @@ describe('exportar do jeito que está na tela (applyView)', () => {
     assert.deepEqual(small.rows[0], [1, 'x', 'p']);
   });
 
+  it('com filtros nas colunas só saem as linhas da tela, se o total de linhas for o deste resultado', () => {
+    assert.deepEqual(applyView(small, { perm: [2, 0], of: 3 }).rows.map((r) => r[0]), [3, 1]);
+    assert.deepEqual(applyView(small, { order: [1, 0, 2], perm: [1], of: 3 }).rows.length, 1);
+    assert.deepEqual(applyView(small, { perm: [], of: 3 }).rows, [], 'nenhuma passou');
+    for (const view of [{ perm: [2, 0] }, { perm: [2, 0], of: 2 }, { perm: [2, 2], of: 3 }, { perm: [0, 3], of: 3 }, { perm: [0, 1, 2, 0], of: 3 }]) {
+      assert.deepEqual(applyView(small, view).rows, small.rows, JSON.stringify(view) + ': visão de outro resultado, ou inválida, não come linhas');
+    }
+  });
+
   it('o que a webview manda é validado: qualquer coisa que não seja uma permutação exata é ignorada', () => {
     for (const bad of [{ order: [0, 1] }, { order: [0, 0, 1] }, { order: [0, 1, 5] }, { order: [0.5, 1, 2] }, { order: 'x' }, { perm: [0, 1] }, { perm: [0, 1, 1] }, { perm: [-1, 0, 1] }, 42, 'texto', []]) {
       assert.deepEqual(applyView(small, bad), small, JSON.stringify(bad));

@@ -28,6 +28,9 @@ const FORMATS: { label: string; description: string; format: FileFormat }[] = [
 const labelOf = (f: FileFormat): string => (f === 'xlsx' ? 'Excel' : f === 'parquet' ? 'Parquet' : ROW_FORMAT_LABEL[f]);
 const extOf = (f: FileFormat): string => (f === 'xlsx' || f === 'parquet' ? f : ROW_FORMAT_EXT[f]);
 
+const onlyFiltered = (shown: number, loaded: number): string =>
+  t('Only the rows that pass the column filters were exported: {0} of {1}.', num(shown), num(loaded));
+
 /** De onde vêm as linhas: o nome para o arquivo e o que o SQL precisa (banco e tabela). */
 interface Source {
   title: string;
@@ -62,17 +65,23 @@ export class Exporter {
       return;
     }
     const { result } = last;
-    let data: ExportData = { columns: result.columns, rows: result.rows };
+    let data = applyView({ columns: result.columns, rows: result.rows }, view); // do jeito que está na tela
+    const filtered = data.rows.length < result.rows.length; // os filtros das colunas escondem linhas
     let note: string | undefined;
-    let shown: unknown = view;
     const origin = surface.source;
     // Resultado cortado no limite de linhas: exportar só o que veio seria surpresa. Se o comando só lê, oferece repeti-lo sem o corte.
     if (result.truncated && origin && this.runner.canRepeat(origin.connectionId, origin.sql)) {
       const max = Math.max(1, vscode.workspace.getConfiguration('dbaser').get<number>('exportMaxRows', 1_000_000));
       const pick = await vscode.window.showQuickPick(
         [
-          { label: t('Only the loaded rows'), description: t('{0} (the result limit), in screen order', num(result.rowCount)), all: false },
-          { label: t('All rows'), description: t('repeats the query, in the original order (up to {0})', num(max)), all: true },
+          filtered
+            ? { label: t('Only the rows on the screen'), description: tn('{1} row, with the column filters', '{1} rows, with the column filters', data.rows.length, num(data.rows.length)), all: false }
+            : { label: t('Only the loaded rows'), description: t('{0} (the result limit), in screen order', num(result.rowCount)), all: false },
+          {
+            label: t('All rows'),
+            description: filtered ? t('repeats the query, without the column filters and in the original order (up to {0})', num(max)) : t('repeats the query, in the original order (up to {0})', num(max)),
+            all: true,
+          },
         ],
         { title: t('Export: what?'), placeHolder: t('The result was cut at the row limit') },
       );
@@ -80,15 +89,16 @@ export class Exporter {
       if (pick.all) {
         const res = await this.readAll(origin.connectionId, origin.sql, max, last.title);
         if (!res) return;
-        data = { columns: res.columns, rows: res.rows };
+        // da tela, só a ordem das colunas: a ordenação e os filtros valem para as linhas que estavam carregadas
+        data = applyView({ columns: res.columns, rows: res.rows }, { order: (view as { order?: number[] } | undefined)?.order });
         if (res.truncated) note = t('The query has more than {0} rows; only the first ones were exported (setting dbaser.exportMaxRows).', num(max));
-        shown = { order: (view as { order?: number[] } | undefined)?.order }; // a ordenação da tela vale só para as linhas que estavam carregadas
+        await this.save(data, await this.panelSource(surface), note, format);
+        return;
       }
     }
-    if (result.truncated && !note && data.rows.length === result.rows.length) {
-      note = t('The result was limited to {0} rows (setting dbaser.maxRows); only those were exported.', num(result.rowCount));
-    }
-    await this.save(applyView(data, shown), await this.panelSource(surface), note, format);
+    if (filtered) note = onlyFiltered(data.rows.length, result.rows.length);
+    else if (result.truncated) note = t('The result was limited to {0} rows (setting dbaser.maxRows); only those were exported.', num(result.rowCount));
+    await this.save(data, await this.panelSource(surface), note, format);
   }
 
   /** Repete `sql` lendo até `max` linhas (com `truncated` se havia mais). `undefined` se falhou ou a pessoa cancelou. */
@@ -113,26 +123,37 @@ export class Exporter {
     if (!page || !tab.info || !tab.dialect) return;
     const cfg = vscode.workspace.getConfiguration('dbaser');
     const max = Math.max(1, cfg.get<number>('exportMaxRows', 1_000_000));
+    let data = applyView({ columns: page.result.columns, rows: page.result.rows }, view); // a página, do jeito que está na tela
+    const filtered = data.rows.length < page.result.rows.length;
     const scope = await vscode.window.showQuickPick(
       [
-        { label: t('Current page'), description: tn('{1} row', '{1} rows', page.result.rowCount, num(page.result.rowCount)), all: false },
-        { label: t('All rows'), description: t('with the current filter and order (up to {0})', num(max)), all: true },
+        {
+          label: t('Current page'),
+          description: filtered
+            ? tn('{1} row, with the column filters', '{1} rows, with the column filters', data.rows.length, num(data.rows.length))
+            : tn('{1} row', '{1} rows', page.result.rowCount, num(page.result.rowCount)),
+          all: false,
+        },
+        {
+          label: t('All rows'),
+          description: filtered ? t('with the filter above the grid and the current order, without the column filters (up to {0})', num(max)) : t('with the current filter and order (up to {0})', num(max)),
+          all: true,
+        },
       ],
       { title: t('Export: what?'), placeHolder: tab.title },
     );
     if (!scope) return;
 
-    let data: ExportData = { columns: page.result.columns, rows: page.result.rows };
-    let note: string | undefined;
+    let note = filtered && !scope.all ? onlyFiltered(data.rows.length, page.result.rows.length) : undefined;
     if (scope.all) {
       const sql = buildSelect(tab.info, { filter: tab.state.filter, sort: tab.state.sort, page: 0, pageSize: max }, tab.dialect);
       const res = await this.readAll(tab.connectionId, sql, max, tab.title);
       if (!res) return;
-      data = { columns: res.columns, rows: res.rows };
+      // a aba ordena no servidor: da tela só a ordem das colunas
+      data = applyView({ columns: res.columns, rows: res.rows }, { order: (view as { order?: number[] } | undefined)?.order });
       if (res.truncated) note = t('The table has more than {0} rows; only the first ones were exported (setting dbaser.exportMaxRows).', num(max));
     }
-    // a aba ordena no servidor: da tela só a ordem das colunas
-    await this.save(applyView(data, { order: (view as { order?: number[] } | undefined)?.order }), this.tabSource(tab), note, format);
+    await this.save(data, this.tabSource(tab), note, format);
   }
 
   /** Copiar/exportar linhas que a grade do painel de resultados mandou (já na ordem da tela). Devolve se algo foi copiado. */

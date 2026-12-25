@@ -271,20 +271,35 @@ Everything below applies to the results panel, to the data tab **and** to notebo
 - **Drag the right edge of the header** to resize the column (from 48 to 2400 px). The guide line lights up on hover; releasing the handle **does not sort** the column.
 - **Double-click on the edge** fits the column to its content: the largest value among the loaded rows (up to 3000), the name (with the PK mark) and the type, up to 1000 px.
 - **Drag the header** to move the column: a ghost follows the mouse and a bar shows where it will land (the grid scrolls on its own near the edges). Less than 5 px is just a click (sorts).
-- **Right-click on the header**: *Sort ascending/descending*, *Remove sorting from this column*, *Fit this column / all columns to content*, *Restore automatic widths*, *Restore column order* and *Copy column name*.
+- **Right-click on the header**: *Sort ascending/descending*, *Remove sorting from this column*, *Filter this column…*, *Clear the filter of this column*, *Fit this column / all columns to content*, *Restore automatic widths*, *Restore column order* and *Copy column name*.
 - Widths and order **stay as long as the columns are the same** (same names and types, in the same order): running the query again, sorting, filtering, paging and reloading the tab do not undo them; another query starts again on automatic. They only apply to what is open (they are not saved). **Copy all**, copying a selection and **Export** follow the column order shown on screen.
 
 ### Sorting a query result
 Click the header: ascending → descending → original; **Shift+click** adds columns (the second breaks ties of the first). In a query result the sorting is **done here, on the loaded rows** (the database is not queried again); if the result was cut off by `dbaser.maxRows`, the notice reminds you that the order only applies to those rows. Numbers compare by **value** (`9` before `10`, exact decimals and 64-bit integers), text in natural order (`item 2` before `item 10`) and **NULL is always last**, in both directions. Running the same query again keeps the sorting. **Export** takes the rows in the order shown on screen. (In the data tab, sorting remains on the server.)
 
+### Filtering by column
+Click the **funnel** in a column's header (or right-click the header → **Filter this column…**). A list opens with the different values of the column, how many rows have each one, and a box to type in.
+- **Type** to narrow the list and the grid at the same time. The text can be a regular expression (`sao|bel`, `^2024-07`, `\d{5}`) or plain text; it ignores upper and lower case, and `sao` also finds `São`.
+- **Untick** a value to hide its rows.
+- **Clear** unticks everything, and then only what you tick stays. The text now just searches the list, so you can tick values found in different searches. With nothing ticked, all the rows are shown. **Select all** ticks what is in the list.
+- **Keyboard**: the arrows move in the list and **Enter** ticks the highlighted value; with none highlighted, **Enter** closes the list. **Esc** closes it too. The filter stays on.
+- `NULL` and empty text are in the list like any other value.
+
+Filters on several columns add up, and each list only shows the values left by the others. The filtered columns have their funnel filled, the counter shows `12 of 200 rows`, and **Clear filters** removes them all.
+
+The filter applies to the rows that are **loaded**: the database is not queried again. If the result was cut off by the limit, a notice says so. In the data tab it filters the current page; for the whole table, use the filter above the grid. Copy, search, the selection totals and **Export** follow it. Running the same query again keeps the filters; another query starts without them. With unsaved changes, save or discard them before filtering.
+
 ### Selecting multiple cells
-**Drag** the mouse, **Shift+click**, **Shift+arrows** or **Ctrl+A**. The bar below shows the **count** (and how many are null) and, if there are numbers, the **sum, average, minimum and maximum** — with **exact** arithmetic (64-bit integers and `numeric` do not go through floating point: `0.1 + 0.2` gives `0.3`). Only real numbers (numeric columns) go into the calculation; the rest counts as a cell. Click a number in the bar to copy it. **Ctrl+C** copies the selection as a spreadsheet (tab-separated), in the format that pastes straight into Excel; rows chosen by their **number** go whole. The copied cells **light up for a moment** when the copy is done, also with **Copy all**, **Copy as** and the value panel. The context menu also copies **with headers**. In the data tab, **Delete** with a range sets NULL on all the editable cells that accept NULL.
+**Drag** the mouse, **Shift+click** or **Shift+arrows**. To select everything, click the **top-left corner** of the grid or press **Ctrl+A**. The bar below shows the **count** (and how many are null) and, if there are numbers, the **sum, average, minimum and maximum** — with **exact** arithmetic (64-bit integers and `numeric` do not go through floating point: `0.1 + 0.2` gives `0.3`). Only real numbers (numeric columns) go into the calculation; the rest counts as a cell. Click a number in the bar to copy it. **Ctrl+C** copies the selection as a spreadsheet (tab-separated), in the format that pastes straight into Excel; rows chosen by their **number** go whole. The copied cells **light up for a moment** when the copy is done, also with **Copy all**, **Copy as** and the value panel. The context menu also copies **with headers**. In the data tab, **Delete** with a range sets NULL on all the editable cells that accept NULL.
 
 ### Searching cells
 **Ctrl+F** (or the **Find** button) opens a search strip above the grid: it highlights all the matches, shows `3 of 12`, **Enter** / **Shift+Enter** go to the next/previous (selecting the cell), **Aa** matches case, **.\*** uses a regular expression (an invalid one warns without breaking), **Esc** closes. It searches the **text that appears** in the loaded rows (in the data tab, the current page — for the rest use the server filter); it includes changes not yet saved and finds `NULL` by the text "NULL". It follows sorting and edits.
 
 ### Value panel: the whole row, long text and JSON
-**Alt+Enter**, the **Value** button, the context menu, or **double-click** on a cell that cannot be edited (query result, read-only) open a side panel with **all the columns of the selected row** (name, type and value, in the grid's order), and it follows the selection: click a cell, or the row's number. The selected column is highlighted and shows its **whole** value; the others show up to 4 lines. **Click a column in the panel** to select it. Text comes with line breaks and a character/line/byte count; **JSON** (an object/array from the database, or text that is a JSON document) comes **formatted and colored** — and JSON text is reindented **without rereading the numbers**, so `12345678901234567890` and `1.50` stay as they are. **Wrap** toggles line wrapping; **Copy value** takes the selected column's value as it is and **Copy formatted** the indented JSON. Above 200 thousand characters the panel shows the beginning with a warning (Copy value takes everything). In a notebook, a short output grows while the panel is open. The divider between the grid and the panel can be dragged.
+**Alt+Enter**, the **Value** button, the context menu, or **double-click** on a cell that cannot be edited (query result, read-only) open a side panel with **all the columns of the selected row** (name, type and value, in the grid's order), and it follows the selection: click a cell, or the row's number. The selected column is highlighted and shows its **whole** value; the others show up to 4 lines. **Click a column in the panel** to select it. Text comes with line breaks and a character/line/byte count; **JSON** (an object/array from the database, or text that is a JSON document) comes **formatted and colored** — and JSON text is reindented **without rereading the numbers**, so `12345678901234567890` and `1.50` stay as they are. **Copy value** takes the selected column's value as it is and **Copy formatted** the indented JSON. Above 200 thousand characters the panel shows the beginning with a warning (Copy value takes everything). In a notebook, a short output grows while the panel is open. The divider between the grid and the panel can be dragged.
+
+The **JSON** button shows the whole row as one JSON object, with the columns in the grid's order and the selected one highlighted; **Copy JSON** takes it. The panel keeps showing JSON as you move to other rows, until you click the button again.
+
 In the data tab, columns with unsaved changes have a dot, and **Edit** turns the panel into a multi-line editor for the selected column: **Ctrl+Enter** applies, **Esc** gives up; the value is validated by the column's type (invalid integer, invalid JSON: the message appears in the panel and the text stays). JSON from a `json/jsonb` column opens formatted and is written compact; if you do not touch the text, nothing becomes a change.
 
 ### How many rows to fetch
@@ -294,7 +309,7 @@ The **Limit: 200 ▾** button (next to the counter, in the grid's bar) chooses h
 - **Choosing a limit saves the setting and reruns the query right away**, only when needed: if the result already came whole and the new limit fits, the database is not even queried. The query is only rerun if it **only reads** (`SELECT`/`WITH` without writes, in SQL databases). `INSERT … RETURNING`, DDL, Redis and MongoDB are **never rerun**: the limit is saved, a notice explains, and it applies on the next execution. The rerun does not go into the history.
 - **All rows** goes up to `dbaser.allRowsLimit` (100,000,000): the same maximum as "Other value…". They all stay in the memory of VS Code and of the grid, so on very large tables the real limit is the available memory: lower the setting if a `SELECT *` without `WHERE` might run into that. If it goes past the cap, the notice says it was the cap and how to change it. In the settings, `dbaser.maxRows` = `0` means "all".
 - In the **data tab** the button becomes **Per page: 200 ▾** and changes the page size (`dbaser.previewRows`), reloading page 0 (and asking before discarding pending changes). "All" = everything on a single page, up to the cap.
-- **Exporting** a truncated result asks whether to take **only the loaded rows** or **all** (it reruns the query, in the original order, up to `dbaser.exportMaxRows`).
+- **Exporting** a truncated result asks whether to take **only the loaded rows** or **all** (it reruns the query, in the original order and without the column filters, up to `dbaser.exportMaxRows`).
 - If the project (`.vscode/settings.json`) already defines the value, the button writes there: the project setting beats the user's, and writing to the user's would change nothing.
 
 ### Copy as and export only what you choose
@@ -304,7 +319,7 @@ The **Limit: 200 ▾** button (next to the counter, in the grid's bar) chooses h
 |---|---|
 | **Selected cells (n)** | only the marked rectangle, with the columns you marked |
 | **Selected rows (n)** | the **whole** rows where there are marked cells — or the ones you chose by row number (Ctrl/Shift), even if non-contiguous |
-| **All rows (n)** | everything that is loaded (in the data tab, the current page; when **exporting**, the usual question: page or whole table) |
+| **All rows (n)** | everything that is loaded and passes the column filters (in the data tab, the current page; when **exporting**, the usual question: page or whole table) |
 
 It comes out **the way it is on screen**: columns in the order you dragged them, result in the chosen order and, in the data tab, with the changes not yet saved. **Copy as** puts the text on the clipboard and reports it in the status bar (`3 rows × 2 columns copied as Markdown`); **Export** writes the same text to a file, only asking where.
 
@@ -343,7 +358,7 @@ A query result is **editable** when the query reads **one table** and brings the
 ## Export
 
 The **Export…** button (results panel and data tabs) or the **DBaser: Export Result** command: **CSV**, **Excel (.xlsx)**, **Parquet**, **JSON** (indented or compact), **Markdown**, **HTML** (plain or styled), **XML**, **SQL INSERT** and **SQL IN**. To export only a part (selected cells or rows) or choose the format directly, use the context menu: [Copy as and export only what you choose](#copy-as-and-export-only-what-you-choose).
-- In the data tab you choose **the current page** or **all rows** (with the current filter and order, up to `dbaser.exportMaxRows` = 1,000,000, with a warning if it cuts off). In the panel, it exports the rows that are there; if the result was cut at the limit (`dbaser.maxRows`) and the command only reads, it asks whether to take **only the loaded ones** or **all** (it reruns the query, up to `dbaser.exportMaxRows`), and the final notice says when it came out truncated. It comes out **the way it is on screen**: columns in the order you dragged them and, in the panel, the rows in the chosen order.
+- In the data tab you choose **the current page** or **all rows** (with the current filter and order, up to `dbaser.exportMaxRows` = 1,000,000, with a warning if it cuts off). In the panel, it exports the rows that are there; if the result was cut at the limit (`dbaser.maxRows`) and the command only reads, it asks whether to take **only the loaded ones** or **all** (it reruns the query, up to `dbaser.exportMaxRows`), and the final notice says when it came out truncated. It comes out **the way it is on screen**: columns in the order you dragged them and, in the panel, the rows in the chosen order. With [column filters](#filtering-by-column), only the rows that pass them go to the file and the final notice says how many; **all rows** ignores these filters.
 - **CSV**: RFC 4180 (doubled quotes, line breaks preserved, empty NULL); marked as UTF-8 (BOM) so that Excel shows accents correctly (`dbaser.csv.bom` turns the mark off); separator in `dbaser.csv.delimiter` (`,` `;` or tab). Excel splits the columns by the separator of the Windows region: with a comma as the decimal mark (Portuguese, German…) that is `;`, and a CSV with `,` opens in a single column.
 - **Parquet and Excel** go through the embedded DuckDB and **keep the types** (64-bit integer, exact decimal, boolean, date, timestamp). If a column has a value that does not fit the declared type, only that column falls back to text — it never silently becomes NULL. Excel needs DuckDB's `excel` extension (downloaded the first time).
 - **JSON**: list of objects; 64-bit integers and decimals remain as text (that is how they arrive, without loss). Repeated columns get `_2`, `_3`.
@@ -501,7 +516,7 @@ On table (or view) A: **Select to Compare Data**; on B: **Compare Data with the 
 
 ## Notebooks
 
-**New Notebook** (the button on the connection's row, or right-click on it): a `.dbnb` file with SQL cells (or Mongo JavaScript / Redis commands, depending on the connection) and text cells (markdown). Each **connection is a "kernel"** in VS Code's list; the chosen one is saved in the file and picked again on open (by id, or by name if the file came from another machine). A cell with several commands shows **one output per command**, and each output is **the same grid as the results panel**: resize and reorder columns, sort, search (Ctrl+F), value panel, selection totals, **Copy all** / copy as…, **Export…**, the **Limit** button and, when the query reads one table with its primary key, **editing and Save** (see [Editing a query result](#editing-a-query-result)). The output opens **right below the cell you just ran**, as tall as its rows (up to a ceiling), and a handle under it changes the height. **Ctrl+Enter** (and the cell's run button, **Shift+Enter**, *Run All*) all do the same thing: run the cell and show the grid under it, never in the bottom panel. A plain HTML table and a text copy (up to `dbaser.notebookRows` rows) stay in the output as alternatives for viewers without the grid (*Change presentation*). An error becomes an error output; executions go into the history. The file stores only the code (no outputs).
+**New Notebook** (the button on the connection's row, or right-click on it): a `.dbnb` file with SQL cells (or Mongo JavaScript / Redis commands, depending on the connection) and text cells (markdown). Each **connection is a "kernel"** in VS Code's list; the chosen one is saved in the file and picked again on open (by id, or by name if the file came from another machine). A cell with several commands shows **one output per command**, and each output is **the same grid as the results panel**: resize and reorder columns, sort, filter by column, search (Ctrl+F), value panel, selection totals, **Copy all** / copy as…, **Export…**, the **Limit** button and, when the query reads one table with its primary key, **editing and Save** (see [Editing a query result](#editing-a-query-result)). The output opens **right below the cell you just ran**, as tall as its rows (up to a ceiling), and a handle under it changes the height. **Ctrl+Enter** (and the cell's run button, **Shift+Enter**, *Run All*) all do the same thing: run the cell and show the grid under it, never in the bottom panel. A plain HTML table and a text copy (up to `dbaser.notebookRows` rows) stay in the output as alternatives for viewers without the grid (*Change presentation*). An error becomes an error output; executions go into the history. The file stores only the code (no outputs).
 
 ### Charts
 
@@ -510,7 +525,7 @@ On table (or view) A: **Select to Compare Data**; on B: **Compare Data with the 
 | Type | Columns | Options |
 |---|---|---|
 | **Bars** | X axis, Y axis (one or more), Legend | Stacked, Horizontal, Show values |
-| **Line** | X axis, Y axis (one or more), Legend | Show values |
+| **Line** | X axis, Y axis (one or more), Secondary Y axis (one or more), Legend | Show values |
 | **Scatter** | X axis, Y axis, Legend, Size | |
 | **KPI** | Value, Compare with (shows the difference in %) | Lower is better |
 | **Donut** | Category, Value | |
@@ -520,6 +535,8 @@ On table (or view) A: **Select to Compare Data**; on B: **Compare Data with the 
 | **Region map** | Region, State (for cities), Value | Kind of region, Same number of regions per color, Show values, Street background |
 
 Every type also takes a title, and a prefix, a suffix and the number of decimals for the values.
+
+**Two scales in one line chart.** Put a column in **Secondary Y axis** when its values are much smaller or larger than the others, or in another unit, such as a rate in % next to revenue. Its line is read on the right side, with its own scale, prefix, suffix and decimals, and the legend marks it with *(right)*. Each column stays on one axis: choosing it for one takes it off the other. Where the two lines cross depends only on the scales, so it means nothing by itself.
 
 **The query does the work.** The chart draws the rows as they came: sort, group and add up in the SQL (`GROUP BY`, `ORDER BY`). Nothing is added up for you, except the counts of a histogram and the *Others* slice of a donut with more than 8 categories. For one series per region, for example, return one row per month and region and choose the region as the **Legend**.
 
@@ -595,6 +612,7 @@ A dashboard (`.dbdash`) puts charts, tables and text from your notebooks on one 
 - Drag a card by its title to move it, and by its edges or corner to resize it. The others make room.
 - With the keyboard, select the title of a card: arrows move it, **Shift+arrows** resize it, **Delete** removes it.
 - The `⋯` menu of a card renames it, changes it to another chart or to the table of the same cell, or removes it.
+- **Change notebook path…** points the dashboard to a notebook that was [moved, renamed or copied](#the-file).
 
 These changes are edits to the file: **Ctrl+Z** undoes them and **Ctrl+S** saves them. In a narrow window the cards go one below the other.
 
@@ -634,11 +652,14 @@ ORDER BY month
 
 - DBaser writes the value the way the database expects it, with quotes when needed. Do not put quotes around `{{name}}`, except to build a text, as in `'%{{search}}%'`.
 - Choosing a value runs only the cells that use that filter, and the ones that depend on them.
-- A `{{name}}` outside `[[ ]]` is required: the card waits until a value is chosen.
+- **Required**, in the settings of the filter, makes every query that uses it wait until a value is chosen, also when it is inside `[[ ]]`. Use it when the query without the filter would bring too much data. The filter gets a `*`, and the queries that do not use it run as usual.
+- A `{{name}}` outside `[[ ]]` makes only that query wait, even if the filter is not required.
 - A part with two filters stays only when both have a value. For a period, write one part for each date: `[[AND day >= {{since}}]] [[AND day <= {{until}}]]`.
 - Keep the `WHERE` outside the parts, so that any combination of filters makes a valid query. If the query has no other condition, start with `WHERE 1 = 1`.
 - For a list, you can show one column and filter by another, such as the name and the id. With one choice only, use `= {{product}}`.
-- **Use as default** saves the current choices in the file, and the dashboard opens with them. Other choices are not saved in the file.
+- **Default value**, in the settings of the filter, is already chosen when the dashboard opens. With `Paid` as the default of a status filter, the first run already brings only the paid sales. The query still needs its part, such as `[[AND status IN ({{status}})]]`. Without a default, the filter opens empty.
+- Whoever opens the dashboard can choose another value, or clear the filter to see everything. The **↩** button on the filter goes back to the default. These choices are not saved in the file: the next time the dashboard is opened, the default is back.
+- **Use as default**, in editing, takes what is chosen now in all the filters and makes it their default at once.
 - In the notebook nothing is chosen, so the cell runs without the `[[ ]]` parts. The status bar of the cell shows the filters it uses.
 - Filters also work in MongoDB (`[[, product: { $in: [{{product}}] }]]`) and Redis cells. Python code does not read them, but it can use the result of a SQL cell that does.
 
@@ -663,7 +684,7 @@ To never be asked, choose **Always Allow** in the same dialog, or turn on `dbase
 **Export…**, at the top of the dashboard (or **DBaser: Export Dashboard to HTML…** in the Command Palette), saves the dashboard as it is on the screen in one HTML file. It opens in any browser, on a computer or a phone, without VS Code, a server or an internet connection.
 
 - The layout and the colors are the ones of your VS Code theme: with a dark theme, the file is dark.
-- Charts still respond to the mouse, legends turn series on and off, and maps zoom and move. In tables you can sort, search (**Ctrl+F**) and copy. The button at the top of a chart shows its data.
+- Charts still respond to the mouse, legends turn series on and off, and maps zoom and move. In tables you can sort, filter by column, search (**Ctrl+F**) and copy. The button at the top of a chart shows its data.
 - There is no database behind the file. The filters appear with the values that were chosen, without changing them, and nothing refreshes: the top shows when the data was read. To send another choice, choose it and export again.
 - If queries are running, the export waits for them. Cards without a result are listed and left out if you agree.
 - Maps use the built-in outlines, without the street background, whose images come from the internet.
@@ -672,7 +693,11 @@ Whoever has the file sees the data in it, including rows that do not fit on the 
 
 ### The file
 
-The `.dbdash` file is readable JSON, made for version control. It has the cards, their positions, the filters and the interval, and no data and no queries. The path to each notebook is relative to the dashboard's folder, so keep them together when moving. If a notebook or a cell is no longer there, the card says so. **Open Dashboard as Text**, in the `⋯` menu of the editor, shows the JSON.
+The `.dbdash` file is readable JSON, made for version control. It has the cards, their positions, the filters and the interval, and no data and no queries. **Open Dashboard as Text**, in the `⋯` menu of the editor, shows the JSON.
+
+The path to each notebook is relative to the dashboard's folder, so nothing changes when you move them together. If only one of them moves, the cards say which file was not found. **Locate the notebook…**, on the card, or **Change notebook path…**, in editing, asks for the file and updates every card and filter of that notebook at once.
+
+The cells are found by their `id`, which is kept when a notebook is moved, renamed or copied. If the file you choose does not have some of them, DBaser lists what would stop working before changing anything.
 
 A cell gets a fixed `id` in its notebook when it goes to a dashboard. That uses version 3 of the notebook format, which older DBaser versions refuse to open.
 

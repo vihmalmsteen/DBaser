@@ -1,8 +1,8 @@
 // Grid de resultados e de dados de tabela. Sem dependências: renderiza só as linhas visíveis (virtualização), então
 // 10 mil+ linhas não pesam. No modo "tabela" (aba de dados) acrescenta filtro, ordenação e paginação no servidor,
 // edição de células, inserção/exclusão de linhas e navegação por chave estrangeira. Nos dois modos: redimensionar e reordenar
-// colunas, ordenar o resultado carregado, selecionar um intervalo (contagem/soma/média), buscar nas células e o painel de valor
-// (texto longo e JSON). A lógica sem DOM está em gridlogic.js. No resultado de consulta, quando a extensão manda `edit` (SELECT
+// colunas, ordenar o resultado carregado, filtrar por coluna (o funil do cabeçalho), selecionar um intervalo (contagem/soma/média),
+// buscar nas células e o painel de valor (a linha em campos ou em JSON, texto longo). A lógica sem DOM está em gridlogic.js. No resultado de consulta, quando a extensão manda `edit` (SELECT
 // de uma tabela só com a chave primária inteira), as células se editam como na aba de dados.
 //
 // Montável: `DBaserGrid.mount({ container, host, ... })` desenha a grade dentro de `container` (a página inteira no painel e na aba
@@ -45,6 +45,7 @@
       el(doc, 'div', { id: 'toolbar' }, [
         sp('title'), sp('stats'),
         b('limit', t('Limit: 200 ▾'), t('How many rows to fetch'), { hidden: true }),
+        b('unfilter', t('Clear filters'), undefined, { hidden: true }),
         // páginas sobre as linhas já lidas (saídas de notebook: `features.page`)
         el(doc, 'span', { id: 'pager', class: 'group', hidden: true }, [
           b('pgprev', '‹', t('Previous page')), sp('pgtext'), b('pgnext', '›', t('Next page')), b('pgsize', '10 ▾', t('Rows per page')),
@@ -84,12 +85,12 @@
         ]),
         el(doc, 'div', { id: 'split', hidden: true }),
         el(doc, 'div', { id: 'side', hidden: true }, [
-          el(doc, 'div', { id: 'sidehead' }, [sp('sidetitle'), spacer(), b('sidewrap', t('Wrap'), t('Wrap long lines'), { class: 'tog on' }), b('sideclose', '✕', t('Close the panel (Alt+Enter)'))]),
+          el(doc, 'div', { id: 'sidehead' }, [sp('sidetitle'), spacer(), b('sidejson', 'JSON', t('Show the row as JSON'), { class: 'tog', 'aria-pressed': 'false' }), b('sideclose', '✕', t('Close the panel (Alt+Enter)'))]),
           el(doc, 'div', { id: 'sidefields' }, [el(doc, 'span', { id: 'sidemeta' }), el(doc, 'pre', { id: 'sidebody' })]),
           el(doc, 'textarea', { id: 'sidetext', spellcheck: 'false', hidden: true }),
           el(doc, 'div', { id: 'sidefoot' }, [
             sp('sideerr'), spacer(),
-            b('sidecopy', t('Copy value'), t('Copy the value of the selected column as it is')),
+            b('sidecopy', t('Copy value')),
             b('sidecopyfmt', t('Copy formatted'), t('Copy the formatted JSON'), { hidden: true }),
             b('sideedit', t('Edit'), t('Edit the value in this panel'), { hidden: true }),
             b('sideapply', t('Apply'), t('Apply (Ctrl+Enter)'), { class: 'primary', hidden: true }),
@@ -97,6 +98,8 @@
           ]),
         ]),
       ]),
+      // o contador e o "Limpar filtros" de quem não mostra a barra de ferramentas (cartão de painel)
+      el(doc, 'div', { id: 'filterbar', hidden: true }, [sp('filtercount'), b('filterclear', t('Clear filters'), undefined, { class: 'link' })]),
       el(doc, 'div', { id: 'selbar', hidden: true }),
       // a consulta está rodando: barra animada, tempo decorrido, o comando e o botão de cancelar (consultas longas)
       el(doc, 'div', { id: 'run', hidden: true }, [
@@ -120,7 +123,7 @@
    *   pode estar dentro de um ShadowRoot.
    * - `host`: `{ post(msg), onMessage(cb) → desliga }` — as mensagens de sempre (para a extensão / da extensão).
    * - `i18n` (padrão: window.I18n), `test` (liga os ganchos `__test`), `features` ({ limit, cancel, export, copy, copyAs, find, side }:
-   *   false esconde o controle; padrão: todos; `page: N` liga páginas de N linhas sobre o resultado já lido, 0 = rolagem) e `onMenu(open, neededHeight)` (um menu abriu, com a altura em px a partir do topo do
+   *   false esconde o controle; padrão: todos; `toolbar: false`: o dono esconde a barra, então o aviso dos filtros vai embaixo da grade; `page: N` liga páginas de N linhas sobre o resultado já lido, 0 = rolagem) e `onMenu(open, neededHeight)` (um menu abriu, com a altura em px a partir do topo do
    *   container de que ele precisa para caber inteiro, ou fechou).
    */
   function mount(options) {
@@ -138,13 +141,13 @@
       if (testReq !== null && m.type !== 'test:state') { testReqs++; host.post({ ...m, testReq }); }
       else host.post(m);
     };
-    const features = Object.assign({ limit: true, cancel: true, export: true, copy: true, copyAs: true, find: true, side: true }, options.features || {});
+    const features = Object.assign({ limit: true, cancel: true, export: true, copy: true, copyAs: true, find: true, side: true, toolbar: true }, options.features || {});
     const rootEl = skeleton(doc, options.i18n);
     container.appendChild(rootEl);
     const inst = { rootEl };
     const $ = (id) => rootEl.querySelector('#' + id);
     const ui = {
-      title: $('title'), stats: $('stats'), copy: $('copy'), exp: $('export'), cancel: $('cancel'), findbtn: $('findbtn'), sidetoggle: $('sidetoggle'), limit: $('limit'),
+      title: $('title'), stats: $('stats'), copy: $('copy'), exp: $('export'), cancel: $('cancel'), findbtn: $('findbtn'), sidetoggle: $('sidetoggle'), limit: $('limit'), unfilter: $('unfilter'), filterbar: $('filterbar'), filtercount: $('filtercount'), filterclear: $('filterclear'),
       toolbar: $('toolbar'), main: $('main'), scroll: $('scroll'), sizer: $('sizer'), header: $('header'), rows: $('rows'), note: $('note'),
       pager: $('pager'), pgprev: $('pgprev'), pgtext: $('pgtext'), pgnext: $('pgnext'), pgsize: $('pgsize'),
       tbar: $('tbar'), filter: $('filter'), refresh: $('refresh'), prev: $('prev'), next: $('next'), pageinfo: $('pageinfo'), editbtns: $('editbtns'),
@@ -152,7 +155,7 @@
       find: $('find'), findq: $('findq'), findcase: $('findcase'), findre: $('findre'), findcount: $('findcount'),
       findprev: $('findprev'), findnext: $('findnext'), findclose: $('findclose'),
       split: $('split'), side: $('side'), sidetitle: $('sidetitle'), sidefields: $('sidefields'), sidemeta: $('sidemeta'), sidebody: $('sidebody'), sidetext: $('sidetext'),
-      sideerr: $('sideerr'), sidewrap: $('sidewrap'), sideclose: $('sideclose'), sidecopy: $('sidecopy'), sidecopyfmt: $('sidecopyfmt'),
+      sideerr: $('sideerr'), sidejson: $('sidejson'), sideclose: $('sideclose'), sidecopy: $('sidecopy'), sidecopyfmt: $('sidecopyfmt'),
       sideedit: $('sideedit'), sideapply: $('sideapply'), sidecancel: $('sidecancel'),
       run: $('run'), runtext: $('runtext'), runtime: $('runtime'), runsql: $('runsql'), runcancel: $('runcancel'),
       cmd: $('cmd'), cmdlabel: $('cmdlabel'), cmdtext: $('cmdtext'), cmdcopy: $('cmdcopy'),
@@ -180,10 +183,10 @@
     let runStart = 0, runTimer = 0; // o placeholder de execução: quando começou e o intervalo que atualiza o tempo
     let cmdFull = ''; // o comando mostrado embaixo de um resultado sem tabela, inteiro (o texto da caixa pode estar cortado)
     let cols = [], rows = [], widths = [], totalW = 0;
-    let origRows = [], perm = null; // modo resultado: linhas como vieram e a permutação aplicada pela ordenação (ou null)
+    let origRows = [], perm = null; // as linhas como vieram e quais (e em que ordem) estão na tela: ordenação do resultado e filtros (ou null)
     let truncatedRows = 0;
-    // O que o usuário escolheu na tela (vale enquanto as colunas forem as mesmas): larguras, ordem das colunas e ordenação.
-    let custom = { sig: '', map: new Map(), order: null, sort: [] };
+    // O que o usuário escolheu na tela (vale enquanto as colunas forem as mesmas): larguras, ordem das colunas, ordenação e filtros.
+    let custom = { sig: '', map: new Map(), order: null, sort: [], filters: new Map() };
     let order = [], posArr = []; // order: posição → índice da coluna; posArr: índice da coluna → posição
     let sel = null, rng = null, selRows = new Set(), anchor = null; // sel = célula ativa (âncora); rng = outro canto do intervalo
     let tbl = null; // modo tabela: metadados enviados pela extensão
@@ -270,7 +273,7 @@
           from = i + 1;
         }
       }
-      const field = spec.side && ui.sidefields.querySelector('.sf.cur');
+      const field = spec.side && ui.sidefields.querySelector('.sf.cur, #sidejsondoc');
       if (field) flash(field, { inset: '0' });
     }
 
@@ -288,6 +291,7 @@
       ui.findbtn.hidden = !data || !features.find;
       ui.sidetoggle.hidden = !data || !features.side;
       ui.limit.hidden = !data || !features.limit;
+      statsBase = null;
       setStats('', false);
       refreshLimit();
       ui.tbar.hidden = next !== 'table'; // filtro e páginas: só a aba de dados (o resultado de consulta não filtra nem pagina no servidor)
@@ -295,7 +299,8 @@
       placeEditButtons(editRes);
       ui.editbtns.hidden = !(next === 'table' || editRes);
       ui.note.className = next === 'error' ? 'error' : '';
-      if (!data) { ui.stats.textContent = ''; closeFind(); closeSide(); }
+      if (!data) { ui.stats.textContent = ''; closeFind(); closeSide(); closeFilter(true); }
+      showFiltered();
     }
     /** Os botões de edição (+ Linha, Excluir, Salvar, Descartar): na barra da aba de dados, ou na barra de ferramentas no resultado editável. */
     function placeEditButtons(inToolbar) {
@@ -353,13 +358,14 @@
     // ---- medidas e cabeçalho ----
     function measure() {
       widths = cols.map((c, i) => {
-        let len = Math.max(c.name.length + (c.pk ? 3 : 0), c.type.length * 0.8, 4);
-        const n = Math.min(rows.length, MAX_SAMPLE);
+        const head = Math.max(c.name.length + (c.pk ? 3 : 0), c.type.length * 0.8, 4);
+        let len = 0;
+        const n = Math.min(origRows.length, MAX_SAMPLE); // todas as carregadas, não só as filtradas: a largura não muda ao filtrar
         for (let r = 0; r < n; r++) {
-          const l = G.display(rows[r][i]).length;
+          const l = G.display(origRows[r][i]).length;
           if (l > len) len = l;
         }
-        return Math.round(Math.min(Math.max(len * 7.6 + 24 + (c.fk ? FK_ROOM : 0), 64), 400));
+        return Math.round(Math.min(Math.max(len * 7.6 + 24 + (c.fk ? FK_ROOM : 0), head * 7.6 + 24 + G.FILTER_ROOM, 64), 400));
       });
       cols.forEach((c, i) => {
         const w = custom.map.get(G.widthKey(i, c.name));
@@ -368,9 +374,14 @@
       totalW = RN_W + widths.reduce((a, b) => a + b, 0);
     }
 
-    /** Colunas novas: larguras, ordem e ordenação escolhidas valem se forem as mesmas colunas do resultado anterior. */
+    /**
+     * Colunas novas: larguras, ordem, ordenação e filtros escolhidos valem se forem as mesmas colunas do resultado anterior. A lista de
+     * valores de um filtro que estiver aberta continua (um painel que se atualiza sozinho não tira a lista da mão de quem escolhe).
+     */
     function adoptView() {
-      custom = G.reconcileView(custom, cols);
+      const next = G.reconcileView(custom, cols);
+      if (next !== custom) closeFilter(true);
+      custom = next;
       setOrder(custom.order && custom.order.length === cols.length ? custom.order.slice() : G.identityOrder(cols.length));
     }
 
@@ -380,6 +391,9 @@
       rn.className = 'hcell rn';
       rn.style.width = RN_W + 'px';
       rn.style.height = HEAD_H + 'px';
+      rn.title = t('Select all (Ctrl+A)');
+      rn.setAttribute('role', 'button');
+      rn.setAttribute('aria-label', rn.title);
       frag.appendChild(rn);
       const sort = curSort();
       for (const i of order) {
@@ -405,10 +419,11 @@
         grip.className = 'rsz';
         grip.dataset.c = String(i);
         grip.title = t('Drag to resize · double-click fits to content');
-        h.append(name, type, grip);
+        h.append(name, type, funnel(i), grip);
         frag.appendChild(h);
       }
       ui.header.replaceChildren(frag);
+      paintFunnels();
       ui.header.style.width = totalW + 'px';
     }
 
@@ -552,7 +567,7 @@
     }
 
     let raf = 0;
-    const scheduleRender = () => { if (!raf && !disposed) raf = win.requestAnimationFrame(() => { raf = 0; render(); peeks.place(); placePick(); }); };
+    const scheduleRender = () => { if (!raf && !disposed) raf = win.requestAnimationFrame(() => { raf = 0; render(); peeks.place(); placePick(); placeFilter(); }); };
 
     function postRendered() {
       post({ type: 'rendered', mode: mode === 'table' ? 'grid' : mode, visibleRows: ui.rows.childElementCount, columns: cols.length });
@@ -569,12 +584,13 @@
     /** Avisa a extensão da ordem das colunas e das linhas na tela (o comando "Exportar resultado" não passa pela webview). */
     function pushView() { if (mode === 'grid') post({ type: 'view', view: viewInfo() }); }
 
-    /** Ordena o resultado de consulta (só no modo resultado; a aba de dados ordena no servidor). */
-    function applySort() {
-      if (tbl) return;
+    /** As linhas na tela: a ordenação do resultado de consulta (a aba de dados ordena no servidor) e os filtros das colunas. */
+    function arrange() {
       page = 0; // a ordem mudou: volta à primeira página
-      if (custom.sort.length === 0) { rows = origRows; perm = null; }
-      else { perm = G.sortPermutation(origRows, cols, custom.sort); rows = perm.map((i) => origRows[i]); }
+      perm = !tbl && custom.sort.length > 0 ? G.sortPermutation(origRows, cols, custom.sort) : null;
+      const pass = G.rowFilter(filtersOn());
+      if (pass) perm = (perm || G.identityOrder(origRows.length)).filter((i) => pass(origRows[i]));
+      rows = perm ? perm.map((i) => origRows[i]) : origRows;
     }
     /** A nota de um resultado: o corte no limite (ou "nenhuma linha", ou a mensagem do banco) e, se ele não se edita, o porquê. */
     function resultNote(res, limit = resLimit) {
@@ -584,17 +600,25 @@
         head = (limit && limit.all
           ? t('Result cut at {0} rows, the "all rows" ceiling (setting dbaser.allRowsLimit).', n)
           : t('Result limited to {0} rows (setting dbaser.maxRows): there are more in the database. Change the limit with the "Limit" button in the toolbar, or choose "All rows".', n))
-          + (custom.sort.length ? ' ' + t('The sort applies only to these rows.') : '');
+          + (custom.sort.length ? ' ' + t('The sort applies only to these rows.') : '')
+          + (filtersOn().length ? ' ' + t('The column filters apply only to these rows.') : '');
       } else head = res.rowCount === 0 ? t('No rows returned.') : res.message || '';
       return [head, editNote].filter(Boolean).join('\n');
     }
-    const showResultNote = () => { if (lastRes) showNote(resultNote(lastRes), lastRes.truncated ? 'warn' : undefined); };
+    /** A nota do que está na tela (sem avisos da extensão), começando por dizer se os filtros das colunas esconderam tudo. */
+    function screenNote() {
+      const none = origRows.length > 0 && rows.length === 0 ? t('No loaded row matches the column filters.') : '';
+      if (tbl) return none || (origRows.length === 0 ? t('No rows.') : tbl.editable ? '' : tbl.readOnlyReason || '');
+      return [none, lastRes ? resultNote(lastRes) : ''].filter(Boolean).join('\n');
+    }
+    const showScreenNote = () => showNote(screenNote(), lastRes && lastRes.truncated ? 'warn' : undefined);
 
     // ---- resultado de consulta (painel inferior, saída de notebook) ----
     let lastRes = null;
     /**
      * `msg.edit` (opcional): o resultado se edita (colunas na ordem de `result.columns`, chave primária com os nomes do resultado);
-     * `msg.editNote`: por que não se edita; `msg.keepScroll` (depois de salvar): mantém a rolagem e a célula ativa; `msg.notice`/`noticeLevel`.
+     * `msg.editNote`: por que não se edita; `msg.keepScroll` (depois de salvar): mantém a rolagem e a célula ativa; `msg.notice`/`noticeLevel`;
+     * `msg.fresh`: é outra consulta, então os filtros das colunas saem mesmo que as colunas sejam iguais (esconderiam linhas dela).
      */
     function showResult(msg) {
       const res = msg.result;
@@ -629,8 +653,9 @@
         return;
       }
       const keptPage = keep ? page : 0;
+      if (msg.fresh) { closeFilter(true); custom.filters.clear(); }
       adoptView();
-      applySort();
+      arrange();
       page = keptPage;
       setMode('grid', msg.title);
       measure();
@@ -641,7 +666,8 @@
         const c = cols.findIndex((x) => x.name === prevSel.name);
         if (c >= 0 && prevSel.r < total()) sel = { r: prevSel.r, c };
       }
-      setStats((res.truncated ? t('{0}+ rows', num(res.rowCount)) : tn('{1} row', '{1} rows', res.rowCount, num(res.rowCount))) + ' · ' + res.durationMs + ' ms', !!res.truncated);
+      statsBase = { rows: res.truncated ? t('{0}+ rows', num(res.rowCount)) : tn('{1} row', '{1} rows', res.rowCount, num(res.rowCount)), rest: res.durationMs + ' ms', more: !!res.truncated };
+      showFiltered();
       refreshLimit();
       if (ed) {
         ui.add.hidden = !ed.canInsert;
@@ -652,10 +678,11 @@
       // o aviso da extensão (ex.: "3 alterações salvas.") vem antes da nota do resultado
       const notice = msg.notice || '';
       const level = res.truncated || (notice && msg.noticeLevel === 'warn') ? 'warn' : notice && msg.noticeLevel === 'error' ? 'error' : undefined;
-      showNote([notice, resultNote(res, resLimit)].filter(Boolean).join('\n'), level);
+      showNote([notice, screenNote()].filter(Boolean).join('\n'), level);
       updateButtons();
       render();
       dataChanged();
+      relistFilter();
       postRendered();
     }
 
@@ -678,8 +705,9 @@
         };
       });
       peeks.closeAll(); // página nova (filtro, ordenação, recarregar): os painéis eram da anterior
-      rows = res.rows; origRows = rows; perm = null; lastRes = null;
+      origRows = res.rows; lastRes = null;
       adoptView();
+      arrange();
       pend = fresh();
       sel = null; rng = null; selRows = new Set(); anchor = null;
       setMode('table', msg.title);
@@ -688,19 +716,20 @@
       updateSizer();
       if (!msg.keepScroll) { ui.scroll.scrollTop = 0; ui.scroll.scrollLeft = 0; }
       if (activeEl() !== ui.filter) ui.filter.value = tbl.filter;
-      const from = rows.length === 0 ? 0 : tbl.page * tbl.pageSize + 1;
-      ui.pageinfo.textContent = rows.length === 0 ? t('no rows') : t('rows {0}–{1}', num(from), num(from + rows.length - 1));
-      setStats(res.durationMs + ' ms' + (tbl.editable ? '' : ' · ' + t('read-only')), false);
-      ui.stats.title = tbl.readOnlyReason || '';
+      const n = origRows.length, from = n === 0 ? 0 : tbl.page * tbl.pageSize + 1;
+      ui.pageinfo.textContent = n === 0 ? t('no rows') : t('rows {0}–{1}', num(from), num(from + n - 1));
+      statsBase = { rest: res.durationMs + ' ms' + (tbl.editable ? '' : ' · ' + t('read-only')), more: false, title: tbl.readOnlyReason };
+      showFiltered();
       refreshLimit();
       for (const b of [ui.add, ui.del, ui.save, ui.discard]) b.hidden = !tbl.editable;
       ui.add.hidden = ui.add.hidden || tbl.canInsert === false; // chave string do Redis: uma linha só
       ui.del.hidden = ui.del.hidden || tbl.canDelete === false;
       ui.filter.placeholder = tbl.placeholder || FILTER_PLACEHOLDER; // o MongoDB e o Redis têm outra sintaxe de filtro
-      showNote(msg.notice || (rows.length === 0 ? t('No rows.') : tbl.editable ? '' : tbl.readOnlyReason || ''), msg.notice ? msg.noticeLevel || 'warn' : undefined);
+      showNote(msg.notice || screenNote(), msg.notice ? msg.noticeLevel || 'warn' : undefined);
       updateButtons();
       render();
       dataChanged();
+      relistFilter();
       postRendered();
     }
 
@@ -736,13 +765,15 @@
     }
 
     // ---- seleção e navegação ----
-    function ensureVisible(cell) {
+    /** `rowOnly`: traz só a linha, sem rolar para o lado. */
+    function ensureVisible(cell, rowOnly) {
       const target = cell || sel;
       if (!target) return;
       if (paging() && (target.r < pageFirst() || target.r >= pageEnd())) setPage(Math.floor(target.r / pageSize));
       const top = rowY(target.r), viewH = ui.scroll.clientHeight - HEAD_H;
       if (top < ui.scroll.scrollTop) ui.scroll.scrollTop = top;
       else if (top + ROW_H > ui.scroll.scrollTop + viewH) ui.scroll.scrollTop = top + ROW_H - viewH;
+      if (rowOnly) return;
       const left = colLeft(target.c), right = left + widths[target.c];
       if (left - RN_W < ui.scroll.scrollLeft) ui.scroll.scrollLeft = left - RN_W;
       else if (right > ui.scroll.scrollLeft + ui.scroll.clientWidth) ui.scroll.scrollLeft = right - ui.scroll.clientWidth;
@@ -772,6 +803,7 @@
       if (!total() || !cols.length) return;
       sel = { r: 0, c: order[0] };
       rng = total() === 1 && cols.length === 1 ? null : { r: total() - 1, c: order[order.length - 1] };
+      if (selRows.size > 0) { selRows = new Set(); render(); } // as linhas escolhidas pelo número davam lugar só a elas ao copiar
       selectionChanged();
     }
 
@@ -1154,8 +1186,7 @@
       if (sel && sel.r >= total()) { sel = null; rng = null; }
       updateSizer();
       updateButtons();
-      if (tbl) showNote(!tbl.editable ? tbl.readOnlyReason || '' : '');
-      else showResultNote();
+      showScreenNote();
       render();
       dataChanged();
     }
@@ -1371,11 +1402,12 @@
       // primeiro salvar ou descartar.
       if (pendingCount() > 0) { showNote(t('Save or discard the changes before sorting.'), 'warn'); return; }
       custom.sort = next;
-      applySort();
+      closeFilter();
+      arrange();
       sel = null; rng = null;
       buildHeader();
       render();
-      showResultNote();
+      showScreenNote();
       dataChanged();
       selectionChanged();
     }
@@ -1416,6 +1448,7 @@
 
     // Mouse no cabeçalho: alça (redimensionar) tem prioridade; senão pode ser clique (ordenar) ou arraste (mover).
     ui.header.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.funnel, .hcell.rn')) { e.preventDefault(); return; } // são botões: não arrastam nem tiram o foco
       const g = e.target.closest && e.target.closest('.rsz');
       if (g) {
         if (e.button !== 0) return;
@@ -1452,7 +1485,9 @@
     });
     ui.header.addEventListener('click', (e) => {
       if (e.target.closest('.rsz') || suppressClick) return; // soltar a alça ou terminar um arraste não é um clique de ordenação
+      if (e.target.closest('.hcell.rn')) { if (leaveEdits()) { selectAll(); ui.scroll.focus(); } return; } // o canto: seleciona tudo
       const h = e.target.closest('.hcell[data-c]');
+      if (h && e.target.closest('.funnel')) { if (flt && flt.c === Number(h.dataset.c)) closeFilter(); else openFilter(Number(h.dataset.c)); return; }
       if (!h || busy) return;
       sortColumn(Number(h.dataset.c), 'cycle', e.shiftKey);
     });
@@ -1465,6 +1500,9 @@
           { label: t('Sort ascending'), run: () => sortColumn(c, 'asc', false), disabled: !!s && !s.desc && curSort().length === 1 },
           { label: t('Sort descending'), run: () => sortColumn(c, 'desc', false), disabled: !!s && s.desc && curSort().length === 1 },
           { label: t('Remove sorting from this column'), run: () => sortColumn(c, 'clear', false), disabled: !s },
+          '-',
+          { label: t('Filter this column…'), run: () => openFilter(c) },
+          { label: t('Clear the filter of this column'), run: () => clearFilters(c), disabled: !filterOf(c) },
           '-',
           { label: t('Fit this column to content'), run: () => fitColumn(c) },
           { label: t('Fit all columns to content'), run: fitAll },
@@ -1513,7 +1551,7 @@
       if (ui.menu.hidden) return;
       for (const b of [ui.menu, ...subs]) if (b._rel) placeRel(b);
     }
-    let menuOpen = false, menuNeed = 0, pickNeed = 0, sideNeed = 0, needShown = false;
+    let menuOpen = false, menuNeed = 0, pickNeed = 0, sideNeed = 0, filterNeed = 0, needShown = false;
     /** Avisa o dono (`onMenu`) da altura de que os menus abertos precisam, ou de que fecharam. */
     function notifyMenu(open) {
       if (!open && !menuOpen) return;
@@ -1533,13 +1571,19 @@
       sideNeed = need;
       reportNeed();
     }
-    /** Um aviso só ao dono para menus, lista e painel: a maior altura pedida, ou "fechou" quando ninguém precisa mais. */
+    /** E a lista de valores de um filtro de coluna. */
+    function setFilterNeed(need) {
+      if (need === filterNeed) return;
+      filterNeed = need;
+      reportNeed();
+    }
+    /** Um aviso só ao dono para menus, listas e painel: a maior altura pedida, ou "fechou" quando ninguém precisa mais. */
     function reportNeed() {
       if (!options.onMenu) return;
-      const open = menuOpen || pickNeed > 0 || sideNeed > 0;
+      const open = menuOpen || pickNeed > 0 || sideNeed > 0 || filterNeed > 0;
       if (!open && !needShown) return;
       needShown = open;
-      try { options.onMenu(open, open ? Math.max(menuOpen ? menuNeed : 0, pickNeed, sideNeed) : 0); } catch (err) { /* o dono que trate o próprio erro */ }
+      try { options.onMenu(open, open ? Math.max(menuOpen ? menuNeed : 0, pickNeed, sideNeed, filterNeed) : 0); } catch (err) { /* o dono que trate o próprio erro */ }
     }
     // Clique fora fecha o menu: um ouvinte no documento só enquanto ele está aberto. O mousedown dentro de uma caixa de menu
     // é reconhecido aqui na raiz (dentro de um ShadowRoot o documento só vê o hospedeiro como alvo).
@@ -1547,6 +1591,7 @@
     function onDocDown(e) { if (e !== menuDown) closeMenu(); }
     rootEl.addEventListener('mousedown', (e) => {
       menuDown = e.target.closest && e.target.closest('.menu') ? e : null;
+      filterDown = e.target.closest && e.target.closest('.colfilter, .funnel') ? e : null;
       lastActive = inst;
     }, true);
     rootEl.addEventListener('focusin', () => { lastActive = inst; });
@@ -1674,9 +1719,7 @@
         add(t('Copy cell'), () => copyOut(copyText(v), cellSpec(r, c)));
       }
       add(t('Copy row (JSON)'), () => {
-        const o = {};
-        order.forEach((i) => { const col = cols[i]; o[col.name] = getVal(r, i) === undefined ? null : getVal(r, i); });
-        copyOut(JSON.stringify(o, null, 2), { rows: [r], pos: range(0, cols.length - 1) });
+        copyOut(G.jsonDoc(rowParts(r)), { rows: [r], pos: range(0, cols.length - 1) });
       });
       if (features.copyAs) items.push({ label: t('Copy as'), sub: rowsMenu('copy') }); // quem monta os formatos é a extensão
       if (features.export) items.push({ label: t('Export'), sub: rowsMenu('export') });
@@ -1695,6 +1738,271 @@
         if (ed.canDelete !== false) add(pend.deletes.has(r) ? t('Undo deletion') : many ? t('Delete selected rows') : t('Delete row'), () => deleteRows());
       }
       showMenu(items, x, y);
+    }
+
+    // ---- filtrar por coluna: o funil do cabeçalho ------------------------------------------------------------------------------
+    // A lista dos valores da coluna, com uma caixa de texto que a filtra (expressão regular ou texto). A grade acompanha na hora: ficam
+    // as linhas dos valores marcados. Vale para as linhas carregadas; as regras do texto e das marcas estão em gridlogic.js.
+    const FOPT_H = 22, FLT_ROWS = 10; // altura de cada valor e quantos aparecem sem rolar
+    let flt = null; // a lista aberta: { c, id, f, values: [{ key, n }], shown, hi, listH, timer, box, input, count, list, all, none }
+    let filterDown = null; // o mousedown que caiu dentro da lista ou num funil (como menuDown)
+    let statsBase = null; // o contador da barra sem os filtros: { rows?, rest, more, title? }
+
+    const filterOf = (c) => { const f = custom.filters.get(colKey(c)); return G.isFiltering(f) ? f : null; };
+    const filtersOn = () => cols.flatMap((_, c) => { const f = filterOf(c); return f ? [{ c, f }] : []; });
+    const keyLabel = (key) => (key === null ? 'NULL' : key === '' ? t('(empty)') : key);
+    /** O filtro em poucas palavras, para a dica do funil. */
+    function filterText(f) {
+      const some = [...f.set].slice(0, 5).map((k) => clipText(keyLabel(k), 40)).join(', ') + (f.set.size > 5 ? '…' : '');
+      if (f.only) return some;
+      return [f.q, f.set.size > 0 ? t('except {0}', some) : ''].filter(Boolean).join(' · ');
+    }
+
+    function funnel(c) {
+      const b = el(doc, 'button', { class: 'funnel', tabindex: '-1', 'aria-haspopup': 'dialog' });
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = doc.createElementNS(NS, 'svg');
+      for (const [k, v] of [['viewBox', '0 0 16 16'], ['width', '12'], ['height', '12'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+      const path = doc.createElementNS(NS, 'path');
+      path.setAttribute('d', 'M2 3h12L9.5 8.6V13l-3-1.6V8.6z');
+      svg.append(path);
+      b.append(svg);
+      b.dataset.c = String(c);
+      return b;
+    }
+    /** Os funis das colunas filtradas ficam acesos, e a dica diz o que passa. */
+    function paintFunnels() {
+      for (const b of ui.header.querySelectorAll('.funnel')) {
+        const c = Number(b.dataset.c), f = filterOf(c);
+        b.classList.toggle('on', !!f);
+        b.classList.toggle('open', !!flt && flt.c === c);
+        b.title = f ? t('Filtered: {0}', filterText(f)) : t('Filter this column');
+        b.setAttribute('aria-label', t('Filter the column {0}', cols[c].name));
+      }
+    }
+    /** O contador ("12 de 200 linhas · 35 ms") e o botão que tira os filtros das colunas. */
+    function showFiltered() {
+      const on = mode === 'grid' || mode === 'table' ? filtersOn() : [];
+      ui.unfilter.hidden = on.length === 0;
+      ui.unfilter.title = ui.filterclear.title = on.length === 0 ? '' : t('Show all the loaded rows again. Filtered columns: {0}', on.map(({ c }) => cols[c].name).join(', '));
+      ui.filterbar.hidden = features.toolbar || on.length === 0;
+      ui.filtercount.textContent = t('{0} of {1}', num(rows.length), tn('{1} row', '{1} rows', origRows.length, num(origRows.length)));
+      if (!statsBase) return;
+      const all = statsBase.rows || tn('{1} row', '{1} rows', origRows.length, num(origRows.length));
+      const count = on.length > 0 ? t('{0} of {1}', num(rows.length), all) : statsBase.rows;
+      setStats([count, statsBase.rest].filter(Boolean).join(' · '), statsBase.more);
+      if (statsBase.title) ui.stats.title = statsBase.title;
+    }
+
+    /** As alterações pendentes são guardadas pela posição da linha, que o filtro muda: primeiro salvar ou descartar (como ao ordenar). */
+    function canFilter() {
+      if (busy || !leaveEdits()) return false;
+      if (pendingCount() === 0) return true;
+      showNote(t('Save or discard the changes before filtering.'), 'warn');
+      return false;
+    }
+    /** Põe na coluna `c` o filtro `f` (null = nenhum) e refaz as linhas da tela. A célula ativa continua na mesma linha, se ela ficou. */
+    function setFilter(c, f) {
+      if (f) custom.filters.set(colKey(c), f);
+      else custom.filters.delete(colKey(c));
+      refilter();
+    }
+    function refilter() {
+      const keep = sel && !isNew(sel.r) ? { i: perm ? perm[sel.r] : sel.r, c: sel.c } : null;
+      arrange();
+      const r = keep ? (perm ? perm.indexOf(keep.i) : keep.i) : -1;
+      sel = r >= 0 ? { r, c: keep.c } : null;
+      rng = null; selRows = new Set(); anchor = null;
+      peeks.closeAll();
+      ui.scroll.scrollTop = 0;
+      updateSizer();
+      if (sel) ensureVisible(sel, true); // sem rolar para o lado: a lista fica embaixo do cabeçalho da coluna dela
+      paintFunnels();
+      showFiltered();
+      showScreenNote();
+      render();
+      dataChanged();
+      selectionChanged();
+    }
+    /** Tira o filtro de uma coluna, ou de todas. */
+    function clearFilters(c) {
+      closeFilter();
+      if (!canFilter()) return;
+      if (c === undefined) custom.filters.clear();
+      else custom.filters.delete(colKey(c));
+      refilter();
+    }
+    for (const b of [ui.unfilter, ui.filterclear]) b.addEventListener('click', () => { clearFilters(); ui.scroll.focus(); });
+
+    function openFilter(c) {
+      closeFilter();
+      closeMenu();
+      if (!canFilter()) return;
+      const all = el(doc, 'button', { class: 'link', text: t('Select all') });
+      const none = el(doc, 'button', { class: 'link', text: t('Clear') });
+      const input = el(doc, 'input', { type: 'text', spellcheck: 'false', placeholder: t('Text or regular expression'), 'aria-label': t('Filter the column {0}', cols[c].name) });
+      const count = el(doc, 'span', { class: 'fcount' });
+      const list = el(doc, 'div', { class: 'flist', role: 'listbox', 'aria-multiselectable': 'true' }, [el(doc, 'div', { class: 'fall' })]);
+      const part = tbl ? t('Filters the rows of this page. For the whole table, use the filter above the grid.')
+        : lastRes && lastRes.truncated ? t('Filters the loaded rows. There are more in the database.') : '';
+      const box = el(doc, 'div', { class: 'colfilter', role: 'dialog', 'aria-label': t('Filter the column {0}', cols[c].name) }, [
+        input, el(doc, 'div', { class: 'facts' }, [all, none, el(doc, 'span', { class: 'spacer' }), count]), list, ...(part ? [el(doc, 'div', { class: 'fpart', text: part })] : []),
+      ]);
+      flt = { c, id: colKey(c), f: custom.filters.get(colKey(c)) || G.newFilter(), values: [], shown: [], hi: -1, listH: 0, timer: 0, box, input, count, list, all, none };
+      input.value = flt.f.q;
+      rootEl.appendChild(box);
+      doc.addEventListener('mousedown', onFilterDown);
+      relistFilter();
+      paintFunnels();
+      input.focus({ preventScroll: true });
+      input.select();
+
+      input.addEventListener('input', () => {
+        flt.f = { ...flt.f, q: input.value };
+        listValues();
+        // a grade espera a pessoa parar de digitar (com muitas linhas, refazer a tela a cada letra atrasaria a digitação)
+        clearTimeout(flt.timer);
+        flt.timer = setTimeout(applyFilter, 110);
+      });
+      box.addEventListener('keydown', filterKey);
+      const choose = (f) => { flt.f = f; applyFilter(); listValues(true); input.focus({ preventScroll: true }); };
+      all.addEventListener('click', () => choose(G.tickAll(flt.f, listedKeys())));
+      none.addEventListener('click', () => choose(G.tickNone(flt.f)));
+      list.addEventListener('scroll', drawValues, { passive: true });
+      list.addEventListener('mousedown', (e) => { if (e.target.closest('.fopt')) e.preventDefault(); }); // o foco fica na caixa de texto
+      list.addEventListener('click', (e) => { const o = e.target.closest('.fopt'); if (o) tickValue(Number(o.dataset.i)); });
+    }
+    function onFilterDown(e) { if (e !== filterDown) closeFilter(); }
+    /**
+     * Fecha a lista. O que está marcado já vale; de uma busca que não filtra nada não fica rastro. `quiet`: a grade está trocando de
+     * conteúdo (o cabeçalho e as linhas ainda são os de antes), então só guarda o filtro, sem refazer a tela.
+     */
+    function closeFilter(quiet) {
+      if (!flt) return;
+      if (flt.timer && !quiet) applyFilter();
+      const { id, f, box, timer } = flt;
+      flt = null;
+      clearTimeout(timer);
+      doc.removeEventListener('mousedown', onFilterDown);
+      const keep = G.settleFilter(f);
+      if (keep) custom.filters.set(id, keep);
+      else custom.filters.delete(id);
+      box.remove();
+      setFilterNeed(0);
+      if (!quiet) paintFunnels();
+    }
+    const listedKeys = () => flt.shown.map((v) => v.key);
+    function applyFilter() {
+      clearTimeout(flt.timer);
+      flt.timer = 0;
+      const now = custom.filters.get(colKey(flt.c));
+      if (!G.isFiltering(now) && !G.isFiltering(flt.f)) return; // nada muda na grade
+      setFilter(flt.c, flt.f);
+    }
+    function tickValue(i) {
+      const v = flt.shown[i];
+      if (!v) return;
+      flt.f = G.toggleValue(flt.f, v.key, listedKeys());
+      flt.hi = i;
+      applyFilter();
+      listValues(true);
+    }
+    /**
+     * Lê os valores da coluna nas linhas que passam nos outros filtros. Ao abrir, os escolhidos vêm primeiro, mesmo os que não estão nas
+     * linhas de agora (outra página, outro filtro). Se chegam linhas novas com a lista aberta, os que já estavam nela não mudam de lugar.
+     */
+    function relistFilter() {
+      if (!flt) return;
+      const { c, f, values: before } = flt;
+      const found = new Map(G.distinctValues(origRows, c, cols[c].numeric, G.rowFilter(filtersOn().filter((s) => s.c !== c))).map((v) => [v.key, v]));
+      const first = [];
+      for (const key of before.length > 0 ? before.map((v) => v.key) : f.only ? f.set : []) {
+        const v = found.get(key) || (f.only && f.set.has(key) ? { key, n: 0 } : null);
+        if (v) first.push(v);
+        found.delete(key);
+      }
+      flt.values = [...first, ...found.values()];
+      flt.listH = Math.max(flt.listH, Math.max(1, Math.min(flt.values.length, FLT_ROWS)) * FOPT_H);
+      listValues(before.length > 0);
+    }
+    /** Os valores que casam com o texto. `stay`: mantém a rolagem (só as marcas mudaram). */
+    function listValues(stay) {
+      const search = G.valueSearch(flt.f.q);
+      flt.shown = flt.values.filter((v) => search(v.key));
+      if (!stay) { flt.hi = -1; flt.list.scrollTop = 0; }
+      const n = flt.shown.length, of = flt.values.length;
+      flt.count.textContent = n === of ? tn('{1} value', '{1} values', of, num(of)) : t('{0} of {1}', num(n), num(of));
+      flt.all.disabled = flt.none.disabled = n === 0;
+      const all = flt.list.firstElementChild;
+      all.style.height = n * FOPT_H + 'px';
+      all.classList.toggle('empty', n === 0);
+      placeFilter();
+      drawValues();
+    }
+    /** Desenha só os valores à vista (uma coluna de códigos pode ter dezenas de milhares). */
+    function drawValues() {
+      if (!flt) return;
+      const { f, shown, list, hi } = flt;
+      const first = Math.max(0, Math.floor(list.scrollTop / FOPT_H) - 4);
+      const last = Math.min(shown.length, Math.ceil((list.scrollTop + (list.clientHeight || flt.listH)) / FOPT_H) + 4);
+      const kids = [];
+      for (let i = first; i < last; i++) {
+        const { key, n } = shown[i];
+        const on = G.isTicked(f, key), text = keyLabel(key);
+        const o = el(doc, 'div', { class: 'fopt' + (on ? ' on' : '') + (i === hi ? ' hi' : '') + (key === null || key === '' ? ' none' : ''), role: 'option', 'aria-selected': String(on) }, [
+          el(doc, 'span', { class: 'box' }), el(doc, 'span', { class: 'ft', text: clipText(text, 300) }), el(doc, 'span', { class: 'fn', text: num(n) }),
+        ]);
+        o.dataset.i = String(i);
+        o.style.top = i * FOPT_H + 'px';
+        if (text.length > 24) o.title = clipText(text, 600);
+        kids.push(o);
+      }
+      if (shown.length === 0) kids.push(el(doc, 'div', { class: 'fnone', text: t('No value matches.') }));
+      list.firstElementChild.replaceChildren(...kids);
+    }
+    /** Embaixo do cabeçalho da coluna. Numa grade baixa sobe até caber e a lista encolhe; se o dono pode crescer, pede a altura a ele. */
+    function placeFilter() {
+      if (!flt) return;
+      const { c, box, list, listH } = flt;
+      const R0 = rootEl.getBoundingClientRect(), s = ui.scroll.getBoundingClientRect();
+      const W = rootEl.clientWidth, H = rootEl.clientHeight;
+      const x = s.left - R0.left + colLeft(c) - ui.scroll.scrollLeft;
+      box.style.visibility = x + widths[c] <= RN_W || x >= s.right - R0.left ? 'hidden' : ''; // a coluna rolou para fora
+      const w = Math.min(Math.max(280, Math.min(widths[c], 420)), W - 8);
+      box.style.width = w + 'px';
+      box.style.left = clamp(x, 0, Math.max(0, W - w - 4)) + 'px';
+      list.style.height = listH + 'px';
+      const rest = box.offsetHeight - listH; // a caixa de texto, os botões e o aviso
+      const top = s.top - R0.top + HEAD_H, full = rest + listH, grows = !!options.onMenu;
+      const h = grows ? full : Math.min(full, Math.max(rest + 3 * FOPT_H, H - top - 4), H - 4);
+      // com poucos valores a lista encolhe, mas a caixa de texto fica onde está
+      list.style.height = Math.max(FOPT_H, Math.min(h - rest, Math.max(1, flt.shown.length) * FOPT_H)) + 'px';
+      box.style.top = Math.max(0, grows ? top : Math.min(top, H - h - 2)) + 'px';
+      setFilterNeed(grows ? Math.ceil(R0.top - container.getBoundingClientRect().top + top + full + 4) : 0);
+    }
+    /** Setas andam nos valores, Enter marca o destacado; sem destaque, fecha com o que está na lista. Esc fecha. */
+    function filterKey(e) {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); closeFilter(); ui.scroll.focus(); return; }
+      if (e.target !== flt.input || e.isComposing) return;
+      const step = { ArrowDown: 1, ArrowUp: -1, PageDown: FLT_ROWS, PageUp: -FLT_ROWS }[e.key];
+      if (step) {
+        e.preventDefault();
+        if (flt.shown.length === 0) return;
+        flt.hi = flt.hi < 0 ? 0 : clamp(flt.hi + step, 0, flt.shown.length - 1);
+        const y = flt.hi * FOPT_H, l = flt.list;
+        if (y < l.scrollTop) l.scrollTop = y;
+        else if (y + FOPT_H > l.scrollTop + l.clientHeight) l.scrollTop = y + FOPT_H - l.clientHeight;
+        drawValues();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (flt.hi >= 0) { tickValue(flt.hi); return; }
+        const { f, shown } = flt;
+        // depois de "Limpar", digitar e dar Enter fica com o que a busca achou
+        if (f.only && f.q !== '' && shown.length > 0 && !shown.some((v) => G.isTicked(f, v.key))) { flt.f = G.tickAll(f, listedKeys()); applyFilter(); }
+        closeFilter();
+        ui.scroll.focus();
+      }
     }
 
     // ---- buscar nas células ----------------------------------------------------------------------------------------------------
@@ -1783,10 +2091,10 @@
     ui.findclose.addEventListener('click', closeFind);
     ui.findbtn.addEventListener('click', () => (find.open ? closeFind() : openFind()));
 
-    // ---- painel de valor: a linha inteira, com a coluna selecionada completa (texto longo e JSON) ------------------------------
+    // ---- painel de valor: a linha inteira, em campos (a coluna selecionada completa) ou como um objeto JSON --------------------
     const PREVIEW_MAX = 1000; // caracteres das outras colunas (a folha de estilo mostra até 4 linhas; clicar mostra o valor todo)
     const SIDE_NEED = 320; // altura que o painel pede numa grade baixa (saída de notebook com poucas linhas)
-    const side = { open: false, wrap: true, editing: null, w: 360, at: '' }; // at: a célula que o painel já trouxe à vista
+    const side = { open: false, json: false, editing: null, w: 360, at: '' }; // json: a linha em JSON; at: a célula que o painel já trouxe à vista
 
     function openSide() {
       side.open = true;
@@ -1833,7 +2141,7 @@
     }
     /** Traz a coluna selecionada à vista: inteira, se couber; senão a partir do nome dela. */
     function revealField() {
-      const f = ui.sidefields.querySelector('.sf.cur');
+      const f = ui.sidefields.querySelector('.sf.cur, .jf.cur');
       const box = ui.sidefields.getBoundingClientRect(), b = f.getBoundingClientRect();
       if (b.top < box.top || b.height > box.height) ui.sidefields.scrollTop += b.top - box.top;
       else if (b.bottom > box.bottom) ui.sidefields.scrollTop += b.bottom - box.bottom;
@@ -1844,28 +2152,70 @@
       const want = ui.side.firstElementChild.offsetHeight + (last.bottom - first.top) + ui.side.lastElementChild.offsetHeight; // título, colunas, botões
       setSideNeed(Math.max(sideNeed, rootEl.offsetHeight - ui.main.offsetHeight + Math.min(SIDE_NEED, Math.ceil(want))));
     }
+    /** A linha `r` como JSON, um pedaço por coluna, na ordem da tela. */
+    const rowParts = (r) => G.rowJson(order.map((c) => cols[c].name), order.map((c) => getVal(r, c)));
+    /** Os pedaços de um JSON com cor. */
+    function colored(text) {
+      return G.jsonTokens(text).map(([kind, part]) => el(doc, 'span', { class: 'j-' + kind, text: part }));
+    }
+    /** A linha inteira como um documento JSON; o pedaço da coluna selecionada fica destacado. */
+    function sideJson() {
+      const parts = rowParts(sel.r);
+      const paint = parts.reduce((n, p) => n + p.length, 0) <= G.COLOR_MAX;
+      const box = el(doc, 'pre', { id: 'sidejsondoc' }, [el(doc, 'div', { class: 'j-p', text: '{' })]);
+      let left = G.VIEW_MAX;
+      for (let p = 0; p < parts.length && left > 0; p++) {
+        const text = parts[p].slice(0, left);
+        left -= text.length;
+        const part = el(doc, 'div', { class: 'jf' + (order[p] === sel.c ? ' cur' : '') }, paint ? colored(text) : [text]);
+        part.dataset.c = String(order[p]);
+        box.append(part);
+      }
+      box.append(el(doc, 'div', left > 0 ? { class: 'j-p', text: '}' } : { class: 'cut', text: t('… showing the first {0} characters; "Copy JSON" takes all of it.', num(G.VIEW_MAX)) }));
+      return box;
+    }
+    /** Mostra o conteúdo no painel, mantendo a rolagem; ao trocar de célula (ou de visão), traz a coluna dela à vista. */
+    function fillSide(...kids) {
+      const top = ui.sidefields.scrollTop;
+      ui.sidefields.replaceChildren(...kids);
+      ui.sidefields.scrollTop = top;
+      askSideRoom();
+      const at = [sel.r, sel.c, side.json].join(':');
+      if (side.at !== at) revealField();
+      side.at = at;
+    }
     function refreshSide() {
       if (!side.open || side.editing) return;
       ui.sidefields.hidden = false;
       ui.sidetext.hidden = true;
-      ui.sidebody.className = side.wrap ? '' : 'nowrap';
+      ui.sidejson.hidden = false;
+      ui.sidejson.classList.toggle('on', side.json);
+      ui.sidejson.setAttribute('aria-pressed', String(side.json));
+      ui.sidebody.className = '';
       ui.sideerr.textContent = '';
       ui.sidecopy.hidden = false;
+      ui.sidecopy.textContent = side.json ? t('Copy JSON') : t('Copy value');
+      ui.sidecopy.title = side.json ? t('Copy the whole row as JSON') : t('Copy the value of the selected column as it is');
       ui.sideapply.hidden = true;
       ui.sidecancel.hidden = true;
       if (!sel || sel.r >= total()) {
         ui.sidetitle.textContent = t('Value');
         ui.sidemeta.textContent = '';
-        ui.sidebody.className += ' empty';
+        ui.sidebody.className = 'empty';
         ui.sidebody.textContent = t('Select a row or a cell to see all the values of the row (long text, multiple lines, JSON).');
         ui.sidefields.replaceChildren(ui.sidebody);
         side.at = '';
         ui.sidecopy.disabled = true; ui.sidecopyfmt.hidden = true; ui.sideedit.hidden = true;
         return;
       }
+      ui.sidetitle.textContent = isNew(sel.r) ? t('New row') : t('Row {0}', sel.r + 1); // o número que a grade mostra ao lado da linha
+      if (side.json) {
+        ui.sidecopy.disabled = false; ui.sidecopyfmt.hidden = true; ui.sideedit.hidden = true;
+        fillSide(sideJson());
+        return;
+      }
       const v = getVal(sel.r, sel.c);
       const d = G.describeValue(v);
-      ui.sidetitle.textContent = isNew(sel.r) ? t('New row') : t('Row {0}', sel.r + 1); // o número que a grade mostra ao lado da linha
       const parts = [KIND_LABEL[d.kind] || ''];
       if (d.kind === 'default') parts[0] = t('DEFAULT (the database default value)');
       if (d.kind !== 'null' && d.kind !== 'default') {
@@ -1874,30 +2224,14 @@
         if (d.bytes !== d.length) parts.push(t('{0} bytes', num(d.bytes)));
       }
       ui.sidemeta.textContent = parts.join(' · ');
-      if (d.kind === 'null' || d.kind === 'default') ui.sidebody.className += ' isnull';
-      if (d.colorize) {
-        const frag = doc.createDocumentFragment();
-        for (const [kind, text] of G.jsonTokens(d.shown)) {
-          const s = doc.createElement('span');
-          s.className = 'j-' + kind;
-          s.textContent = text;
-          frag.appendChild(s);
-        }
-        ui.sidebody.replaceChildren(frag);
-      } else {
-        ui.sidebody.textContent = d.shown;
-      }
+      if (d.kind === 'null' || d.kind === 'default') ui.sidebody.className = 'isnull';
+      if (d.colorize) ui.sidebody.replaceChildren(...colored(d.shown));
+      else ui.sidebody.textContent = d.shown;
       if (d.truncated) ui.sidebody.append('\n\n' + t('… showing the first {0} characters; "Copy value" takes all of it.', num(G.VIEW_MAX)));
       ui.sidecopy.disabled = d.kind === 'null' || d.kind === 'default';
       ui.sidecopyfmt.hidden = d.kind !== 'json' && d.kind !== 'jsontext';
       ui.sideedit.hidden = !canEdit(sel.r, sel.c);
-      const top = ui.sidefields.scrollTop;
-      ui.sidefields.replaceChildren(...order.map(sideField));
-      ui.sidefields.scrollTop = top;
-      askSideRoom();
-      const at = sel.r + ':' + sel.c;
-      if (side.at !== at) revealField();
-      side.at = at;
+      fillSide(...order.map(sideField));
     }
 
     function startSideEdit(typed) {
@@ -1912,8 +2246,8 @@
       ui.sidetitle.replaceChildren(cols[sel.c].name, Object.assign(doc.createElement('span'), { className: 'ty', textContent: cols[sel.c].type }));
       ui.sidefields.hidden = true;
       ui.sidetext.hidden = false;
-      ui.sidetext.className = side.wrap ? '' : 'nowrap';
       ui.sidetext.value = text;
+      ui.sidejson.hidden = true;
       ui.sidecopy.hidden = true; ui.sidecopyfmt.hidden = true; ui.sideedit.hidden = true;
       ui.sideapply.hidden = false; ui.sidecancel.hidden = false;
       ui.sideerr.textContent = '';
@@ -1948,16 +2282,10 @@
     }
     ui.sidetoggle.addEventListener('click', toggleSide);
     ui.sideclose.addEventListener('click', closeSide);
-    ui.sidewrap.addEventListener('click', () => {
-      side.wrap = !side.wrap;
-      ui.sidewrap.classList.toggle('on', side.wrap);
-      ui.sidefields.classList.toggle('nowrap', !side.wrap);
-      ui.sidebody.classList.toggle('nowrap', !side.wrap);
-      ui.sidetext.classList.toggle('nowrap', !side.wrap);
-    });
+    ui.sidejson.addEventListener('click', () => { side.json = !side.json; refreshSide(); });
     // clicar numa coluna do painel leva a seleção da grade para ela (menos quando o clique terminou de marcar um trecho do texto)
     ui.sidefields.addEventListener('click', (e) => {
-      const f = e.target.closest('.sf');
+      const f = e.target.closest('.sf, .jf');
       if (!f || !sel || f.classList.contains('cur')) return;
       const root = rootEl.getRootNode(); // num ShadowRoot, a seleção de texto é a dele
       const text = (root.getSelection ? root : doc).getSelection();
@@ -1965,7 +2293,11 @@
       placeSel({ r: sel.r, c: Number(f.dataset.c) }, false);
       ui.scroll.focus();
     });
-    ui.sidecopy.addEventListener('click', () => { if (sel) copyOut(copyText(getVal(sel.r, sel.c)), { ...cellSpec(sel.r, sel.c), side: true }); });
+    ui.sidecopy.addEventListener('click', () => {
+      if (!sel) return;
+      if (side.json) copyOut(G.jsonDoc(rowParts(sel.r)), { rows: [sel.r], pos: range(0, cols.length - 1), side: true });
+      else copyOut(copyText(getVal(sel.r, sel.c)), { ...cellSpec(sel.r, sel.c), side: true });
+    });
     ui.sidecopyfmt.addEventListener('click', () => { if (sel) copyOut(fullFormatted(getVal(sel.r, sel.c)), { ...cellSpec(sel.r, sel.c), side: true }); });
     ui.sideedit.addEventListener('click', () => startSideEdit());
     ui.sideapply.addEventListener('click', () => commitSideEdit());
@@ -2055,7 +2387,7 @@
       } else if (msg.type === 'peek:result' || msg.type === 'peek:error') {
         peeks.receive(msg);
       } else if (msg.type === 'error') {
-        cols = []; rows = []; origRows = []; tbl = null; ed = null; rel = null; editNote = ''; busy = false; pend = fresh(); sel = null; rng = null; perm = null; resLimit = null; setOrder([]);
+        cols = []; rows = []; origRows = []; lastRes = null; tbl = null; ed = null; rel = null; editNote = ''; busy = false; pend = fresh(); sel = null; rng = null; perm = null; resLimit = null; setOrder([]);
         closeEditor(); closeSideEdit(); closeMenu(); peeks.closeAll();
         setMode('error', msg.title);
         ui.note.textContent = msg.message;
@@ -2123,14 +2455,14 @@
     const now = () => (win.performance ? win.performance.now() : Date.now());
     ui.scroll.addEventListener('scroll', () => { if (now() - resizedAt > 150) closeMenu(); scheduleRender(); }, { passive: true });
     // O tamanho que vale é o do container (não o da janela): várias grades, saídas de notebook com altura própria.
-    const ro = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => { resizedAt = now(); scheduleRender(); replaceMenus(); placePick(); }) : null;
+    const ro = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => { resizedAt = now(); scheduleRender(); replaceMenus(); placePick(); placeFilter(); }) : null;
     if (ro) ro.observe(container);
     else win.addEventListener('resize', scheduleRender);
     ui.cancel.addEventListener('click', () => post({ type: 'cancel' }));
     ui.runcancel.addEventListener('click', () => post({ type: 'cancel' }));
     ui.cmdcopy.addEventListener('click', () => copyOut(cmdFull));
-    /** O que está na tela: ordem das colunas e (no resultado de consulta) a ordenação, para exportar do jeito que se vê. */
-    const viewInfo = () => ({ order: order.slice(), perm: perm ? perm.slice() : null });
+    /** O que está na tela: a ordem das colunas e as linhas (ordenação e filtros; `of`: de quantas), para exportar do jeito que se vê. */
+    const viewInfo = () => ({ order: order.slice(), perm: perm ? perm.slice() : null, ...(rows.length < origRows.length ? { of: origRows.length } : {}) });
     ui.exp.addEventListener('click', () => post({ type: 'export', view: viewInfo() }));
     ui.copy.addEventListener('click', () => { const all = scopeSpec('all'); copyOut(specText(all, true), all); });
 
@@ -2280,7 +2612,9 @@
         values: cols.map((c) => c.values),
         lastCopy, lastRows, flashed, lastLimitMsg, limit: { label: ui.limit.textContent, cur: curLimit(), stats: ui.stats.textContent, more: ui.stats.classList.contains('more'), hidden: ui.limit.hidden }, editor: edState, perm: perm ? perm.slice(0, 50) : null,
         find: { open: find.open, q: find.q, hits: find.hits.length, cur: find.cur, capped: find.capped, error: find.error, count: ui.findcount.textContent, cs: find.cs, re: find.re },
-        side: { open: side.open, editing: !!side.editing, title: ui.sidetitle.textContent, meta: ui.sidemeta.textContent, body: ui.sidebody.textContent.slice(0, 400), colored: ui.sidebody.querySelectorAll('span[class^="j-"]').length, text: ui.sidetext.value.slice(0, 400), error: ui.sideerr.textContent, wrap: side.wrap, row: [...ui.sidefields.querySelectorAll('.sf')].map((f) => [f.querySelector('.sfn').textContent, f.querySelector('.sfv, #sidebody').textContent.slice(0, 200)]), cur: (ui.sidefields.querySelector('.sf.cur .sfn') || {}).textContent || '' },
+        side: { open: side.open, editing: !!side.editing, title: ui.sidetitle.textContent, meta: ui.sidemeta.textContent, body: ui.sidebody.textContent.slice(0, 400), colored: ui.sidebody.querySelectorAll('span[class^="j-"]').length, text: ui.sidetext.value.slice(0, 400), error: ui.sideerr.textContent, json: side.json, doc: (ui.sidefields.querySelector('#sidejsondoc') || {}).innerText || '', row: [...ui.sidefields.querySelectorAll('.sf')].map((f) => [f.querySelector('.sfn').textContent, f.querySelector('.sfv, #sidebody').textContent.slice(0, 200)]), cur: (ui.sidefields.querySelector('.sf.cur .sfn') || {}).textContent || '' },
+        filters: filtersOn().map(({ c, f }) => [cols[c].name, f.q, f.only, [...f.set]]), unfilter: !ui.unfilter.hidden, loaded: origRows.length,
+        filterBox: flt ? { col: cols[flt.c].name, q: flt.input.value, count: flt.count.textContent, shown: flt.shown.slice(0, 50).map((v) => [v.key, v.n, G.isTicked(flt.f, v.key)]), hi: flt.hi } : null,
         menu: ui.menu.hidden ? [] : [...ui.menu.querySelectorAll('.item')].map((i) => i.textContent + (i.classList.contains('disabled') ? ' (off)' : '') + (i.classList.contains('checked') ? ' (on)' : '')),
         subs: subs.map((b) => [...b.querySelectorAll('.item')].map((i) => i.textContent + (i.classList.contains('disabled') ? ' (off)' : ''))),
         peeks: peeks.state(),
@@ -2367,6 +2701,19 @@
             doc.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: bb.left + bb.width / 2, clientY: bb.top + bb.height / 2 }));
             break;
           }
+          // filtro de coluna: abre a lista, digita, "Limpar"/"Selecionar todos", clica nos valores pelo texto e (com `close`) fecha
+          case 'colFilter': {
+            if (!flt || flt.c !== col(m.col)) openFilter(col(m.col));
+            if (!flt) { lastError = 'the filter did not open'; break; }
+            if (m.q !== undefined) { flt.input.value = m.q; flt.input.dispatchEvent(new Event('input')); applyFilter(); }
+            if (m.none) flt.none.click();
+            if (m.all) flt.all.click();
+            for (const text of m.tick || []) tickValue(flt.shown.findIndex((v) => keyLabel(v.key) === text));
+            if (m.close) closeFilter();
+            break;
+          }
+          case 'unfilter': ui.unfilter.click(); break;
+          case 'sideJson': ui.sidejson.click(); break;
           case 'headerClick': click(hdrEl(m.col), { shift: m.shift }); break;
           case 'moveCol': {
             const el = hdrEl(m.col), b = el.getBoundingClientRect();
@@ -2423,6 +2770,7 @@
       if (disposed) return;
       closeEditor();
       closeMenu();
+      closeFilter();
       untrackDrag(true);
       if (hd) clearInterval(hd.timer);
       if (rd) clearInterval(rd.timer);

@@ -42,13 +42,15 @@ export interface DashboardFilter {
   name: string;
   label?: string;
   type: FilterType;
+  /** As células que o usam só rodam com um valor escolhido, mesmo que a consulta funcione sem ele (`[[ ]]`). */
+  required?: boolean;
   /** `list`: a célula que devolve as opções, a coluna do valor e, se for outra, a do texto que aparece. */
   from?: CellRef;
   value?: string;
   text?: string;
   /** `list`: dá para escolher mais de um. */
   multiple?: boolean;
-  /** O que vem escolhido ao abrir o painel. */
+  /** O que já vem escolhido quando o painel abre: as consultas rodam com ele desde a primeira vez. */
   default?: JsonValue[];
 }
 
@@ -98,6 +100,18 @@ export function parseCard(raw: unknown): DashboardCard | undefined {
   return { id: raw.id, show, ...ref, ...(chart ? { chart } : {}), ...(title ? { title } : {}), x: whole(raw.x, 0, GRID_COLUMNS - w, 0), y: whole(raw.y, 0, 100_000, 0), w, h: whole(raw.h, 1, MAX_HEIGHT, 8) };
 }
 
+/** O valor padrão de um filtro, do jeito do tipo dele (escrito à mão no arquivo, pode vir sem a lista: `"default": "Paid"`). */
+function defaultOf(raw: unknown, type: FilterType, multiple: boolean): JsonValue[] {
+  const values = parseChoices(Array.isArray(raw) ? raw : [raw]).flatMap((v): JsonValue[] => {
+    if (type === 'list') return [v];
+    const s = String(v);
+    if (s.trim() === '' || typeof v === 'boolean') return [];
+    if (type === 'number') return Number.isFinite(Number(s)) ? [Number(s)] : [];
+    return type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(s) ? [] : [s];
+  });
+  return multiple ? values : values.slice(0, 1);
+}
+
 /** Um filtro vindo do arquivo ou da tela, ou por que ele não serve. */
 export function parseFilter(raw: unknown): DashboardFilter | { problem: string } {
   if (!isRecord(raw)) return { problem: t('Invalid filter.') };
@@ -106,15 +120,15 @@ export function parseFilter(raw: unknown): DashboardFilter | { problem: string }
   const type = FILTER_TYPES.find((x) => x === raw.type);
   if (!type) return { problem: t('Invalid filter.') };
   const label = text(raw.label);
-  const choices = parseChoices(raw.default);
-  const base = { name, ...(label && label !== name ? { label } : {}), type };
-  if (type !== 'list') return { ...base, ...(choices.length > 0 ? { default: choices.slice(0, 1) } : {}) };
+  const multiple = type === 'list' && raw.multiple === true;
+  const chosen = defaultOf(raw.default, type, multiple);
+  const base = { name, ...(label && label !== name ? { label } : {}), type, ...(raw.required === true ? { required: true } : {}) };
+  if (type !== 'list') return { ...base, ...(chosen.length > 0 ? { default: chosen } : {}) };
   const from = isRecord(raw.from) ? parseRef(raw.from) : undefined;
   if (!from) return { problem: t('Choose the cell that returns the options of the filter {0}.', name) };
   const value = typeof raw.value === 'string' ? raw.value : '';
   const shown = typeof raw.text === 'string' ? raw.text : '';
-  const multiple = raw.multiple === true;
-  return { ...base, from, ...(value ? { value } : {}), ...(shown && shown !== value ? { text: shown } : {}), ...(multiple ? { multiple } : {}), ...(choices.length > 0 ? { default: multiple ? choices : choices.slice(0, 1) } : {}) };
+  return { ...base, from, ...(value ? { value } : {}), ...(shown && shown !== value ? { text: shown } : {}), ...(multiple ? { multiple } : {}), ...(chosen.length > 0 ? { default: chosen } : {}) };
 }
 
 /** Lê o conteúdo de um `.dbdash`. Vazio = painel novo; o que não tem a forma certa fica de fora; outro formato é erro com explicação. */
@@ -148,6 +162,30 @@ export function parseDashboard(source: string): DashboardFile {
 export function serializeDashboard(file: DashboardFile): string {
   const cards = file.cards.map((c) => ({ id: c.id, show: c.show, notebook: c.notebook, cell: c.cell, ...(c.chart ? { chart: c.chart } : {}), ...(c.title ? { title: c.title } : {}), x: c.x, y: c.y, w: c.w, h: c.h }));
   return `${JSON.stringify({ dashboard: VERSION, ...(file.refresh ? { refresh: file.refresh } : {}), ...(file.filters.length > 0 ? { filters: file.filters } : {}), cards }, null, 2)}\n`;
+}
+
+/** O painel com os cartões e os filtros de um notebook (`is`: se um caminho é o dele) apontando para outro arquivo. */
+export function withNotebook(file: DashboardFile, is: (path: string) => boolean, to: string): DashboardFile {
+  const moved = <T extends CellRef>(ref: T): T => (is(ref.notebook) ? { ...ref, notebook: to } : ref);
+  return { ...file, cards: file.cards.map(moved), filters: file.filters.map((f) => (f.from ? { ...f, from: moved(f.from) } : f)) };
+}
+
+/**
+ * As opções deste filtro obrigatório dependem de um valor dele mesmo, direto ou passando por outros obrigatórios: a lista nunca abriria.
+ * `usesOf` = os filtros (em minúsculas) que mudam o resultado de uma célula.
+ */
+export function waitsForItself(filter: DashboardFilter, others: readonly DashboardFilter[], usesOf: (ref: CellRef) => readonly string[]): boolean {
+  if (!filter.required || !filter.from) return false;
+  const seen = new Set<string>();
+  const next = [...usesOf(filter.from)];
+  for (let name = next.pop(); name !== undefined; name = next.pop()) {
+    if (name === filter.name.toLowerCase()) return true;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const other = others.find((f) => f.name.toLowerCase() === name);
+    if (other?.required && other.from) next.push(...usesOf(other.from));
+  }
+  return false;
 }
 
 /** Uma opção de um filtro de lista. */

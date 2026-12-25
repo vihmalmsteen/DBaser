@@ -61,7 +61,7 @@
     const series = { id: 'series', label: t('Legend') };
     switch (type) {
       case 'bar': return { label: t('Bars'), fields: [x, y, series], options: ['stacked', 'horizontal', 'labels'] };
-      case 'line': return { label: t('Line'), fields: [x, y, series], options: ['labels'] };
+      case 'line': return { label: t('Line'), fields: [x, y, { id: 'y2', label: t('Secondary Y axis'), many: true, number: true }, series], options: ['labels'] };
       case 'scatter': return {
         label: t('Scatter'),
         fields: [{ ...x, scale: true }, { ...y, many: false }, series, { id: 'size', label: t('Size'), number: true }],
@@ -393,7 +393,10 @@
 
   /** Barras e linha. No eixo de categorias, `series[i].data` acompanha `categories`; no de datas ou números, cada ponto leva o seu `x`. */
   function xyModel({ config, result, rows, notices, at, name, many }) {
-    const xi = at('x'), si = at('series'), ys = many('y');
+    const xi = at('x'), si = at('series'), left = many('y');
+    // o eixo secundário (só na linha), à direita, com a escala dele: receita em milhões e desconto em % no mesmo gráfico
+    const right = config.type === 'line' ? many('y2').filter((i) => !left.includes(i)) : [];
+    const ys = [...left, ...right];
     const kinds = describeColumns(result);
     const axis = config.type === 'bar' ? 'category' : kinds[xi].kind === 'time' ? 'time' : kinds[xi].kind === 'number' ? 'number' : 'category';
     const labels = labelsOf(rows, xi);
@@ -407,11 +410,12 @@
 
     // as séries: uma por coluna de Y; com legenda, uma por valor da legenda (e por coluna de Y, se houver várias)
     const names = si < 0 ? ys.map((y) => name(y)) : [];
+    const columnAt = si < 0 ? [...ys] : []; // a coluna de cada série
     const seriesAt = new Map();
     if (si >= 0) {
       for (const r of rows) for (const y of ys) {
         const label = ys.length > 1 ? textOf(r[si]) + ' · ' + name(y) : textOf(r[si]);
-        if (!seriesAt.has(label)) { seriesAt.set(label, names.length); names.push(label); }
+        if (!seriesAt.has(label)) { seriesAt.set(label, names.length); names.push(label); columnAt.push(y); }
       }
     }
     const shown = Math.min(names.length, MAX_SERIES);
@@ -422,7 +426,7 @@
     let repeated = 0, example = '';
     const repeats = (key, label) => { if (seen.has(key)) { repeated++; if (!example) example = label; return true; } seen.add(key); return false; };
     let categories = [];
-    const series = names.slice(0, shown).map((n) => ({ name: n, data: [] }));
+    const series = names.slice(0, shown).map((n, i) => ({ name: n, data: [], ...(right.includes(columnAt[i]) ? { right: true } : {}) }));
 
     if (axis === 'category') {
       if (si < 0) {
@@ -464,7 +468,7 @@
       else notices.push(t('{0} has repeated values ({1}): each row is drawn separately. Add them up in the query or choose a legend.', name(xi), example));
     }
     const span = axis === 'time' ? timeSpan(series.flatMap((s) => s.data.map((d) => d.x))) : {};
-    return { kind: 'xy', axis, ...span, categories, series, xName: name(xi), yName: ys.length === 1 ? name(ys[0]) : '' };
+    return { kind: 'xy', axis, ...span, categories, series, xName: name(xi), yName: left.length === 1 ? name(left[0]) : '', ...(right.length > 0 ? { y2Name: right.length === 1 ? name(right[0]) : '', dual: true } : {}) };
   }
 
   function scatterModel({ result, rows, notices, at, name }) {
@@ -718,8 +722,8 @@
     textStyle: { ...text, overflow: 'truncate', width: 180 }, inactiveColor: theme.axis, pageTextStyle: { color: theme.muted }, pageIconColor: theme.ink, pageIconInactiveColor: theme.axis, pageIconSize: 10,
   });
   const gridOf = (legend, zoom) => ({ left: 12, right: 20, top: legend ? 34 : 12, bottom: zoom ? 34 : 10, outerBoundsMode: 'same', outerBoundsContain: 'all' });
-  const valueAxis = (theme, text, name, format, over) => ({
-    type: 'value', name, nameLocation: 'end', nameTextStyle: { ...text, color: theme.muted, align: 'left', padding: [0, 0, 0, -4] }, nameGap: 12,
+  const valueAxis = (theme, text, name, format, over, right) => ({
+    type: 'value', name, nameLocation: 'end', nameTextStyle: { ...text, color: theme.muted, align: right ? 'right' : 'left', padding: right ? [0, -4, 0, 0] : [0, 0, 0, -4] }, nameGap: 12,
     axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: theme.grid, width: 1 } },
     axisLabel: { ...text, color: theme.muted, formatter: format, hideOverlap: true }, ...over,
   });
@@ -769,14 +773,34 @@
     const n = cat ? model.categories.length : model.series.reduce((a, s) => Math.max(a, s.data.length), 0);
     const zoom = n > ZOOM_FROM;
     const legend = legendOf(theme, text, model.series, bar ? 'roundRect' : undefined);
+    const dual = !!model.dual, onRight = new Set(model.series.filter((s) => s.right).map((s) => s.name));
+    if (dual) legend.formatter = (name) => (onRight.has(name) ? t('{0} (right)', name) : name);
     const crowded = n * (stacked ? 1 : model.series.length) > 120;
     const x = cat
       ? baseAxis(theme, text, flat ? '' : model.xName, { type: 'category', data: model.categories, inverse: flat, axisLabel: { width: flat ? Math.max(80, Math.min(200, (env.width || 800) * 0.25)) : 140, overflow: 'truncate' } })
       : baseAxis(theme, text, model.xName, { type: model.axis === 'time' ? 'time' : 'value', scale: true, ...scaleOf(model, env) });
-    const values = model.series.flatMap((s) => s.data.map((d) => (d ? d.v : null)));
+    const valuesOn = (right) => model.series.filter((s) => !!s.right === right).flatMap((s) => s.data.map((d) => (d ? d.v : null)));
+    const values = valuesOn(false);
     if (stacked) values.push(...model.categories.map((_, i) => model.series.reduce((a, s) => a + Math.abs((s.data[i] && s.data[i].v) || 0), 0)));
-    const y = valueAxis(theme, text, model.yName, fmt.axis(values), { scale: !bar && tight(values), ...(flat ? { nameLocation: 'middle', nameGap: 28, nameTextStyle: { ...text, color: theme.muted } } : {}) });
-    const label = { show: !!opts.labels, color: theme.ink, fontFamily: theme.font, fontSize: theme.fontSize - 1, formatter: (p) => (p.data && p.data.v !== null && p.data.v !== undefined ? fmt.full(p.data.v, p.data.raw) : '') };
+    // com dois eixos, o nome de cada um leva a cor da linha dele (se for uma só): diz em qual ler cada linha
+    const named = (name, right) => {
+      const own = model.series.map((s, i) => ({ s, i })).filter(({ s }) => !!s.right === right);
+      if (!dual || name === '' || own.length !== 1 || /[{}|]/.test(name)) return { name };
+      return { name: right ? name + ' {k|━}' : '{k|━} ' + name, rich: { k: { color: colorAt(theme, own[0].i), fontWeight: 700 } } };
+    };
+    const axisOn = (right, title, format, over) => {
+      const { name, rich } = named(title, right);
+      const axis = valueAxis(theme, text, name, format, over, right);
+      return rich ? { ...axis, nameTextStyle: { ...axis.nameTextStyle, rich } } : axis;
+    };
+    const y = axisOn(false, model.yName, fmt.axis(values), { scale: !bar && tight(values), ...(flat ? { nameLocation: 'middle', nameGap: 28, nameTextStyle: { ...text, color: theme.muted } } : {}) });
+    // o eixo secundário tem o formato dele: a unidade costuma ser outra
+    const fmt2 = dual ? formatOf({ prefix: opts.prefix2, suffix: opts.suffix2, decimals: opts.decimals2 }) : fmt;
+    const formatFor = (name) => (onRight.has(name) ? fmt2 : fmt);
+    const others = dual ? valuesOn(true) : [];
+    // só o eixo da esquerda risca o fundo, e as marcas do outro caem nas mesmas linhas
+    const y2 = dual && axisOn(true, model.y2Name, fmt2.axis(others), { position: 'right', scale: tight(others), alignTicks: true, splitLine: { show: false } });
+    const label = { show: !!opts.labels, color: theme.ink, fontFamily: theme.font, fontSize: theme.fontSize - 1, formatter: (p) => (p.data && p.data.v !== null && p.data.v !== undefined ? formatFor(p.seriesName).full(p.data.v, p.data.raw) : '') };
     const item = (d) => {
       if (!d || d.v === null) return { value: d && !cat ? [d.x, '-'] : '-', v: null, raw: d ? d.raw : null, label: undefined };
       const neg = bar && !stacked && d.v < 0 && !crowded;
@@ -792,7 +816,7 @@
             label: { ...label, position: stacked ? 'inside' : flat ? 'right' : 'top', ...(stacked ? { color: inkOn(color), textBorderColor: color, textBorderWidth: 2 } : {}) },
           }
         : {
-            ...common, type: 'line', symbol: 'circle', symbolSize: 8, showSymbol: n <= 40 || s.data.filter((d) => d && d.v !== null).length === 1, connectNulls: false, ...(n > 2000 ? { sampling: 'lttb' } : {}),
+            ...common, type: 'line', ...(s.right ? { yAxisIndex: 1 } : {}), symbol: 'circle', symbolSize: 8, showSymbol: n <= 40 || s.data.filter((d) => d && d.v !== null).length === 1, connectNulls: false, ...(n > 2000 ? { sampling: 'lttb' } : {}),
             lineStyle: { width: 2, color, cap: 'round', join: 'round' }, itemStyle: { color, borderColor: theme.surface, borderWidth: 1.5 }, label: { ...label, position: 'top' },
           };
     });
@@ -801,10 +825,10 @@
       const first = Array.isArray(params) ? params[0] : params;
       const title = cat ? model.categories[first.dataIndex] : (list[0] && list[0].data.at) || '';
       if (list.length > TIP_ROWS) list.sort((a, b) => Math.abs(b.data.v) - Math.abs(a.data.v)); // não cabem todas: ficam as maiores
-      return env.tip({ title, ...capRows(list.map((p) => ({ color: p.color, name: p.seriesName, value: fmt.full(p.data.v, p.data.raw) }))) });
+      return env.tip({ title, ...capRows(list.map((p) => ({ color: p.color, name: p.seriesName, value: formatFor(p.seriesName).full(p.data.v, p.data.raw) }))) });
     };
     return {
-      ...base, legend, grid: gridOf(legend.show, zoom && !flat), ...(flat ? { xAxis: y, yAxis: x } : { xAxis: x, yAxis: y }), series,
+      ...base, legend, grid: gridOf(legend.show, zoom && !flat), ...(flat ? { xAxis: y, yAxis: x } : { xAxis: x, yAxis: y2 ? [y, y2] : y }), series,
       dataZoom: zoomOf(theme, text, flat ? 'yAxisIndex' : 'xAxisIndex', zoom, flat),
       tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: bar ? 'shadow' : 'line', lineStyle: { color: theme.muted, type: 'solid' }, shadowStyle: { color: theme.dark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.05)' }, label: { show: false } }, formatter: tip },
     };

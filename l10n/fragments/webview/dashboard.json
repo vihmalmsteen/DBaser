@@ -5,6 +5,10 @@
   "Refresh by itself": "Atualizar sozinho",
   "Add filter": "Adicionar filtro",
   "Use as default": "Usar como padrão",
+  "Default value": "Valor padrão",
+  "No default": "Sem padrão",
+  "Already chosen when the dashboard opens. Whoever opens it can choose another.": "Já vem escolhido quando o painel abre. Quem abrir pode escolher outro.",
+  "Back to the default: {0}": "Voltar ao padrão: {0}",
   "The values chosen now become the ones the dashboard opens with": "Os valores escolhidos agora passam a ser os de abertura do painel",
   "Card options": "Opções do cartão",
   "Show chart": "Mostrar gráfico",
@@ -78,5 +82,11 @@
   "Export to an HTML file that opens in any browser, with the charts still interactive": "Exportar para um arquivo HTML que abre em qualquer navegador, com os gráficos ainda interativos",
   "Data from {0}": "Dados de {0}",
   "The query has more rows: charts and totals here use only the first {0}.": "A consulta tem mais linhas: os gráficos e totais aqui usam só as primeiras {0}.",
-  "The last update failed: this data is from before it.": "A última atualização falhou: estes dados são de antes dela."
+  "The last update failed: this data is from before it.": "A última atualização falhou: estes dados são de antes dela.",
+  "Point the dashboard to a notebook that was moved, renamed or copied": "Apontar o painel para um notebook que foi movido, renomeado ou copiado",
+  "Change notebook path…": "Alterar caminho do notebook…",
+  "Locate the notebook…": "Localizar o notebook…",
+  "In the query of each cell, write where the value goes. The part between [[ and ]] is left out only in the notebook, where nothing is chosen:": "Na consulta de cada célula, escreva onde o valor entra. O trecho entre [[ e ]] só sai da consulta no notebook, onde nada está escolhido:",
+  "Required: the queries that use it wait until a value is chosen": "Obrigatório: as consultas que o usam esperam até um valor ser escolhido",
+  "Chart": "Gráfico"
 }

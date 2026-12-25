@@ -100,6 +100,8 @@
   const MIN_COL = 48;
   const MAX_COL = 2400;
   const FIT_MAX = 1000;
+  /** O lugar do funil (filtro da coluna) no cabeçalho, ao lado do nome. */
+  const FILTER_ROOM = 18;
   /** Largura de coluna dentro dos limites (arrastar não deixa a coluna sumir nem passar de 2400 px). */
   const clampWidth = (w) => Math.max(MIN_COL, Math.min(MAX_COL, Math.round(w)));
 
@@ -114,18 +116,18 @@
       const w = measure(s.length > 400 ? s.slice(0, 400) : s, 'cell');
       if (w > cell) cell = w;
     }
-    const head = Math.max(measure(col.name, 'head') + (col.pk ? 24 : 0) + 22, measure(col.type || '', 'type'));
+    const head = Math.max(measure(col.name, 'head') + (col.pk ? 24 : 0) + 22, measure(col.type || '', 'type')) + FILTER_ROOM;
     return Math.min(FIT_MAX, clampWidth(Math.max(cell + (room || 0), head) + 18)); // 16 de margem interna + 1 de borda + 1; `room`: espaço reservado ao ícone de relacionamento
   }
 
   /**
-   * O que o usuário escolheu na tela (larguras, ordem das colunas e ordenação do resultado) vale enquanto as colunas forem as
+   * O que o usuário escolheu na tela (larguras, ordem das colunas, ordenação e filtros das colunas) vale enquanto as colunas forem as
    * mesmas (mesmos nomes e tipos, na mesma ordem): rodar a consulta de novo ou recarregar a página da tabela mantém; outra
-   * consulta recomeça no automático. `prev` = { sig, map, order, sort } de antes; devolve o mesmo objeto se a assinatura bate.
+   * consulta recomeça no automático. `prev` = { sig, map, order, sort, filters } de antes; devolve o mesmo objeto se a assinatura bate.
    */
   function reconcileView(prev, cols) {
     const sig = cols.map((c) => c.name + '\u0000' + c.type).join('\u0001');
-    return prev && prev.sig === sig ? prev : { sig, map: new Map(), order: null, sort: [] };
+    return prev && prev.sig === sig ? prev : { sig, map: new Map(), order: null, sort: [], filters: new Map() };
   }
   /** Chave de uma coluna no mapa de larguras (o nome sozinho colide em `SELECT a.id, b.id`). */
   const widthKey = (index, name) => index + ':' + name;
@@ -275,6 +277,92 @@
     return perm;
   }
 
+  // ---- filtro por coluna (o funil do cabeçalho) -----------------------------------------------------------------------------
+  // Um filtro é { q, only, set }. Aberto de novo, tudo vem marcado: passam os valores que casam com o texto `q`, menos os desmarcados
+  // (`set`). Depois de "Limpar" (`only`) passa só o que for marcado (`set`), e o texto apenas procura na lista, então dá para juntar
+  // valores de buscas diferentes. Nada marcado = sem filtro. A chave de um valor é o texto que a célula mostra; a de NULL é null.
+  const newFilter = () => ({ q: '', only: false, set: new Set() });
+  const isFiltering = (f) => !!f && (f.only ? f.set.size > 0 : f.q !== '' || f.set.size > 0);
+  const isTicked = (f, key) => f.set.has(key) === f.only;
+  const valueKey = (v) => (v === null || v === undefined ? null : display(v));
+  const unaccent = (s) => (/[^\x00-\x7f]/.test(s) ? s.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : s);
+  /**
+   * Texto digitado → teste de um valor (a chave dele). Vale como expressão regular e também ao pé da letra ("R$ 10", "C++" e "(11)"
+   * acham o que está escrito), sem diferenciar maiúsculas; sem acento no texto, acha com e sem ("sao" → "São"). NULL só aparece se
+   * o texto inteiro o descrever ("null", ".*"): procurar "n" não traz as linhas sem valor.
+   */
+  function valueSearch(q) {
+    if (q === '') return () => true;
+    let re = null, whole = null;
+    try { re = new RegExp(q, 'i'); whole = new RegExp('^(?:' + q + ')$', 'i'); } catch { /* ainda não é uma expressão: vale o texto */ }
+    const text = q.toLowerCase();
+    const has = (s) => (re !== null && re.test(s)) || s.toLowerCase().includes(text);
+    return (key) => {
+      if (key === null) return whole !== null && whole.test('NULL');
+      if (has(key)) return true;
+      const plain = unaccent(key);
+      return plain !== key && has(plain);
+    };
+  }
+  /** O teste de um filtro inteiro (texto e marcas) para a chave de um valor. */
+  function filterTest(f) {
+    if (f.only) return f.set.size > 0 ? (key) => f.set.has(key) : () => true;
+    const search = valueSearch(f.q);
+    return (key) => !f.set.has(key) && search(key);
+  }
+  /** Marca/desmarca um valor. `listed`: as chaves na lista agora; desmarcar a última é o mesmo que "Limpar" (não esvazia a grade). */
+  function toggleValue(f, key, listed) {
+    const set = new Set(f.set);
+    if (!set.delete(key)) set.add(key);
+    if (!f.only && listed.every((k) => set.has(k))) return tickNone(f);
+    return { q: f.q, only: f.only, set };
+  }
+  /** "Selecionar todos": sem texto, tira o filtro; com texto, passa o que casa com ele (ou soma ao que já foi marcado noutra busca). */
+  function tickAll(f, listed) {
+    if (f.q !== '' && f.only && f.set.size > 0) return { q: f.q, only: true, set: new Set([...f.set, ...listed]) };
+    return { ...newFilter(), q: f.q };
+  }
+  const tickNone = (f) => ({ q: f.q, only: true, set: new Set() });
+  /** O que fica guardado ao fechar a lista: null = sem filtro; com valores marcados, o texto era só a busca e não fica. */
+  const settleFilter = (f) => (!isFiltering(f) ? null : f.only ? { ...f, q: '' } : f);
+
+  /** Junta os filtros das colunas ([{ c, f }]) num teste de linha (null se nenhum filtra). O resultado de cada valor é lembrado. */
+  function rowFilter(specs) {
+    const tests = specs.filter((s) => isFiltering(s.f)).map(({ c, f }) => {
+      const test = filterTest(f);
+      const known = new Map();
+      return (row) => {
+        const key = valueKey(row[c]);
+        if (f.only) return test(key);
+        let ok = known.get(key);
+        if (ok === undefined) known.set(key, (ok = test(key)));
+        return ok;
+      };
+    });
+    return tests.length === 0 ? null : (row) => tests.every((ok) => ok(row));
+  }
+  const PLAIN_ORDER = 20000; // acima disto, texto na ordem dos códigos: a ordem natural custaria segundos
+  /** Os valores diferentes da coluna `c` nas linhas que passam em `pass` (null = todas): [{ key, n }] em ordem, NULL no fim. */
+  function distinctValues(rows, c, numericCol, pass) {
+    const found = new Map();
+    for (const row of rows) {
+      if (pass && !pass(row)) continue;
+      const v = row[c];
+      const key = valueKey(v);
+      const seen = found.get(key);
+      if (seen) seen.n++;
+      else found.set(key, { key, n: 1, by: key === null ? null : sortKey(v, numericCol) });
+    }
+    const list = [...found.values()];
+    const plain = list.length > PLAIN_ORDER;
+    list.sort((a, b) => {
+      if (a.by === null || b.by === null) return a.by === b.by ? 0 : a.by === null ? 1 : -1;
+      if (plain && typeof a.by === 'string' && typeof b.by === 'string') return a.by < b.by ? -1 : a.by > b.by ? 1 : 0;
+      return compareKeys(a.by, b.by);
+    });
+    return list.map(({ key, n }) => ({ key, n }));
+  }
+
   // ---- ordem das colunas (arrastar o cabeçalho) -----------------------------------------------------------------------------
   const identityOrder = (n) => Array.from({ length: n }, (_, i) => i);
   const isIdentityOrder = (order) => order.every((c, i) => c === i);
@@ -391,6 +479,24 @@
     }
     return out;
   }
+  /**
+   * A linha como um objeto JSON, em pedaços (um por coluna, com a vírgula): juntos por '\n' entre '{' e '}' dão o texto. Montado à mão
+   * para a ordem das colunas valer sempre (um objeto do JavaScript poria "2024" antes de "nome"); coluna repetida ganha _2, _3..., como
+   * em "Copiar como JSON". DEFAULT (linha nova) vai como null.
+   */
+  function rowJson(names, values) {
+    const used = new Set();
+    return names.map((name, i) => {
+      const base = name || t('column');
+      let key = base;
+      for (let n = 2; used.has(key.toLowerCase()); n++) key = base + '_' + n;
+      used.add(key.toLowerCase());
+      const v = values[i] === undefined ? null : values[i];
+      return '  ' + JSON.stringify(key) + ': ' + JSON.stringify(v, null, 2).replace(/\n/g, '\n  ') + (i < names.length - 1 ? ',' : '');
+    });
+  }
+  const jsonDoc = (parts) => (parts.length === 0 ? '{}' : ['{', ...parts, '}'].join('\n'));
+
   const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|(true|false)|(null)|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(\s+|[{}\[\],:]|[^\s])/g;
   /** Pedaços para colorir um JSON: [tipo, texto] com tipo = key | str | num | bool | null | p (pontuação). */
   function jsonTokens(text) {
@@ -505,7 +611,8 @@
     COPY_FORMATS, EXPORT_FORMATS, SCOPES, LIMIT_PRESETS, limitChoices,
     MIN_COL, MAX_COL, FIT_MAX, clampWidth, fitWidth, reconcileView, widthKey,
     parseDecimal, compareDecimal, formatDecimal, summarize, groupDecimal, sortPermutation, identityOrder, isIdentityOrder, moveItem, dropIndex, positionAtX, charIndexAtX,
-    compileFind, findCells, isJsonDoc, prettyJson, jsonTokens, describeValue, VIEW_MAX, NUMERIC, isNumericType, display, parseInput, sameValue, editText, nextSort, buildChanges, countChanges };
+    newFilter, isFiltering, isTicked, valueKey, valueSearch, filterTest, toggleValue, tickAll, tickNone, settleFilter, rowFilter, distinctValues, FILTER_ROOM,
+    compileFind, findCells, isJsonDoc, prettyJson, rowJson, jsonDoc, jsonTokens, describeValue, VIEW_MAX, COLOR_MAX, NUMERIC, isNumericType, display, parseInput, sameValue, editText, nextSort, buildChanges, countChanges };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GridLogic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -409,6 +409,29 @@ export async function run(): Promise<void> {
       st = await api.resultsTest({ op: 'menuClick', text: 'Restore column order' });
       assert.deepEqual(st.order, ['n', 't']);
       step('painel de resultados: ordenar no cliente, mover coluna e exportar do jeito que está na tela');
+
+      // filtros das colunas: a exportação (pelo comando e pelo botão) leva só o que está na tela e o aviso diz quantas ficaram
+      const infos: string[] = [];
+      win.showInformationMessage = async (m: string) => { infos.push(m); return undefined; };
+      const SQL = "SELECT 3 AS n, 'c' AS t UNION ALL SELECT 1, 'a' UNION ALL SELECT 2, 'b'";
+      const ns = (s: Record<string, any>) => s.shown.map((r: string[]) => r[0]);
+      st = await api.resultsTest({ op: 'colFilter', col: 't', q: 'a|c', close: true });
+      assert.deepEqual(ns(st), ['3', '1']);
+      csv = await exported(() => vscode.commands.executeCommand('dbaser.exportResults'));
+      assert.deepEqual(csv, ['n,t', '3,c', '1,a']);
+      await api.resultsTest({ op: 'headerClick', col: 'n' }); // junto com a ordenação
+      csv = await exported(() => api.resultsTest({ op: 'export' }));
+      assert.deepEqual(csv, ['n,t', '1,a', '3,c']);
+      await waitFor('o aviso de que só saíram as linhas filtradas', () => infos.some((m) => /pass the column filters were exported: 2 of 3/.test(m)));
+      // a mesma consulta de novo mantém o filtro; outra, mesmo com as mesmas colunas, começa sem ele
+      await api.runSql(sq.id, SQL);
+      await waitFor('painel redesenhar a mesma consulta', () => api.panelRendered());
+      assert.deepEqual(ns(await api.resultsTest({ op: 'noop' })), ['1', '3']);
+      await api.runSql(sq.id, "SELECT 7 AS n, 'x' AS t UNION ALL SELECT 8, 'a'");
+      await waitFor('painel desenhar a outra consulta', () => api.panelRendered());
+      st = await api.resultsTest({ op: 'noop' });
+      assert.deepEqual([ns(st), st.unfilter], [['7', '8'], false], 'um filtro antigo não esconde linhas de outra consulta');
+      step('painel de resultados: filtro por coluna, exportar segue o filtro, a mesma consulta o mantém e outra começa sem ele');
     } finally {
       win.showQuickPick = saved.pick;
       win.showSaveDialog = saved.save;

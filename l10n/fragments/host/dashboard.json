@@ -92,5 +92,19 @@
   "Export Without Them": "Exportar sem eles",
   "Dashboard exported to {0} ({1} MB). Whoever has the file sees the data in it.": "Painel exportado para {0} ({1} MB). Quem tiver o arquivo vê os dados que estão nele.",
   "Open in the Browser": "Abrir no navegador",
-  "This dashboard needs JavaScript. If you are seeing a preview, download the file and open it in a browser.": "Este painel precisa de JavaScript. Se você está vendo uma prévia, baixe o arquivo e abra num navegador."
+  "This dashboard needs JavaScript. If you are seeing a preview, download the file and open it in a browser.": "Este painel precisa de JavaScript. Se você está vendo uma prévia, baixe o arquivo e abra num navegador.",
+  "Chart": "Gráfico",
+  "Which file takes the place of {0}?": "Qual arquivo fica no lugar de {0}?",
+  "{0} card": "{0} cartão",
+  "{0} cards": "{0} cartões",
+  "{0} filter": "{0} filtro",
+  "{0} filters": "{0} filtros",
+  "file not found": "arquivo não encontrado",
+  "Change the path of which notebook?": "Alterar o caminho de qual notebook?",
+  "Filter {0}": "Filtro {0}",
+  "Change Anyway": "Alterar assim mesmo",
+  "A dashboard finds each cell by an id that is kept when the notebook is moved, renamed or copied. A notebook written separately does not have them.": "O painel acha cada célula por um id, que continua o mesmo quando o notebook é movido, renomeado ou copiado. Um notebook escrito à parte não tem esses ids.",
+  "{0} does not have the cells of these items, which would stop working:": "{0} não tem as células destes itens, que deixariam de funcionar:",
+  "The dashboard now uses {0}.": "O painel agora usa {0}.",
+  "The query with the options of {0} also uses {0}: as a required filter, it would wait for itself. Choose another cell for the options, or turn off \"Required\".": "A consulta que traz as opções de {0} também usa {0}: como filtro obrigatório, ela esperaria por si mesma. Escolha outra célula para as opções, ou desligue \"Obrigatório\"."
 }

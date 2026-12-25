@@ -71,7 +71,7 @@ export type CellState =
   | 'ask'
   /** O painel não executa (grava alguma coisa). */
   | 'refused'
-  /** Um filtro que a consulta exige ainda não tem valor. */
+  /** Um filtro que a consulta exige, ou que é obrigatório no painel, ainda não tem valor. */
   | 'waiting';
 
 /** O resultado que está na tela de quem mostra a célula. */
@@ -96,6 +96,9 @@ export interface CellRun {
   full?: Pick<QueryResult, 'columns' | 'rows'>;
 }
 
+/** As linhas de onde saem as opções de um filtro: as guardadas para isso ou, se nada foi cortado, as da tela. */
+const optionRows = (run: CellRun | undefined): Pick<QueryResult, 'columns' | 'rows'> | undefined => run?.full ?? (run?.shown && !run.shown.result.truncated ? run.shown.result : undefined);
+
 interface Task {
   cancelled: boolean;
   cancel?: () => unknown;
@@ -105,8 +108,9 @@ interface Task {
 interface Book {
   readonly path: string;
   readonly uri: vscode.Uri;
-  /** Por que não dá para ler. */
+  /** Por que não dá para ler, e se é porque o arquivo não está lá. */
   problem?: string;
+  absent?: boolean;
   /** O que é executado: muda quando o notebook é salvo ou a pessoa atualiza o painel, e não a cada tecla. */
   file?: NotebookFile;
   plan?: NotebookPlan;
@@ -120,6 +124,8 @@ interface Book {
 
 export interface CellInfo {
   problem?: string;
+  /** O arquivo do notebook não está onde o painel diz. */
+  absent?: boolean;
   /** `Vendas.dbnb`. */
   notebook: string;
   name?: string;
@@ -193,13 +199,13 @@ export class DashboardRun implements vscode.Disposable {
 
   // ---- os notebooks ----
 
-  private async read(uri: vscode.Uri): Promise<{ file: NotebookFile } | { problem: string }> {
+  private async read({ uri, path }: Book): Promise<{ file: NotebookFile } | { problem: string; absent?: boolean }> {
     const open = this.deps.notebooks.openDocument(uri);
     if (open) return { file: this.deps.notebooks.fileOf(open) };
     try {
       return { file: parseNotebook(new TextDecoder().decode(await vscode.workspace.fs.readFile(uri))) };
     } catch (e) {
-      if (e instanceof vscode.FileSystemError) return { problem: t('The notebook {0} was not found.', basename(uri.path)) };
+      if (e instanceof vscode.FileSystemError) return { problem: t('The notebook {0} was not found.', path), absent: true };
       return { problem: `${basename(uri.path)}: ${errorText(e)}` };
     }
   }
@@ -238,7 +244,8 @@ export class DashboardRun implements vscode.Disposable {
   }
 
   private async load(book: Book): Promise<void> {
-    const got = await this.read(book.uri);
+    const got = await this.read(book);
+    book.absent = 'problem' in got && got.absent;
     if ('problem' in got) {
       book.problem = got.problem;
       book.file = book.plan = book.live = undefined;
@@ -290,7 +297,7 @@ export class DashboardRun implements vscode.Disposable {
     const book = this.books.get(notebook);
     const name = basename(notebook);
     if (!book || (!book.live && !book.problem)) return { notebook: name, filters: [] };
-    if (book.problem) return { notebook: name, problem: book.problem, filters: [] };
+    if (book.problem) return { notebook: name, problem: book.problem, ...(book.absent ? { absent: true } : {}), filters: [] };
     const found = book.live!.cells.find((c) => c.id === cell);
     if (!found) return { notebook: name, problem: t('This cell is no longer in the notebook {0}.', name), filters: [] };
     if (found.type === 'markdown') return { notebook: name, text: found.source, filters: [] };
@@ -328,8 +335,9 @@ export class DashboardRun implements vscode.Disposable {
     const run = this.cell(filter.from.notebook, filter.from.cell);
     const info = this.info(filter.from.notebook, filter.from.cell);
     if (info.problem) return { items: [], problem: info.problem, state: 'error' };
-    if (!run.full) return { items: [], state: run.state, ...(run.message ? { problem: run.message } : {}) };
-    const got = optionsOf(filter, run.full);
+    const rows = optionRows(run);
+    if (!rows) return { items: [], state: run.state, ...(run.message ? { problem: run.message } : {}) };
+    const got = optionsOf(filter, rows);
     if ('problem' in got) return { items: [], problem: got.problem, state: 'error' };
     return { items: got.items, type: got.type, state: run.state, ...(run.state !== 'ok' && run.message ? { problem: run.message } : {}) };
   }
@@ -353,23 +361,29 @@ export class DashboardRun implements vscode.Disposable {
     return book.plan.withUpstream([...refs.filter((r) => r.notebook === book.path).map((r) => r.cell), ...probed]);
   }
 
-  /** As colunas do resultado de uma célula qualquer dos notebooks do painel (executa a célula, se ainda não rodou). */
-  async columnsOf(notebook: string, index: number): Promise<{ columns: { name: string; type: string }[] } | { problem: string }> {
+  /** As opções de um filtro saem desta célula, ou o formulário de filtros quer saber quais seriam: vêm até `MAX_OPTIONS` linhas dela. */
+  private givesOptions(book: Book, key: string): boolean {
+    return this.probing.has(cellId(book.path, key)) || this.dash.filters.some((f) => f.from?.notebook === book.path && f.from.cell === key);
+  }
+
+  /** O resultado de uma célula qualquer dos notebooks do painel, para o formulário de filtros (executa a célula, se ainda não rodou ou se faltam linhas). */
+  async probe(notebook: string, index: number): Promise<Pick<QueryResult, 'columns' | 'rows'> | { problem: string }> {
     const book = this.books.get(notebook);
     const cell = book?.plan?.cells.find((c) => c.index === index);
     if (!book || !cell) return { problem: t('This cell is no longer in the notebook {0}.', basename(notebook)) };
     const id = cellId(notebook, cell.key);
     this.probing.add(id);
     try {
-      if (book.cells.get(cell.key)?.state !== 'ok') {
+      const known = book.cells.get(cell.key);
+      if (known?.state !== 'ok' || !optionRows(known)) {
         const done = new Promise<void>((resolve) => this.probes.set(id, resolve));
         this.request(book, [cell.key]);
         this.pump();
         await done;
       }
       const run = book.cells.get(cell.key);
-      if (!run?.shown) return { problem: run?.message || t('The cell of this filter returns no table.') };
-      return run.shown.result.columns.length > 0 ? { columns: run.shown.result.columns } : { problem: t('The cell of this filter returns no table.') };
+      const rows = run?.state === 'ok' ? optionRows(run) : undefined;
+      return rows && rows.columns.length > 0 ? rows : { problem: run?.message || t('The cell of this filter returns no table.') };
     } finally {
       this.probing.delete(id);
       this.probes.delete(id);
@@ -384,9 +398,13 @@ export class DashboardRun implements vscode.Disposable {
     this.pump();
   }
 
-  /** Executa o que ainda não rodou (um cartão novo, por exemplo). */
+  /** Executa o que ainda não rodou (um cartão novo, por exemplo), ou que rodou com menos linhas do que as opções de um filtro novo pedem. */
   missing(): void {
-    for (const b of this.books.values()) this.request(b, this.needed(b).filter((k) => (b.cells.get(k)?.state ?? 'idle') === 'idle'));
+    const lacks = (b: Book, k: string) => {
+      const run = b.cells.get(k);
+      return !run || run.state === 'idle' || (run.state === 'ok' && this.givesOptions(b, k) && !optionRows(run));
+    };
+    for (const b of this.books.values()) this.request(b, this.needed(b).filter((k) => lacks(b, k)));
     this.pump();
   }
 
@@ -507,7 +525,9 @@ export class DashboardRun implements vscode.Disposable {
       if (cell.missing !== undefined) throw new Error(cell.missing ? t('The connection "{0}" of this cell was not found on this computer.', cell.missing) : t('This cell has no connection: choose one in the notebook.'));
       const filters = this.values();
       if (cell.engine !== 'python' && cell.engine !== 'write') {
-        const empty = filtersIn(cell.source, cell.kind, filters).required.filter((n) => filters.has(n) && filters.get(n)!.values.length === 0);
+        const { names, required } = filtersIn(cell.source, cell.kind, filters);
+        const must = (name: string) => required.includes(name) || this.dash.filters.some((f) => f.required && f.name.toLowerCase() === name);
+        const empty = names.filter((n) => filters.get(n)?.values.length === 0 && must(n));
         if (empty.length > 0) {
           this.fail(book, key, 'waiting', t('Choose a value for {0} at the top of the dashboard.', empty.map((n) => this.labelOf(n)).join(', ')));
           return;
@@ -524,10 +544,9 @@ export class DashboardRun implements vscode.Disposable {
       const limit = limitOf('maxRows');
       const result = firstRows(shown.result, limit.rows);
       const digest = createHash('sha1').update(JSON.stringify([result.columns, result.rows, result.truncated])).digest('hex');
-      const forFilter = this.dash.filters.some((f) => f.from?.notebook === book.path && f.from.cell === key);
       this.set(book, key, {
         state: 'ok', message: undefined, at: Date.now(), ms: Date.now() - began, outdated: false, shown: { result, source: shown.source, limit, digest },
-        full: forFilter ? { columns: shown.result.columns, rows: shown.result.rows.slice(0, MAX_OPTIONS) } : undefined,
+        full: this.givesOptions(book, key) ? { columns: shown.result.columns, rows: shown.result.rows.slice(0, MAX_OPTIONS) } : undefined,
       });
     } catch (e) {
       if (!task.cancelled) this.fail(book, key, 'error', errorText(e));
@@ -602,7 +621,7 @@ export class DashboardRun implements vscode.Disposable {
     const { manager, lanes } = this.deps;
     const factory = manager.factoryFor(cell.kind);
     const mark = approvalOf(cell);
-    const forFilter = this.dash.filters.some((f) => f.from?.notebook === book.path && f.from.cell === cell.key);
+    const forFilter = this.givesOptions(book, cell.key);
     // toda consulta vai numa sessão só leitura; só a que a pessoa autorizou a chamar uma função que pode gravar precisa de outra
     const attempt = (readOnly: boolean) => lanes.use(cell.connectionId!, readOnly, async (driver, spoil): Promise<Outcome | 'writable'> => {
       if (task.cancelled) throw new Error(t('Stopped.'));
@@ -610,7 +629,8 @@ export class DashboardRun implements vscode.Disposable {
       const ready = this.statements(cell, driver, filters, factory?.isReadOnly);
       if ('level' in ready) return ready;
       if (readOnly && ready.asked) return 'writable';
-      task.cancel = () => void driver.cancel?.();
+      let stopping: Promise<unknown> | undefined;
+      task.cancel = () => (stopping = driver.cancel?.().catch(() => undefined));
       const rows = used ? pipelineMaxRows() : Math.max(limitOf('maxRows').rows, forFilter ? MAX_OPTIONS : 0);
       let result: QueryResult | undefined;
       let sql = '';
@@ -623,6 +643,7 @@ export class DashboardRun implements vscode.Disposable {
         }
       } finally {
         task.cancel = undefined;
+        await stopping; // em alguns bancos ele vai por outra conexão: a sessão só fica livre depois, senão ele cancelaria a consulta seguinte
       }
       return { result: result!, source: { connectionId: cell.connectionId!, sql } };
     });
@@ -643,7 +664,7 @@ export class DashboardRun implements vscode.Disposable {
     const session = this.session(book);
     // as tabelas que moram no Python vêm para o DuckDB antes
     for (const name of book.plan!.names(cell.key)) if (session.pythonObject(name)) await session.pull(name);
-    const limit = Math.max(limitOf('maxRows').rows, this.dash.filters.some((f) => f.from?.notebook === book.path && f.from.cell === cell.key) ? MAX_OPTIONS : 0);
+    const limit = Math.max(limitOf('maxRows').rows, this.givesOptions(book, cell.key) ? MAX_OPTIONS : 0);
     const made: string[] = [];
     const out = await session.withEngine(async (engine): Promise<Outcome> => {
       const ready = this.statements(cell, engine, filters);

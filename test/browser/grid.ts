@@ -688,27 +688,79 @@ describe('painel de valor: texto longo e JSON', { skip }, () => {
       v = await view();
       assert.ok(Math.abs(v.top) <= 1 && v.long > 500, `inteira, a partir do nome: ${JSON.stringify(v)}`);
       assert.equal(await g.page.evaluate("document.getElementById('sidebody').textContent.length"), long.length);
-      await g.page.getByRole('button', { name: 'Wrap' }).click();
-      await g.state({ op: 'select', r: 0, col: 'coluna_29' });
-      v = await view();
-      assert.ok(v.over <= 0 && v.long < 60, `sem quebra, o resumo é uma linha cortada com reticências: ${JSON.stringify(v)}`);
     }));
 
-  it('texto com quebras de linha, "Quebrar" liga e desliga, "Copiar" leva o valor como está', () =>
+  it('texto com quebras de linha aparece com elas, "Copiar" leva o valor como está; não há mais "Quebrar"', () =>
     withGrid(async (g) => {
       await ready(g, table());
       await click(g, 1, TC.bio);
       await g.page.keyboard.press('Alt+Enter');
-      let s = await g.state();
+      const s = await g.state();
       assert.equal(s.side.meta, 'Text · 37 characters · 3 lines');
       assert.equal(s.side.body, 'primeira linha\nsegunda linha\nterceira');
-      assert.equal(await count(g, '#sidebody.nowrap'), 0);
-      await g.page.getByRole('button', { name: 'Wrap' }).click();
-      assert.equal(await count(g, '#sidebody.nowrap'), 1);
+      assert.deepEqual(await g.page.locator('#sidehead button').allTextContents(), ['JSON', '✕']);
       await g.page.locator('#sidecopy').click();
       assert.equal(await lastCopy(g), 'primeira linha\nsegunda linha\nterceira');
+    }));
+
+  it('"JSON" mostra a linha inteira como um objeto, colorido, com a coluna selecionada destacada; acompanha a seleção e copia tudo', () =>
+    withGrid(async (g) => {
+      await ready(g, result(40));
+      await click(g, 1, RC.name);
+      await g.page.keyboard.press('Alt+Enter');
+      const toggle = g.page.getByRole('button', { name: 'JSON', exact: true });
+      assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+      await toggle.click();
+      const row1 = { id: 2, name: 'beto', email: 'beto_1@gmail.com', preco: '7.85', extra: { k: 1, tags: ['a', 'b'], nested: { ok: true } } };
+      let s = await g.state();
+      assert.deepEqual([s.side.json, s.side.title, s.side.doc], [true, 'Row 2', JSON.stringify(row1, null, 2)]);
+      assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+      assert.equal((await g.page.locator('.jf.cur').innerText()).trim(), '"name": "beto",');
+      assert.ok((await count(g, '#sidejsondoc .j-key')) >= 8 && (await count(g, '#sidejsondoc .j-num')) >= 2, 'colorido por tipo');
+      assert.deepEqual([await g.page.locator('#sidecopy').innerText(), await g.page.locator('#sidecopyfmt').isVisible(), await g.page.locator('#sideedit').isVisible()], ['Copy JSON', false, false]);
+      await g.page.locator('#sidecopy').click();
+      assert.equal(await lastCopy(g), JSON.stringify(row1, null, 2));
+      // clicar num pedaço leva a seleção para a coluna; as setas trocam de linha e o documento acompanha
+      await g.page.locator('.jf', { hasText: '"preco"' }).click();
+      await g.page.keyboard.press('ArrowUp');
       s = await g.state();
-      assert.equal(s.side.wrap, false);
+      assert.deepEqual([s.sel, s.side.title, JSON.parse(s.side.doc).extra], [{ r: 0, col: 'preco' }, 'Row 1', null]);
+      await toggle.click();
+      s = await g.state();
+      assert.deepEqual([s.side.json, s.side.cur, await g.page.locator('#sidecopy').innerText()], [false, 'preco', 'Copy value']);
+    }));
+
+  it('JSON: segue a ordem das colunas na tela, mostra a alteração ainda não salva e volta depois de editar no painel', () =>
+    withGrid(async (g) => {
+      await ready(g, table());
+      await g.state({ op: 'moveCol', col: 'email', to: 0 });
+      await g.state({ op: 'edit', r: 0, col: 'name', text: 'ana maria' });
+      await click(g, 0, TC.name);
+      await g.page.keyboard.press('Alt+Enter');
+      await g.page.locator('#sidejson').click();
+      let s = await g.state();
+      assert.deepEqual(Object.keys(JSON.parse(s.side.doc)).slice(0, 3), ['email', 'id', 'name']);
+      assert.equal(JSON.parse(s.side.doc).name, 'ana maria');
+      await g.state({ op: 'sideEdit' });
+      assert.equal(await g.page.locator('#sidejson').isVisible(), false, 'editando, o painel é do editor');
+      await g.page.keyboard.type('!');
+      await g.page.keyboard.press('Control+Enter');
+      s = await g.state();
+      assert.deepEqual([s.side.json, JSON.parse(s.side.doc).name], [true, 'ana maria!']);
+    }));
+
+  it('JSON de uma linha enorme: mostra o começo com aviso, e "Copiar JSON" leva tudo; sem linha escolhida diz o que fazer', () =>
+    withGrid(async (g) => {
+      await ready(g, { type: 'result', title: 'x', result: { columns: [{ name: 'a', type: 'text' }, { name: 'b', type: 'text' }], rows: [['x'.repeat(250_000), 'fim']], rowCount: 1, durationMs: 1, truncated: false } }, 0);
+      await g.page.getByRole('button', { name: 'Value', exact: true }).click();
+      await g.page.locator('#sidejson').click();
+      assert.match((await g.state()).side.body, /Select a row or a cell/);
+      await click(g, 0, 0);
+      const s = await g.state();
+      assert.match(s.side.doc, /showing the first 200,000 characters; "Copy JSON" takes all of it/);
+      assert.ok(s.side.doc.length < 201_000);
+      await g.page.locator('#sidecopy').click();
+      assert.deepEqual(JSON.parse(await lastCopy(g)), { a: 'x'.repeat(250_000), b: 'fim' });
     }));
 
   it('texto que é um documento JSON mostra os números exatamente como estão; "Copiar formatado" também', () =>
@@ -766,8 +818,8 @@ describe('painel de valor: texto longo e JSON', { skip }, () => {
   it('JSON na aba de dados: edita formatado, valida e grava compacto; sem mexer não altera', () =>
     withGrid(async (g) => {
       await ready(g, table());
-      await click(g, 0, TC.meta);
-      await g.page.keyboard.press('Alt+Enter');
+      await g.state({ op: 'select', r: 0, col: 'meta' }); // a última coluna passa da largura da janela
+      await g.page.locator('#sidetoggle').click();
       await g.page.getByRole('button', { name: 'Edit' }).click();
       let s = await g.state();
       assert.equal(s.side.text, '{\n  "plano": "pro",\n  "n": 0\n}');
@@ -824,6 +876,51 @@ describe('cabeçalho', { skip }, () => {
       const rn = (await g.page.locator('.hcell.rn').boundingBox())!;
       const scroll = (await g.page.locator('#scroll').boundingBox())!;
       assert.ok(Math.abs(rn.x - scroll.x) <= 1, `canto em ${rn.x}, grade em ${scroll.x}`);
+    }));
+
+  it('clicar no canto seleciona tudo, como Ctrl+A: contagem, cópia inteira, e as linhas escolhidas pelo número saem', () =>
+    withGrid(async (g) => {
+      await ready(g, result(40));
+      await g.page.locator('.cell.rn[data-rn="2"]').click();
+      const corner = g.page.locator('.hcell.rn');
+      assert.equal(await corner.getAttribute('title'), 'Select all (Ctrl+A)');
+      await corner.click();
+      let s = await g.state();
+      assert.deepEqual([s.sel, s.rng, s.csort], [{ r: 0, col: 'id' }, { r: 39, col: 'extra' }, []]);
+      assert.match(s.selbar.text, /^200 cells \(40 × 5\)/);
+      assert.equal(await count(g, '.row.rsel'), 0);
+      await g.page.keyboard.press('Control+c'); // o foco foi para a grade
+      assert.equal((await lastCopy(g)).split('\n').length, 40);
+      const byMouse = [s.sel, s.rng];
+      await g.page.keyboard.press('Escape');
+      await g.page.keyboard.press('Control+a');
+      s = await g.state();
+      assert.deepEqual([s.sel, s.rng], byMouse);
+    }));
+
+  it('o canto fica por cima do que passa por baixo dele ao rolar, e recebe o clique', () =>
+    withGrid(async (g) => {
+      await ready(g, table());
+      for (const left of [60, 75, 90, 120, 145]) { // alças e funis de colunas diferentes embaixo do canto
+        await g.page.evaluate(`document.getElementById('scroll').scrollLeft = ${left}`);
+        const b = (await g.page.locator('.hcell.rn').boundingBox())!;
+        const hits = await g.page.evaluate(`[[4, 6], [26, 17], [48, 17], [40, 30]].every(([x, y]) => document.elementFromPoint(${b.x} + x, ${b.y} + y).closest('.hcell.rn'))`);
+        assert.equal(hits, true, `rolado ${left}px`);
+      }
+      await g.page.locator('.hcell.rn').click();
+      assert.deepEqual((await g.state()).rng, { r: 11, col: 'meta' });
+    }));
+
+  it('com o mouse na linha, o número dela não deixa ver a coluna que passa por baixo', () =>
+    withGrid(async (g) => {
+      await ready(g, table());
+      await g.page.addStyleTag({ content: ':root, body { --vscode-list-hoverBackground: rgba(255, 255, 255, .06); }' });
+      await g.page.evaluate("document.getElementById('scroll').scrollLeft = 90");
+      await g.page.waitForTimeout(80); // a rolagem redesenha as linhas
+      const at = (await g.page.locator('.cell.rn[data-rn="3"]').boundingBox())!;
+      await g.page.mouse.move(at.x + 10, at.y + 10);
+      const bg = await g.page.evaluate(`getComputedStyle(document.querySelector('.cell.rn[data-rn="3"]')).backgroundColor`);
+      assert.match(bg, /^rgb\(/, `fundo opaco, e não ${bg}`);
     }));
 
   it('duplo clique na borda ajusta a coluna e não ordena (nem duas vezes)', () =>

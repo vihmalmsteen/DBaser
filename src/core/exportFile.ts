@@ -16,14 +16,17 @@ export interface ExportData {
   rows: JsonValue[][];
 }
 
-/** O que a tela do grid mostra: a ordem das colunas (índices) e, no resultado de consulta, a permutação das linhas (ordenação). */
+/** O que a tela do grid mostra: a ordem das colunas (índices) e as linhas, na ordem delas (ordenação e filtros das colunas). */
 export interface GridView {
   order?: number[];
   perm?: number[] | null;
+  /** Os filtros das colunas escondem linhas: `perm` traz só as que estão na tela, de um total de `of` carregadas. */
+  of?: number;
 }
 
-const isPermutation = (a: unknown, n: number): a is number[] => {
-  if (!Array.isArray(a) || a.length !== n) return false;
+/** Índices de 0 a n-1 sem repetir: todos eles ou, com `some`, só uma parte. */
+const isPermutation = (a: unknown, n: number, some = false): a is number[] => {
+  if (!Array.isArray(a) || (some ? a.length > n : a.length !== n)) return false;
   const seen = new Uint8Array(n);
   for (const i of a) {
     if (!Number.isInteger(i) || i < 0 || i >= n || seen[i]) return false;
@@ -33,13 +36,14 @@ const isPermutation = (a: unknown, n: number): a is number[] => {
 };
 
 /**
- * Exporta do jeito que se vê: colunas na ordem arrastada e linhas na ordem escolhida. Quem manda a visão é a webview, então
- * qualquer coisa que não seja uma permutação exata das colunas/linhas carregadas é ignorada (sai na ordem original).
+ * Exporta do jeito que se vê: colunas na ordem arrastada, linhas na ordem escolhida e só as que passam nos filtros das colunas. Quem
+ * manda a visão é a webview, então qualquer coisa que não seja uma permutação exata das colunas/linhas carregadas é ignorada (sai na
+ * ordem original); uma parte das linhas só vale com o total batendo (`of`), senão a visão de outro resultado comeria linhas deste.
  */
 export function applyView(data: ExportData, view: unknown): ExportData {
   const v = (view && typeof view === 'object' ? view : {}) as GridView;
   let { columns, rows } = data;
-  if (isPermutation(v.perm, rows.length)) rows = v.perm.map((i) => data.rows[i]!);
+  if (isPermutation(v.perm, rows.length, v.of === rows.length)) rows = v.perm.map((i) => data.rows[i]!);
   if (isPermutation(v.order, columns.length) && !v.order.every((c, i) => c === i)) {
     const order = v.order;
     columns = order.map((i) => data.columns[i]!);

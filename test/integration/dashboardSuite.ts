@@ -2,7 +2,7 @@
 // sozinho e desenha de verdade; filtros executam só o que depende deles; atualização automática; o que não é leitura não roda ou pergunta;
 // mudar o painel é editar o arquivo (desfazer, salvar); mudar o notebook chega ao painel. Exceção lançada = teste falhou.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -39,7 +39,7 @@ export async function run(): Promise<void> {
   const python = process.env.DBASER_TEST_PYTHON;
   if (python) await vscode.workspace.getConfiguration('dbaser').update('python.path', python, vscode.ConfigurationTarget.Global);
   const win = vscode.window as unknown as Record<string, unknown>;
-  const { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage, showWarningMessage } = win;
+  const { showQuickPick, showInputBox, showSaveDialog, showOpenDialog, showErrorMessage, showInformationMessage, showWarningMessage } = win;
   const errors: string[] = [];
   win.showErrorMessage = async (message: string) => void errors.push(message);
 
@@ -102,6 +102,17 @@ export async function run(): Promise<void> {
   const cellOf = (p: DashboardPanel, id: string) => p.run.cell('notebooks/vendas.dbnb', id);
   const rows = (p: DashboardPanel, id: string) => cellOf(p, id).shown?.result.rows;
   const card = (s: S, id: string): S => (s.cards as S[]).find((c) => c.id === id) ?? {};
+  /** Ctrl+Z num painel, até ele voltar ao que era. */
+  const undo = async (p: DashboardPanel, undone: () => boolean) => {
+    for (let i = 0; i < 5 && !undone(); i++) {
+      // numa janela sem o foco do sistema (várias suítes ao mesmo tempo), ele pode estar em outra parte do VS Code
+      p.panel.reveal();
+      await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+      await vscode.commands.executeCommand('undo');
+      await waitFor('desfazer', undone, 3000).catch(() => undefined);
+    }
+    assert.ok(undone(), 'Ctrl+Z desfaz');
+  };
 
   try {
     // ---- abre e executa, com o notebook fechado ----
@@ -135,6 +146,13 @@ export async function run(): Promise<void> {
     await p.receive({ type: 'filter', name: 'produto', values: [] });
     await p.run.settled();
     assert.equal(rows(p, 'vendas')!.length, 4);
+    // trocar depressa: cada troca cancela a consulta anterior, e nunca a que vem depois dela
+    for (let i = 0; i < 12; i++) {
+      await p.receive({ type: 'filter', name: 'produto', values: i % 2 === 0 ? ['café'] : [] });
+      await new Promise((r) => setTimeout(r, i));
+    }
+    await p.run.settled();
+    assert.deepEqual([cellOf(p, 'vendas').state, cellOf(p, 'vendas').message, rows(p, 'vendas')!.length, cellOf(p, 'soma').state], ['ok', undefined, 4, 'ok']);
     step('filtro de lista: opções vindas de uma célula, vários valores, e só executa o que depende dele');
 
     // ---- criar um filtro pela tela, com uma célula que ainda não tem id ----
@@ -152,8 +170,30 @@ export async function run(): Promise<void> {
     assert.match(given!, /^[A-Za-z0-9_-]{1,64}$/, 'a célula ganhou um id no arquivo do notebook');
     await waitFor('o filtro no painel', () => p.file.filters.length === 2);
     assert.equal(p.file.filters[1]!.from!.cell, given);
+    await p.run.settled();
+    assert.deepEqual(p.run.options('desde').items.map((o) => Number(o.value)), [4], 'as opções já vêm com o filtro, sem esperar a próxima atualização');
     await p.receive({ type: 'filter:save', filter: { name: 'PRODUTO', type: 'text' } });
     assert.match(sent.filter((m) => m.type === 'filter:problem').at(-1)!.message, /already a filter named PRODUTO/);
+    await p.receive({ type: 'filter:save', filter: { name: 'mes', type: 'list', from: ref('vendas'), value: 'mes' } });
+    await waitFor('o filtro com as opções de um cartão', () => p.file.filters.length === 3);
+    await p.run.settled();
+    assert.deepEqual(p.run.options('mes').items.map((o) => o.value), ['2026-01', '2026-02'], 'a célula já tinha rodado como cartão: as opções vêm do resultado dela');
+    // as opções para escolher o valor padrão, com as colunas do formulário; um resultado cortado na tela é lido de novo, inteiro
+    const optionsFor = async (m: S) => { sent.length = 0; await p.receive({ type: 'filter:options', ...ref('vendas'), index: 1, ...m }); return sent.find((x) => x.type === 'filter:options')!; };
+    assert.deepEqual((await optionsFor({ value: 'produto' })).items.map((o: S) => o.value), ['café', 'pão', "pão d'água"]);
+    assert.match((await optionsFor({ value: 'nada' })).problem, /column nada is not in the result/);
+    const maxRows = (v?: number) => vscode.workspace.getConfiguration('dbaser').update('maxRows', v, vscode.ConfigurationTarget.Global);
+    await p.receive({ type: 'filter:remove', name: 'mes' });
+    await waitFor('tirar o filtro', () => p.file.filters.length === 2);
+    await maxRows(1);
+    await p.receive({ type: 'refresh' });
+    await p.run.settled();
+    assert.equal(cellOf(p, 'vendas').shown!.result.truncated, true);
+    assert.deepEqual((await optionsFor({ value: 'mes' })).items.map((o: S) => o.value), ['2026-01', '2026-02'], 'todas, e não só as da linha que está na tela');
+    assert.equal(rows(p, 'vendas')!.length, 1, 'o cartão continua com o limite dele');
+    await maxRows();
+    await p.receive({ type: 'refresh' });
+    await p.run.settled();
     await p.receive({ type: 'filter:save', original: 'desde', filter: { name: 'desde', label: 'Desde', type: 'text' } });
     await waitFor('o filtro mudar', () => p.file.filters[1]?.type === 'text');
     await p.receive({ type: 'filter', name: 'desde', values: ['2026-02'] });
@@ -170,15 +210,7 @@ export async function run(): Promise<void> {
     await p.receive({ type: 'layout', cards: [{ id: 'k2', x: 9, y: 2, w: 3, h: 400 }] });
     await waitFor('o arquivo mudar', () => p.file.cards[2]!.x === 9);
     assert.equal(p.file.cards[2]!.h, 60, 'os limites do arquivo valem para o que vem da tela');
-    const undone = () => p.file.cards[2]!.x === 6 && p.file.cards[2]!.h === 4;
-    for (let i = 0; i < 5 && !undone(); i++) {
-      // numa janela sem o foco do sistema (várias suítes ao mesmo tempo), ele pode estar em outra parte do VS Code
-      p.panel.reveal();
-      await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
-      await vscode.commands.executeCommand('undo');
-      await waitFor('desfazer', undone, 3000).catch(() => undefined);
-    }
-    assert.ok(undone(), 'Ctrl+Z desfaz');
+    await undo(p, () => p.file.cards[2]!.x === 6 && p.file.cards[2]!.h === 4);
     assert.equal(p.document.isDirty, false);
     step('mover um cartão muda o arquivo, e Ctrl+Z desfaz');
 
@@ -279,6 +311,62 @@ export async function run(): Promise<void> {
     pa.panel.dispose();
     await vscode.commands.executeCommand('vscode.openWith', uri, Dashboards.viewType);
     step('permissões: todas de uma vez (do aviso no topo ou de um cartão), de novo se o código muda, e a configuração que não pergunta');
+
+    // ---- valor padrão: o painel já abre com ele, desde a primeira consulta ----
+    db.exec("CREATE TABLE pedido(id INTEGER PRIMARY KEY, status TEXT, valor INTEGER); INSERT INTO pedido(status, valor) VALUES ('Paid', 10), ('Paid', 15), ('Pending', 100), ('Canceled', 1000)");
+    writeFileSync(join(dir, 'pedidos.dbnb'), JSON.stringify({ dbaser: 3, connection: conn, cells: [
+      { type: 'code', id: 'receita', language: 'sql', name: 'receita', source: 'SELECT sum(valor) AS total FROM pedido WHERE 1 = 1 [[AND status IN ({{status}})]]' },
+      { type: 'code', id: 'opcoes', language: 'sql', name: 'opcoes', source: 'SELECT DISTINCT status FROM pedido ORDER BY 1' },
+    ] }));
+    const usualPath = join(dir, 'pedidos.dbdash');
+    const usualUri = vscode.Uri.file(usualPath);
+    // escrito à mão, com um valor só
+    const statusFilter = { name: 'status', type: 'list', from: { notebook: 'pedidos.dbnb', cell: 'opcoes' }, multiple: true };
+    writeFileSync(usualPath, JSON.stringify({ dashboard: 1, cards: [{ id: 'r', show: 'table', notebook: 'pedidos.dbnb', cell: 'receita', x: 0, y: 0, w: 6, h: 6 }], filters: [{ ...statusFilter, default: 'Paid' }] }));
+    // cada execução da célula, para saber que a primeira já saiu filtrada
+    const runs = Object.getPrototypeOf(p.run) as S;
+    const start = runs.start;
+    const ran: string[] = [];
+    runs.start = function (this: S, book: unknown, key: string, task: unknown) { ran.push(key); return start.call(this, book, key, task); };
+    try {
+      const totalOf = (x: DashboardPanel) => Number(x.run.cell('pedidos.dbnb', 'receita').shown?.result.rows[0]?.[0]);
+      let pd = await open(usualUri);
+      await until(pd, 'o filtro com o padrão', (x) => !x.busy && x.filters[0]?.shown === 'Paid' && card(x, 'r').rows > 0);
+      assert.equal(totalOf(pd), 25);
+      assert.equal(ran.filter((k) => k === 'receita').length, 1, 'uma consulta só, e já com o padrão');
+      assert.equal(pd.document.isDirty, false);
+      // outra escolha vale só nesta vez
+      await pd.receive({ type: 'filter', name: 'status', values: [] });
+      await pd.run.settled();
+      assert.equal(totalOf(pd), 1125);
+      // um rótulo novo não mexe na escolha; um padrão novo já vale
+      const save = (over: S) => pd.receive({ type: 'filter:save', original: 'status', filter: { ...statusFilter, label: 'Status', default: ['Paid'], ...over } });
+      await save({});
+      await waitFor('o rótulo', () => pd.file.filters[0]!.label === 'Status');
+      await pd.run.settled();
+      assert.equal(totalOf(pd), 1125);
+      await save({ default: ['Paid', 'Pending'] });
+      await until(pd, 'o padrão novo na tela', (x) => !x.busy && x.filters[0]?.shown === 'Paid, Pending');
+      assert.equal(totalOf(pd), 125);
+      assert.ok(await pd.document.save());
+      assert.deepEqual((JSON.parse(readFileSync(usualPath, 'utf8')) as DashboardFile).filters[0]!.default, ['Paid', 'Pending']);
+      // fechar e abrir de novo
+      await pd.receive({ type: 'filter', name: 'status', values: ['Canceled'] });
+      await pd.run.settled();
+      assert.equal(totalOf(pd), 1000);
+      pd.panel.reveal();
+      await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+      await waitFor('fechar o painel', () => !panelOf(usualUri));
+      ran.length = 0;
+      pd = await open(usualUri);
+      await until(pd, 'aberto de novo com o padrão', (x) => !x.busy && x.filters[0]?.shown === 'Paid, Pending' && card(x, 'r').rows > 0);
+      assert.deepEqual([totalOf(pd), ran.filter((k) => k === 'receita').length], [125, 1]);
+      pd.panel.dispose();
+    } finally {
+      runs.start = start;
+    }
+    await vscode.commands.executeCommand('vscode.openWith', uri, Dashboards.viewType);
+    step('valor padrão de um filtro: a primeira consulta já sai com ele; outra escolha vale até fechar; um padrão novo vale na hora');
 
     // ---- escrever uma consulta com filtros: as cores e o autocomplete não param no trecho ----
     const EXCERPT = `WITH a AS (\n  SELECT * FROM venda WHERE total > 0\n  [[AND produto IN ({{produto}})]]\n)\nSELECT count(*) FROM a JOIN venda v ON v.mes = a.mes\nWHERE a.mes LIKE 'x%' [[AND v.produto LIKE '%{{busca}}%']]\nGROUP BY v.`;
@@ -388,6 +476,129 @@ export async function run(): Promise<void> {
     pe.panel.dispose();
     step('exportar para HTML: espera as consultas, avisa dos cartões vazios e grava só o que se vê, com o tema');
 
+    // ---- filtro obrigatório: nada vai ao banco enquanto ele estiver vazio ----
+    mkdirSync(join(dir, 'origem'));
+    mkdirSync(join(dir, 'outra pasta'));
+    writeFileSync(join(dir, 'origem', 'mov.dbnb'), JSON.stringify({ dbaser: 3, ...notebook, cells: notebook.cells.slice(0, 4) }));
+    const from = (cell: string) => ({ notebook: 'origem/mov.dbnb', cell });
+    const must = { name: 'produto', label: 'Produto', type: 'list', required: true, from: from('produtos'), multiple: true };
+    const movable = vscode.Uri.file(join(dir, 'movido.dbdash'));
+    writeFileSync(movable.fsPath, JSON.stringify({
+      dashboard: 1, filters: [must],
+      cards: [
+        { id: 'm1', show: 'chart', ...from('vendas'), chart: 'g1', x: 0, y: 0, w: 6, h: 8 }, { id: 'm2', show: 'chart', ...from('soma'), chart: 'g2', x: 6, y: 0, w: 6, h: 4 },
+        { id: 'm3', show: 'table', ...from('produtos'), x: 6, y: 4, w: 6, h: 4 }, { id: 'm4', show: 'text', ...ref('intro'), x: 0, y: 8, w: 6, h: 3 },
+      ],
+    }));
+    const proto = Object.getPrototypeOf(p.run) as { remote(...args: S[]): unknown };
+    const { remote } = proto;
+    let queried: string[] = []; // as consultas que foram mesmo para o banco
+    proto.remote = function (...args) { if (/mov/.test(args[0]!.path)) queried.push(args[1]!.key); return remote.apply(this, args); };
+    try {
+      const pm = await open(movable);
+      const run = (id: string, notebook = 'origem/mov.dbnb') => pm.run.cell(notebook, id);
+      const filterBy = async (values: string[]) => { queried = []; await pm.receive({ type: 'filter', name: 'produto', values }); await pm.run.settled(); };
+      const waits = (x: S) => ['m1', 'm2'].every((id) => card(x, id).state === 'waiting' && card(x, id).message === 'Choose a value for Produto at the top of the dashboard.' && !card(x, id).chart);
+      let m = await until(pm, 'os cartões esperarem', (x) => waits(x) && card(x, 'm3').rows > 0);
+      assert.equal(m.filters[0].shown, 'Choose…');
+      await pm.receive({ type: 'refresh' });
+      await pm.run.settled();
+      assert.deepEqual([...new Set(queried)], ['produtos'], 'só as opções e o que não usa o filtro');
+      await filterBy(['café']);
+      await until(pm, 'os gráficos', (x) => card(x, 'm1').chart && card(x, 'm2').chart);
+      assert.deepEqual([queried, run('vendas').shown!.result.rows.length, Number(run('soma').shown!.result.rows[0]![0])], [['vendas'], 2, 30]);
+      await filterBy([]);
+      await until(pm, 'esperar de novo, sem o dado de antes', waits);
+      assert.deepEqual([queried, run('vendas').shown, run('soma').shown], [[], undefined, undefined]);
+      // deixar de ser obrigatório executa sem o filtro, e voltar a ser tira o resultado da tela
+      const save = (over: S) => pm.receive({ type: 'filter:save', original: 'produto', filter: { ...must, ...over } });
+      await save({ required: false });
+      await until(pm, 'tudo sem filtro', (x) => card(x, 'm1').chart && card(x, 'm2').chart);
+      assert.equal(run('vendas').shown!.result.rows.length, (db.prepare('SELECT count(*) AS n FROM venda WHERE total > 0').get() as { n: number }).n);
+      queried = [];
+      await save({});
+      await until(pm, 'obrigatório outra vez', waits);
+      assert.deepEqual(queried, []);
+      const answers: S[] = [];
+      pm.onSend = (x) => answers.push(x);
+      await save({ from: from('vendas') });
+      assert.match(answers.find((x) => x.type === 'filter:problem')!.message, /options of produto also uses produto/, 'as opções esperariam por elas mesmas');
+      pm.onSend = undefined;
+      assert.equal(pm.file.filters[0]!.from!.cell, 'produtos');
+      step('filtro obrigatório: sem valor, a consulta (mesmo com [[ ]]) e quem a usa esperam e nada vai ao banco; ligar, desligar e limpar valem na hora');
+
+      // ---- o notebook mudou de pasta e de nome: apontar o painel para ele ----
+      await filterBy(['pão']);
+      assert.ok(await pm.document.save());
+      renameSync(join(dir, 'origem', 'mov.dbnb'), join(dir, 'outra pasta', 'mov 2.dbnb'));
+      await pm.receive({ type: 'refresh' });
+      m = await until(pm, 'dizer qual arquivo falta', (x) => ['m1', 'm2', 'm3'].every((id) => card(x, id).message === 'The notebook origem/mov.dbnb was not found.'));
+      assert.equal(card(m, 'm4').state, 'ok', 'o outro notebook continua');
+      const lists: S[] = [];
+      const answer: ((items: S[]) => S | undefined)[] = [];
+      win.showQuickPick = async (items: S[], o: S) => { lists.push({ title: o.title, items: items.filter((i) => i.label).map((i) => [i.label, i.description, i.detail].filter(Boolean).join(' | ')) }); return answer.shift()!(items); };
+      const opened: string[] = [];
+      win.showOpenDialog = async (o: S) => { opened.push(o.title); return [vscode.Uri.file(join(dir, 'outra pasta', 'mov 2.dbnb'))]; };
+      const paths = () => [...pm.file.cards, ...pm.file.filters.map((f) => f.from!)].map((c) => c.notebook);
+      answer.push(() => undefined);
+      await pm.receive({ type: 'notebook' });
+      answer.push((items) => items[0], () => undefined);
+      await pm.receive({ type: 'notebook' });
+      assert.equal(pm.document.isDirty, false, 'desistir não muda nada');
+      lists.length = 0;
+      answer.push((items) => items[0], (items) => items.at(-1));
+      await pm.receive({ type: 'notebook' });
+      assert.deepEqual(lists[0], { title: 'Change the path of which notebook?', items: ['$(warning) mov.dbnb | origem/mov.dbnb | 3 cards · 1 filter · file not found', '$(notebook) vendas.dbnb | notebooks/vendas.dbnb | 1 card'] });
+      assert.equal(lists[1]!.title, 'Which file takes the place of mov.dbnb?');
+      assert.ok(lists[1]!.items.includes('$(notebook) vendas.dbnb | notebooks/vendas.dbnb'), 'os notebooks abertos, com o caminho que iria para o painel');
+      assert.equal(lists[1]!.items.at(-1), '$(folder-opened) Another file…');
+      assert.ok(!lists[1]!.items.some((x: string) => x.includes('origem/')), 'o que não está mais lá não é opção');
+      assert.deepEqual(opened, ['Which file takes the place of mov.dbnb?']);
+      const there = 'outra pasta/mov 2.dbnb';
+      await until(pm, 'tudo de volta, com a escolha de antes', (x) => card(x, 'm1').chart && card(x, 'm2').chart && card(x, 'm3').rows > 0 && x.filters[0].shown === 'pão');
+      assert.deepEqual(paths(), [there, there, there, 'notebooks/vendas.dbnb', there]);
+      assert.deepEqual([...new Set(run('vendas', there).shown!.result.rows.map((r) => r[1]))], ['pão']);
+      await undo(pm, () => paths()[0] === 'origem/mov.dbnb');
+      assert.equal(pm.document.isDirty, false, 'cartões e filtro num passo só');
+      // pelo botão do cartão, sem perguntar qual; um notebook sem as células avisa o que deixaria de funcionar
+      writeFileSync(join(dir, 'avulso.dbnb'), JSON.stringify({ dbaser: 3, cells: [{ type: 'code', id: 'vendas', language: 'sql', source: 'SELECT 1' }] }));
+      win.showOpenDialog = async () => [vscode.Uri.file(join(dir, 'avulso.dbnb'))];
+      const warned: S[] = [];
+      win.showWarningMessage = async (message: string, o: S, ...buttons: string[]) => { warned.push({ message, detail: o.detail, buttons }); return warned.length > 1 ? buttons[0] : undefined; };
+      mkdirSync(join(dir, 'copia'));
+      writeFileSync(join(dir, 'copia', 'mov.dbnb'), JSON.stringify({ dbaser: 3, cells: [] }));
+      await vscode.workspace.openNotebookDocument(vscode.Uri.file(join(dir, 'copia', 'mov.dbnb')));
+      lists.length = 0;
+      answer.push((items) => items.at(-1), (items) => items.at(-1));
+      await pm.receive({ type: 'notebook', path: 'origem/mov.dbnb' });
+      assert.equal(lists[0]!.items[0], '$(notebook) mov.dbnb | copia/mov.dbnb', 'o de mesmo nome vem primeiro');
+      assert.equal(pm.document.isDirty, false);
+      assert.deepEqual([warned[0]!.message, warned[0]!.buttons], ['avulso.dbnb does not have the cells of these items, which would stop working:', ['Change Anyway']]);
+      assert.match(warned[0]!.detail, /^• Chart\n• Chart\n• Table\n• Filter Produto\n\nA dashboard finds each cell by an id/);
+      await pm.receive({ type: 'notebook', path: 'origem/mov.dbnb' });
+      await until(pm, 'os avisos', (x) => /chart is no longer in the notebook avulso/.test(card(x, 'm1').message) && /cell is no longer in the notebook avulso/.test(card(x, 'm2').message));
+      await undo(pm, () => paths()[0] === 'origem/mov.dbnb');
+      // o arquivo que volta para o lugar volta a valer sozinho
+      const back = readFileSync(join(dir, 'outra pasta', 'mov 2.dbnb'));
+      for (let i = 0; i < 10 && run('vendas').state !== 'ok'; i++) { // o painel acabou de voltar a vigiar a pasta: o primeiro aviso pode se perder
+        writeFileSync(join(dir, 'origem', 'mov.dbnb'), back);
+        await waitFor('notar o arquivo', () => run('vendas').state === 'ok', 2000).catch(() => undefined);
+      }
+      await until(pm, 'o arquivo de volta', (x) => card(x, 'm1').chart && card(x, 'm2').chart);
+
+      // ---- o botão Adicionar do painel ----
+      lists.length = 0;
+      answer.push((items) => items.find((i) => /vendas/.test(i.label)), (items) => [items.find((i) => i.piece.show === 'table')] as S);
+      await pm.receive({ type: 'add' });
+      await waitFor('o cartão adicionado', () => pm.file.cards.length === 5);
+      assert.deepEqual([lists[0]!.title, pm.file.cards[4]!.notebook, pm.file.cards[4]!.show, pm.file.cards[4]!.cell], ['Add from which notebook?', 'notebooks/vendas.dbnb', 'table', 'vendas']);
+      await pm.document.save();
+      pm.panel.dispose();
+    } finally {
+      proto.remote = remote;
+    }
+    step('notebook movido ou renomeado: o painel diz qual falta, aponta para o arquivo escolhido num passo do desfazer, e avisa se ele não tem as células');
+
     // ---- o arquivo do painel mudou por fora, ou pela metade ----
     assert.ok(await p.document.save());
     const good = readFileSync(dashPath, 'utf8');
@@ -434,6 +645,13 @@ export async function run(): Promise<void> {
       const got = ['s1', 's2', 's3'].map((c) => run(c).shown!.result.rows[0]!);
       assert.equal(new Set(got.map((r) => r[0])).size, 3, 'cada uma numa sessão, ao mesmo tempo');
       assert.deepEqual(got.map((r) => r[1]), ['on', 'on', 'on'], 'no modo só leitura do banco');
+      // atualizar por cima do que está rodando: o cancelamento vai por outra conexão e não pode chegar na consulta seguinte
+      for (let i = 0; i < 10; i++) {
+        await q.receive({ type: 'refresh' });
+        await new Promise((r) => setTimeout(r, i * 12));
+      }
+      await q.run.settled();
+      assert.deepEqual(['s1', 's2', 's3'].map((c) => [run(c).state, run(c).message]), Array(3).fill(['ok', undefined]));
       await dashboards.put(q.document.uri, vscode.Uri.file(join(dir, 'pg.dbnb')), [{ show: 'table', cell: 'lenta', label: '', detail: '' }]);
       await waitFor('a consulta demorada começar', () => run('lenta').state === 'running');
       await new Promise((r) => setTimeout(r, 300));
@@ -491,7 +709,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(errors, []);
     step('fechar o painel fecha as sessões dele');
   } finally {
-    Object.assign(win, { showQuickPick, showInputBox, showSaveDialog, showErrorMessage, showInformationMessage, showWarningMessage });
+    Object.assign(win, { showQuickPick, showInputBox, showSaveDialog, showOpenDialog, showErrorMessage, showInformationMessage, showWarningMessage });
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* o VS Code ainda segura algum arquivo */ }
   }

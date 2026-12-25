@@ -23,7 +23,22 @@ const G = require('../media/gridlogic.js') as {
   fitWidth(col: { name: string; type?: string; pk?: boolean }, texts: string[], measure: (t: string, kind: 'cell' | 'head' | 'type') => number, room?: number): number;
   reconcileView(prev: { sig: string; map: Map<string, number> } | undefined, cols: { name: string; type: string }[]): { sig: string; map: Map<string, number>; order: number[] | null; sort: unknown[] };
   widthKey(index: number, name: string): string;
+  FILTER_ROOM: number;
+  newFilter(): Filter;
+  isFiltering(f: Filter | null | undefined): boolean;
+  isTicked(f: Filter, key: string | null): boolean;
+  valueKey(v: unknown): string | null;
+  valueSearch(q: string): (key: string | null) => boolean;
+  toggleValue(f: Filter, key: string | null, listed: (string | null)[]): Filter;
+  tickAll(f: Filter, listed: (string | null)[]): Filter;
+  tickNone(f: Filter): Filter;
+  settleFilter(f: Filter): Filter | null;
+  rowFilter(specs: { c: number; f: Filter }[]): ((row: unknown[]) => boolean) | null;
+  distinctValues(rows: unknown[][], c: number, numeric: boolean, pass?: ((row: unknown[]) => boolean) | null): { key: string | null; n: number }[];
+  rowJson(names: string[], values: unknown[]): string[];
+  jsonDoc(parts: string[]): string;
 };
+interface Filter { q: string; only: boolean; set: Set<string | null> }
 
 const col = (family: string, type: string, nullable = true) => ({ family, type, nullable });
 
@@ -145,14 +160,14 @@ describe('largura das colunas', () => {
 
   it('fitWidth: o nome (com a marca PK e a seta de ordem) pode ser maior que os dados', () => {
     const plain = G.fitWidth({ name: 'descricao_longa', type: 'text' }, ['a', 'b'], m);
-    assert.equal(plain, 15 * 8 + 22 + 18);
+    assert.equal(plain, 15 * 8 + 22 + 18 + G.FILTER_ROOM, 'com o lugar do funil do filtro');
     const pk = G.fitWidth({ name: 'descricao_longa', type: 'text', pk: true }, ['a'], m);
     assert.equal(pk, plain + 24, 'a marca PK ocupa mais 24 px');
   });
 
   it('fitWidth: o tipo também conta, mas nunca abaixo do mínimo nem acima do teto de ajuste', () => {
-    assert.equal(G.fitWidth({ name: 'x', type: 'character varying(255)' }, [], m), Math.max('character varying(255)'.length * 5, 1 * 8 + 22) + 18);
-    assert.equal(G.fitWidth({ name: '', type: '' }, [], m), 48, 'sem nada para medir cai no mínimo');
+    assert.equal(G.fitWidth({ name: 'x', type: 'character varying(255)' }, [], m), Math.max('character varying(255)'.length * 5, 1 * 8 + 22) + 18 + G.FILTER_ROOM);
+    assert.equal(G.fitWidth({ name: '', type: '' }, [], m), 22 + 18 + G.FILTER_ROOM, 'sem nada para medir fica o lugar da seta, do funil e das margens');
     assert.equal(G.fitWidth({ name: 'a', type: 'text' }, ['x'.repeat(5000)], m), G.FIT_MAX, 'texto enorme para no teto de ajuste (1000 px)');
     assert.ok(G.FIT_MAX < G.MAX_COL, 'arrastar pode passar do que o ajuste automático escolhe');
   });
@@ -181,6 +196,106 @@ describe('largura das colunas', () => {
   it('widthKey distingue colunas com o mesmo nome (SELECT a.id, b.id)', () => {
     assert.notEqual(G.widthKey(0, 'id'), G.widthKey(1, 'id'));
     assert.equal(G.widthKey(2, 'nome'), G.widthKey(2, 'nome'));
+  });
+});
+
+describe('filtro por coluna', () => {
+  const rows = [['São Paulo', 10], ['Santos', 9], [null, 9], ['Rio', null], ['', 100], ['Santos', 2]];
+  const names = (f: Filter) => { const pass = G.rowFilter([{ c: 0, f }]); return rows.filter((r) => !pass || pass(r)).map((r) => r[0]); };
+  const listed = (f: Filter) => G.distinctValues(rows, 0, false).map((v) => v.key).filter(G.valueSearch(f.q));
+
+  it('o texto é expressão regular e também vale ao pé da letra, sem diferenciar maiúsculas', () => {
+    const find = (q: string, ...keys: (string | null)[]) => keys.filter(G.valueSearch(q));
+    assert.deepEqual(find('^s|o$', 'Santos', 'Rio', 'Belém'), ['Santos', 'Rio']);
+    assert.deepEqual(find('C++', 'C', 'C++ 17', 'c++'), ['C++ 17', 'c++'], 'expressão inválida: procura o texto');
+    assert.deepEqual(find('R$ 10', 'R$ 10,00', 'R$ 20'), ['R$ 10,00'], 'válida, mas que não casaria com o que está escrito');
+    assert.deepEqual(find('(11)', '(11) 9999', '(21) 9999'), ['(11) 9999']);
+    assert.deepEqual(find('[a', 'x[a]', 'a'), ['x[a]'], 'no meio da digitação ainda não é uma expressão');
+    assert.deepEqual(find('', 'a', '', null), ['a', '', null], 'sem texto, tudo');
+    assert.deepEqual(find('^$', 'a', '', null), [''], 'os vazios');
+  });
+
+  it('sem acento no texto acha com e sem; com acento, só com', () => {
+    const find = (q: string) => ['São Paulo', 'Sao Tome', 'Santos'].filter(G.valueSearch(q));
+    assert.deepEqual(find('sao'), ['São Paulo', 'Sao Tome']);
+    assert.deepEqual(find('são'), ['São Paulo']);
+  });
+
+  it('NULL só aparece quando o texto inteiro o descreve', () => {
+    for (const q of ['null', 'NULL', '.*', 'santos|null']) assert.equal(G.valueSearch(q)(null), true, q);
+    for (const q of ['n', 'nul', 'l', '^$', '(']) assert.equal(G.valueSearch(q)(null), false, q);
+    assert.equal(G.valueSearch('null')('NULL'), true, 'o texto "NULL" é outro valor, e também casa');
+  });
+
+  it('valores diferentes com a contagem, em ordem (números pelo valor), NULL no fim; só das linhas que passam', () => {
+    assert.deepEqual(G.distinctValues(rows, 1, true), [{ key: '2', n: 1 }, { key: '9', n: 2 }, { key: '10', n: 1 }, { key: '100', n: 1 }, { key: null, n: 1 }]);
+    assert.deepEqual(G.distinctValues(rows, 0, false).map((v) => v.key), ['', 'Rio', 'Santos', 'São Paulo', null]);
+    assert.deepEqual(G.distinctValues(rows, 1, true, (r) => r[0] === 'Santos').map((v) => v.key), ['2', '9']);
+    assert.deepEqual(G.distinctValues([[{ a: 1 }], [{ a: 1 }], ['{"a":1}']], 0, false), [{ key: '{"a":1}', n: 3 }], 'o valor é o texto que a célula mostra');
+    const many = Array.from({ length: 30_000 }, (_, i) => ['v' + String(29_999 - i).padStart(5, '0')]);
+    const all = G.distinctValues(many, 0, false);
+    assert.deepEqual([all.length, all[0]!.key, all.at(-1)!.key], [30_000, 'v00000', 'v29999']);
+  });
+
+  it('sem filtro tudo está marcado; digitar deixa só o que casa; desmarcar tira', () => {
+    let f = G.newFilter();
+    assert.deepEqual([G.isFiltering(f), G.isTicked(f, 'Rio'), names(f).length, G.rowFilter([{ c: 0, f }])], [false, true, 6, null]);
+    f = { ...f, q: 'sa' };
+    assert.deepEqual(names(f), ['São Paulo', 'Santos', 'Santos']);
+    f = G.toggleValue(f, 'Santos', listed(f));
+    assert.deepEqual([names(f), G.isTicked(f, 'Santos')], [['São Paulo'], false]);
+    f = G.toggleValue(f, 'Santos', listed(f));
+    assert.deepEqual(names(f).length, 3, 'marcar de novo volta');
+    const noNull = G.toggleValue(G.newFilter(), null, listed(G.newFilter()));
+    assert.deepEqual(names(noNull), ['São Paulo', 'Santos', 'Rio', '', 'Santos']);
+    assert.equal(G.rowFilter([{ c: 0, f: noNull }])!(['Novo', 1]), true, 'um valor que ainda não tinha sido lido passa: só o desmarcado sai');
+  });
+
+  it('depois de "Limpar" passa só o que for marcado, juntando buscas; nada marcado não esconde nada', () => {
+    let f = G.tickNone({ ...G.newFilter(), q: 'rio' });
+    assert.deepEqual([G.isFiltering(f), G.isTicked(f, 'Rio'), names(f).length], [false, false, 6]);
+    f = G.toggleValue(f, 'Rio', listed(f));
+    assert.deepEqual(names(f), ['Rio']);
+    f = { ...f, q: 'paulo' };
+    assert.deepEqual(names(f), ['Rio'], 'agora o texto só procura na lista');
+    f = G.toggleValue(f, 'São Paulo', listed(f));
+    assert.deepEqual(names(f), ['São Paulo', 'Rio']);
+    assert.deepEqual(names(G.tickAll({ ...f, q: '^sant' }, ['Santos'])), ['São Paulo', 'Santos', 'Rio', 'Santos'], '"Selecionar todos" soma o que a busca achou');
+    assert.equal(G.isFiltering(G.tickAll({ ...f, q: '' }, [])), false, 'sem texto, tira o filtro');
+    f = G.toggleValue(G.toggleValue(f, 'Rio', []), 'São Paulo', []);
+    assert.equal(G.isFiltering(f), false, 'desmarcou todos: sem filtro');
+  });
+
+  it('desmarcar o último da lista não esvazia a grade: é o mesmo que "Limpar"', () => {
+    const f = G.toggleValue({ ...G.newFilter(), q: 'rio' }, 'Rio', ['Rio']);
+    assert.deepEqual([f.only, f.set.size, names(f).length], [true, 0, 6]);
+    assert.deepEqual(names(G.tickAll(f, ['Rio'])), ['Rio'], '"Selecionar todos" volta a filtrar pelo texto');
+  });
+
+  it('ao fechar: sem filtro não fica nada; a busca de valores marcados não fica no texto; o texto que filtra fica', () => {
+    assert.equal(G.settleFilter(G.newFilter()), null);
+    assert.equal(G.settleFilter(G.tickNone({ ...G.newFilter(), q: 'x' })), null);
+    assert.deepEqual(G.settleFilter({ q: 'ri', only: true, set: new Set(['Rio']) }), { q: '', only: true, set: new Set(['Rio']) });
+    assert.equal(G.settleFilter({ ...G.newFilter(), q: 'ri' })!.q, 'ri');
+  });
+
+  it('filtros de duas colunas valem juntos', () => {
+    const pass = G.rowFilter([{ c: 0, f: { ...G.newFilter(), q: 's' } }, { c: 1, f: { q: '', only: true, set: new Set(['9', '10']) } }])!;
+    assert.deepEqual(rows.filter(pass), [['São Paulo', 10], ['Santos', 9]]);
+  });
+});
+
+describe('a linha como JSON', () => {
+  it('uma coluna por pedaço, na ordem da tela; junto, é o mesmo texto do JSON.stringify', () => {
+    const doc = G.jsonDoc(G.rowJson(['id', 'nome', 'extra', 'novo'], [1, 'a "b"\n', { k: [1, 2] }, undefined]));
+    assert.equal(doc, JSON.stringify({ id: 1, nome: 'a "b"\n', extra: { k: [1, 2] }, novo: null }, null, 2));
+    assert.equal(G.jsonDoc([]), '{}');
+  });
+  it('nomes que são números não mudam de lugar, e coluna repetida não se perde', () => {
+    assert.deepEqual(G.rowJson(['nome', '2024', 'id', 'ID', ''], ['a', 5, 1, 2, 3]).map((p) => p.trim()), ['"nome": "a",', '"2024": 5,', '"id": 1,', '"ID_2": 2,', '"column": 3']);
+  });
+  it('números grandes vão como o texto que chegou', () => {
+    assert.deepEqual(G.rowJson(['n'], ['12345678901234567890']), ['  "n": "12345678901234567890"']);
   });
 });
 

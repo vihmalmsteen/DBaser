@@ -140,6 +140,7 @@ export async function tableTabTests(api: DbaserApi, spec: TabSpec): Promise<void
     s = await tab.test({ op: 'headerMenu', col: 'texto' });
     assert.deepEqual(s.menu, [
       'Sort ascending', 'Sort descending', 'Remove sorting from this column (off)',
+      'Filter this column…', 'Clear the filter of this column (off)',
       'Fit this column to content', 'Fit all columns to content', 'Restore automatic widths', 'Restore column order (off)',
       'Copy column name',
     ]);
@@ -421,6 +422,38 @@ export async function tableTabTests(api: DbaserApi, spec: TabSpec): Promise<void
     assert.match(csv[1]!, /^1,1,ed'itado,/);
     rmSync(out, { force: true });
     step(`${spec.title}: exportar a tabela inteira para CSV pelo botão da aba`);
+
+    // --- filtro por coluna: esconde linhas da página, sem ir ao banco; "página atual" o segue, "todas as linhas" só segue o filtro de cima ---
+    {
+      const infos: string[] = [], asked: string[] = [];
+      win.showInformationMessage = async (m: string) => { infos.push(m); return undefined; };
+      const exportTab = async (all: boolean): Promise<string[]> => {
+        const answers: ((items: any[]) => unknown)[] = [
+          (items) => { asked.push(...items.map((i) => i.description)); return items.find((i) => i.all === all); },
+          (items) => items.find((i) => i.format === 'csv'),
+        ];
+        win.showQuickPick = async (items: any[]) => answers.shift()!(items);
+        await tab.test({ op: 'export' });
+        for (let i = 0; i < 200 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
+        assert.ok(existsSync(out), 'o arquivo exportado não apareceu');
+        const lines = readFileSync(out, 'utf8').trimEnd().split(/\r?\n/).slice(1).map((l) => l.split(',')[0]!);
+        rmSync(out, { force: true });
+        return lines;
+      };
+      await tab.test({ op: 'filter', text: 'id <= 2' }, 'reply');
+      let f = await tab.test({ op: 'colFilter', col: 'id', none: true, tick: ['2'], close: true });
+      assert.deepEqual([f.shown.map((r: string[]) => r[0]), f.loaded, f.filter], [['2'], 2, 'id <= 2'], 'o filtro de cima continua como estava');
+      assert.deepEqual(await exportTab(false), ['2']);
+      assert.match(asked.join(' | '), /^1 row, with the column filters \| .*without the column filters/);
+      for (let i = 0; i < 100 && infos.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.match(infos.join(' | '), /pass the column filters were exported: 1 of 2/);
+      assert.deepEqual((await exportTab(true)).sort(), ['1', '2']);
+      f = await tab.test({ op: 'unfilter' });
+      assert.deepEqual([f.shown.length, f.unfilter], [2, false]);
+      await tab.test({ op: 'filter', text: '' }, 'reply');
+      win.showInformationMessage = async () => undefined;
+      step(`${spec.title}: filtro por coluna na página; exportar a página segue o filtro, todas as linhas não`);
+    }
 
     // --- copiar como / exportar só a seleção, na aba de dados ---
     {

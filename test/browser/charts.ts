@@ -230,6 +230,35 @@ describe('gráficos no renderizador de notebook', { skip }, () => {
       assert.deepEqual(await tabs(p), ['Table', 'Outro', '+']);
     }));
 
+  it('linha: uma coluna no eixo secundário, com o formato dele; ela fica num eixo só, e o principal nunca fica vazio', () =>
+    withPage(async (p) => {
+      await p.render('i1', output('k1', [{ id: 'g1', type: 'line', fields: { x: 'mes', y: ['total', 'meta'] } }], { message: message({}, ROWS.filter((r) => r[1] === 'SP')) }));
+      await drawn(p);
+      const sides = () => p.page.evaluate(`${shadow()}.querySelector('#cbox').__chart.option.series.map((s) => s.name + ':' + (s.yAxisIndex ?? 0))`) as Promise<string[]>;
+      await p.page.locator('#o1 #cedit').click();
+      assert.equal(await p.page.locator('#o1 [data-option="suffix2"]').count(), 0, 'sem coluna no eixo, sem o formato dele');
+      assert.deepEqual(await field(p, 'y2').first().locator('option').allInnerTexts(), ['None', 'total', 'meta']);
+      await field(p, 'y2').selectOption('meta');
+      assert.deepEqual((await saved(p)).charts[0].fields, { x: 'mes', y: ['total'], y2: ['meta'] }, 'saiu do eixo principal');
+      await drawn(p);
+      assert.deepEqual(await sides(), ['total:0', 'meta:1']);
+      assert.deepEqual(await field(p, 'y2').last().locator('option').allInnerTexts(), ['None', 'meta'], 'a única coluna do eixo principal não é oferecida');
+      assert.deepEqual(await p.page.locator('#o1 .chead').allInnerTexts(), ['Y axis', 'Secondary Y axis']);
+      await p.page.locator('#o1 [data-option="suffix2"]').fill(' un');
+      await p.page.locator('#o1 [data-option="decimals2"]').selectOption('0');
+      assert.deepEqual((await saved(p)).charts[0].options, { suffix2: ' un', decimals2: 0 });
+      const b = await p.page.locator('#o1 #ccanvas canvas').boundingBox();
+      await p.page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.5);
+      await p.page.mouse.move(b.x + b.width * 0.5 + 2, b.y + b.height * 0.5);
+      await p.page.waitForSelector('#o1 .ctip');
+      assert.deepEqual(await p.page.locator('#o1 .ctip .tv').allInnerTexts(), ['110.50', '90 un']);
+      // de volta ao principal: sai do secundário, que some
+      await field(p, 'y').last().selectOption('meta');
+      assert.deepEqual((await saved(p)).charts[0].fields, { x: 'mes', y: ['total', 'meta'] });
+      await drawn(p);
+      assert.deepEqual(await sides(), ['total:0', 'meta:0']);
+    }));
+
   it('balão ao passar o mouse, com o texto do banco como texto (nunca HTML)', () =>
     withPage(async (p) => {
       const evil = '<img src=x onerror="window.__hacked=1">';

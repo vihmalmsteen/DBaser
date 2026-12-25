@@ -43,9 +43,9 @@ const el = (tag, props = {}, kids = []) => {
   return e;
 };
 const PATHS = {
-  refresh: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3', stop: 'M4 4h8v8H4z', add: 'M8 3v10M3 8h10', filter: 'M2 3h12l-4.5 5.5V13l-3-1.5v-3z', more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
+  refresh: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3', undo: 'M3 6h6.5a3.5 3.5 0 0 1 0 7H6M6 3L3 6l3 3', stop: 'M4 4h8v8H4z', add: 'M8 3v10M3 8h10', filter: 'M2 3h12l-4.5 5.5V13l-3-1.5v-3z', more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   lock: 'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5', error: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8M8 4.8v4M8 11h.01', edit: 'M3 13l.6-2.8L10.8 3 13 5.2 5.8 12.4zM9.5 4.3l2.2 2.2', close: 'M4 4l8 8M12 4l-8 8', down: 'M4.5 6.5L8 10l3.5-3.5',
-  export: 'M8 2.5v7M5 7l3 3 3-3M3 13h10', table: 'M2.5 3.5h11v9h-11zM2.5 6.5h11M6.5 6.5v6', chart: 'M3.5 13V8M8 13V3M12.5 13V6',
+  export: 'M8 2.5v7M5 7l3 3 3-3M3 13h10', table: 'M2.5 3.5h11v9h-11zM2.5 6.5h11M6.5 6.5v6', book: 'M3.5 2.5h9v11h-9zM6 2.5v11M8.5 5.5h2', chart: 'M3.5 13V8M8 13V3M12.5 13V6',
 };
 const icon = (name) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -80,11 +80,12 @@ const auto = el('select', { id: 'auto', title: t('Refresh by itself'), 'aria-lab
 const editBtn = el('button', { id: 'edit', 'aria-pressed': 'false', onclick: () => setEditing(!editing) });
 const addBtn = el('button', { id: 'add', onclick: () => post({ type: 'add' }) }, [icon('add'), t('Add')]);
 const addFilter = el('button', { id: 'addfilter', onclick: () => openForm() }, [icon('filter'), t('Add filter')]);
+const bookBtn = el('button', { id: 'notebook', title: t('Point the dashboard to a notebook that was moved, renamed or copied'), onclick: () => post({ type: 'notebook' }) }, [icon('book'), t('Change notebook path…')]);
 const keepBtn = el('button', { id: 'keep', text: t('Use as default'), title: t('The values chosen now become the ones the dashboard opens with'), onclick: () => post({ type: 'filter:default' }) });
 const exportBtn = el('button', { id: 'export', title: t('Export to an HTML file that opens in any browser, with the charts still interactive'), onclick: () => post({ type: 'export' }) }, [icon('export'), t('Export…')]);
 const bar = el('div', { id: 'bar' }, exported
   ? [el('h1', { id: 'name', text: exported.dashboard.name }), filters, el('div', { id: 'tools' }, [updated])]
-  : [filters, el('div', { id: 'tools' }, [keepBtn, addFilter, addBtn, updated, auto, refreshBtn, exportBtn, editBtn])]);
+  : [filters, el('div', { id: 'tools' }, [keepBtn, bookBtn, addFilter, addBtn, updated, auto, refreshBtn, exportBtn, editBtn])]);
 const asking = el('span');
 const allowAll = el('button', { class: 'primary', onclick: () => post({ type: 'allowAll' }) });
 const askBar = el('div', { id: 'waiting', role: 'status', hidden: true }, [icon('lock'), asking, allowAll]);
@@ -213,7 +214,7 @@ function createCard(id) {
     body.replaceChildren(host);
     const listeners = new Set();
     const handle = Grid.mount({
-      container, i18n: I18n, features: { limit: false, cancel: false, ...(exported ? { export: false, copyAs: false } : {}) },
+      container, i18n: I18n, features: { toolbar: false, limit: false, cancel: false, ...(exported ? { export: false, copyAs: false } : {}) },
       host: { post: (m) => { if (m && m.type !== 'ready' && m.type !== 'view') inner(m); }, onMessage: (cb) => { listeners.add(cb); return () => listeners.delete(cb); } },
     });
     const send = (m) => { for (const cb of [...listeners]) cb(m); };
@@ -227,7 +228,7 @@ function createCard(id) {
     if (card.title) return card.title;
     if (card.show === 'text') return card.name || t('Text');
     if (card.config) return Charts.labelOf(card.config, [card.config]);
-    return card.name || t('Table');
+    return card.name || (card.show === 'chart' ? t('Chart') : t('Table')); // sem o notebook, não se sabe o título do gráfico
   }
 
   function menu() {
@@ -261,7 +262,7 @@ function createCard(id) {
   function paint() {
     const name = label();
     title.textContent = name;
-    title.title = [name, [card.file, card.name].filter(Boolean).join(' › '), !cell.at || cell.state !== 'ok' ? '' : exported ? t('Data from {0}', moment(cell.at)) : t('Updated at {0} ({1} ms)', time(cell.at), num(cell.ms ?? 0))].filter(Boolean).join('\n');
+    title.title = [name, [card.notebook, card.name].filter(Boolean).join(' › '), !cell.at || cell.state !== 'ok' ? '' : exported ? t('Data from {0}', moment(cell.at)) : t('Updated at {0} ({1} ms)', time(cell.at), num(cell.ms ?? 0))].filter(Boolean).join('\n');
     if (exported) {
       more.hidden = card.show !== 'chart';
       more.title = peek ? t('Show chart') : t('Show data');
@@ -279,7 +280,10 @@ function createCard(id) {
       unmount();
       body.replaceChildren();
       cut.hidden = true;
-      say('problem', card.problem, editing ? [el('button', { text: t('Remove from the dashboard'), onclick: () => post({ type: 'remove', id }) })] : []);
+      say('problem', card.problem, [
+        card.absent && el('button', { class: 'primary', text: t('Locate the notebook…'), onclick: () => post({ type: 'notebook', path: card.notebook }) }),
+        editing && el('button', { text: t('Remove from the dashboard'), onclick: () => post({ type: 'remove', id }) }),
+      ].filter(Boolean));
       return;
     }
     if (card.show === 'text') {
@@ -491,29 +495,33 @@ function choose(f, values, wait = 0) {
   };
   if (wait) timers.set(f.name, setTimeout(send, wait)); else send();
 }
-const labelOfValue = (f, v) => f.options?.items.find((o) => L.same(o.value, v))?.label ?? String(v);
+/** Obrigatório e sem nada escolhido: as consultas que o usam estão esperando. */
+const pending = (f) => !!f.required && valuesOf(f).length === 0;
+const labelOfValue = (f, v) => {
+  const known = f.options?.items.find((o) => L.same(o.value, v))?.label;
+  const day = known === undefined && f.type === 'date' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
+  return known ?? (day ? new Date(+day[1], day[2] - 1, +day[3]).toLocaleDateString(language) : String(v));
+};
+const labelsOf = (f, values) => (values.length <= 2 ? values.map((v) => labelOfValue(f, v)).join(', ') : tn('{0} chosen', '{0} chosen', values.length));
 
-function listPopup(f, anchor, summary) {
+/** A lista de opções com busca: a de um filtro, que abre embaixo dele, e a do valor padrão, no formulário. `now()` = `{ options, chosen }` do momento. */
+function optionList({ multiple, now, onpick }) {
   const typed = el('input', { type: 'text', placeholder: t('Search'), 'aria-label': t('Search'), spellcheck: 'false' });
-  const list = el('div', { class: 'opts', role: 'listbox', 'aria-multiselectable': f.multiple ? 'true' : undefined });
-  const now = () => dash.filters.find((x) => x.name === f.name) ?? f;
+  const list = el('div', { class: 'opts', role: 'listbox' });
   const pick = (v) => {
-    const cur = valuesOf(now());
-    const next = v === undefined ? [] : f.multiple ? L.toggle(cur, v) : L.has(cur, v) ? [] : [v];
-    choose(now(), next, f.multiple ? 700 : 0);
-    summary();
-    if (f.multiple) fill(); else closePopup(true);
+    const cur = now().chosen;
+    onpick(v === undefined ? [] : multiple() ? L.toggle(cur, v) : L.has(cur, v) ? [] : [v]);
   };
   const row = (v, text, extra) => {
-    const on = L.has(valuesOf(now()), v);
-    return el('button', { role: 'option', 'aria-selected': String(on), class: (on ? 'on ' : '') + (extra || ''), title: text, onclick: () => pick(v) }, [el('span', { class: f.multiple ? 'box' : 'dot' }), el('span', { class: 'ot', text })]);
+    const on = L.has(now().chosen, v);
+    return el('button', { type: 'button', role: 'option', 'aria-selected': String(on), class: (on ? 'on ' : '') + (extra || ''), title: text, onclick: () => pick(v) }, [el('span', { class: multiple() ? 'box' : 'dot' }), el('span', { class: 'ot', text })]);
   };
   const fill = () => {
+    list.setAttribute('aria-multiselectable', String(multiple()));
     const at = [...list.children].indexOf(document.activeElement);
-    const { options } = now();
+    const { options, chosen } = now();
     const items = options?.items ?? [];
     const found = L.search(items, typed.value);
-    const chosen = valuesOf(now());
     // o que está escolhido e não está mais nas opções continua à vista, para dar para tirar
     const lost = typed.value ? [] : chosen.filter((v) => !items.some((o) => L.same(o.value, v)));
     list.replaceChildren(
@@ -524,17 +532,34 @@ function listPopup(f, anchor, summary) {
     clear.disabled = chosen.length === 0;
     if (at >= 0) list.children[at]?.focus?.();
   };
-  const clear = el('button', { class: 'link', text: t('Clear'), onclick: () => pick(undefined) });
-  const allow = f.options?.state === 'ask' ? el('button', { class: 'primary', text: t('Allow…'), onclick: () => { closePopup(); post({ type: 'allow', id: f.name }); } }) : undefined;
-  const box = el('div', { class: 'choices' }, [typed, list, el('div', { class: 'foot' }, [clear, allow])]);
+  const clear = el('button', { type: 'button', class: 'link', text: t('Clear'), onclick: () => pick(undefined) });
+  const foot = el('div', { class: 'foot' }, [clear]);
+  const box = el('div', { class: 'choices' }, [typed, list, foot]);
   typed.addEventListener('input', fill);
   box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target === typed) e.preventDefault(); // no formulário, Enter na busca não salva o filtro
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
     const all = [typed, ...list.querySelectorAll('button')];
     const i = all.indexOf(document.activeElement);
     all[Math.max(0, Math.min(all.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
   });
+  return { box, typed, foot, fill };
+}
+
+function listPopup(f, anchor, summary) {
+  const now = () => dash.filters.find((x) => x.name === f.name) ?? f;
+  const { box, typed, foot, fill } = optionList({
+    multiple: () => !!f.multiple,
+    now: () => ({ options: now().options, chosen: valuesOf(now()) }),
+    onpick(next) {
+      choose(now(), next, f.multiple ? 700 : 0);
+      summary();
+      if (f.multiple) fill(); else closePopup(true);
+    },
+  });
+  const allow = f.options?.state === 'ask' ? el('button', { class: 'primary', text: t('Allow…'), onclick: () => { closePopup(); post({ type: 'allow', id: f.name }); } }) : undefined;
+  if (allow) foot.append(allow);
   fill();
   if (openPopup(anchor, box, () => { anchor.setAttribute('aria-expanded', 'false'); if (waiting.has(f.name)) choose(now(), waiting.get(f.name)); })) { anchor.setAttribute('aria-expanded', 'true'); typed.focus(); popup.fill = fill; }
 }
@@ -545,22 +570,30 @@ function createFilter(f) {
   const now = () => dash.filters.find((x) => x.name === f.name) ?? f;
   const clear = el('button', { class: 'clear', title: t('Clear {0}', name), 'aria-label': t('Clear {0}', name), onclick: () => { choose(now(), []); update(); } }, [icon('close')]);
   const config = el('button', { class: 'config', title: t('Change the filter {0}', name), 'aria-label': t('Change the filter {0}', name), onclick: () => openForm(now()) }, [icon('edit')]);
+  const back = el('button', { class: 'clear back', onclick: () => { choose(now(), now().default); update(); input.focus(); } }, [icon('undo')]);
   const unused = el('span', { class: 'unused', text: '⚠' });
   let input, update;
+  const mark = () => {
+    input.classList.toggle('pending', pending(now()));
+    const usual = now().default ?? [];
+    back.hidden = usual.length === 0 || L.sameChoices(valuesOf(now()), usual);
+    if (!back.hidden) { back.title = t('Back to the default: {0}', labelsOf(now(), usual)); back.setAttribute('aria-label', back.title); }
+  };
   if (f.type === 'list') {
     const text = el('span', { class: 'fv' });
     input = el('button', { class: 'pick', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', onclick: () => listPopup(now(), input, update) }, [text, icon('down')]);
     update = () => {
       const v = valuesOf(now());
-      text.textContent = v.length === 0 ? t('All') : v.length <= 2 ? v.map((x) => labelOfValue(now(), x)).join(', ') : tn('{0} chosen', '{0} chosen', v.length);
-      input.title = [name, ...v.slice(0, 30).map((x) => labelOfValue(now(), x))].join('\n');
+      text.textContent = v.length === 0 ? (f.required ? t('Choose…') : t('All')) : labelsOf(now(), v);
+      input.title = [name, pending(now()) && t('Required'), ...v.slice(0, 30).map((x) => labelOfValue(now(), x))].filter(Boolean).join('\n');
       input.classList.toggle('bad', now().options?.state === 'error' || now().options?.state === 'ask');
       clear.hidden = v.length === 0;
+      mark();
     };
   } else {
-    input = el('input', { type: f.type, 'aria-label': name, placeholder: f.type === 'text' ? t('Any') : undefined, step: f.type === 'number' ? 'any' : undefined });
+    input = el('input', { type: f.type, 'aria-label': name, 'aria-required': f.required ? 'true' : undefined, placeholder: f.required ? t('Required') : f.type === 'text' ? t('Any') : undefined, step: f.type === 'number' ? 'any' : undefined });
     const read = () => { const s = input.value.trim(); return s === '' ? [] : [f.type === 'number' ? Number(s) : s]; };
-    const send = (wait) => { if (JSON.stringify(read()) !== JSON.stringify(valuesOf(now()))) choose(now(), read(), wait); clear.hidden = read().length === 0; };
+    const send = (wait) => { if (JSON.stringify(read()) !== JSON.stringify(valuesOf(now()))) choose(now(), read(), wait); clear.hidden = read().length === 0; mark(); };
     input.addEventListener('input', () => { if (input.validity.badInput) return; if (f.type === 'date' && input.value && Number(input.value.slice(0, 4)) < 1000) return; send(700); });
     input.addEventListener('change', () => { if (!input.validity.badInput) send(0); });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && waiting.has(f.name)) choose(now(), waiting.get(f.name)); });
@@ -568,9 +601,10 @@ function createFilter(f) {
       const v = valuesOf(now())[0];
       if (document.activeElement !== input || v === undefined) input.value = v ?? '';
       clear.hidden = v === undefined;
+      mark();
     };
   }
-  const root = el('div', { class: 'filter', 'data-name': f.name }, [el('span', { class: 'fl', text: name }), input, clear, unused, config]);
+  const root = el('div', { class: 'filter', 'data-name': f.name }, [el('span', { class: 'fl', text: name }, [f.required && el('span', { class: 'req', text: ' *', title: t('Required'), 'aria-hidden': 'true' })]), input, clear, back, unused, config]);
   return {
     root,
     update() {
@@ -588,7 +622,7 @@ const snippet = (f) => (f.type === 'list' && f.multiple ? `[[AND ${t('column')} 
 function drawChosen() {
   filters.replaceChildren(...dash.filters.map((f) => {
     const texts = f.values.map((v) => { const at = f.type === 'date' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(v); return at ? new Date(+at[1], at[2] - 1, +at[3]).toLocaleDateString(language) : v; });
-    const text = texts.length === 0 ? t('All') : texts.slice(0, 3).join(', ') + (texts.length > 3 ? ` +${num(texts.length - 3)}` : '');
+    const text = texts.length === 0 ? (f.required ? '—' : t('All')) : texts.slice(0, 3).join(', ') + (texts.length > 3 ? ` +${num(texts.length - 3)}` : '');
     return el('div', { class: 'filter' }, [el('span', { class: 'fl', text: f.label }), el('span', { class: 'fv', text, title: [f.label, ...texts.slice(0, 30)].join('\n') })]);
   }));
   filters.hidden = dash.filters.length === 0;
@@ -599,7 +633,7 @@ function drawFilters() {
   const keys = new Set(dash.filters.map((f) => f.name));
   for (const [name, c] of controls) if (!keys.has(name)) { c.root.remove(); controls.delete(name); }
   for (const f of dash.filters) {
-    const key = JSON.stringify([f.type, f.label, f.multiple, f.from, f.value, f.text]);
+    const key = JSON.stringify([f.type, f.label, f.multiple, f.required, f.from, f.value, f.text]);
     let c = controls.get(f.name);
     if (!c || c.key !== key) {
       const next = Object.assign(createFilter(f), { key });
@@ -628,7 +662,45 @@ function openForm(f) {
   const status = el('div', { class: 'status', role: 'status' });
   const multiple = el('input', { type: 'checkbox', name: 'multiple' });
   multiple.checked = f ? !!f.multiple : true;
+  const required = el('input', { type: 'checkbox', name: 'required' });
+  required.checked = !!f?.required;
+  // o valor padrão: numa lista, as opções da célula escolhida; nos outros tipos, uma caixa do tipo
+  let usual = f?.default ?? [];
+  let offered = f?.options?.items.length ? { items: f.options.items, state: 'ok' } : { items: [] };
+  const usualText = el('span', { class: 'fv' });
+  const usualPick = el('button', { type: 'button', class: 'pick', name: 'default', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', onclick: () => openUsual(usualList.box.hidden) }, [usualText, icon('down')]);
+  const usualList = optionList({ multiple: () => multiple.checked, now: () => ({ options: offered, chosen: usual }), onpick(next) { usual = next; showUsual(); if (!multiple.checked) { openUsual(false); usualPick.focus(); } } });
+  usualList.box.hidden = true;
+  usualList.box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); openUsual(false); usualPick.focus(); } }); // fecha a lista, e não o formulário
+  const usualInput = el('input', { type: 'text', name: 'default' });
+  const usualField = el('div', { class: 'field' }, [el('span', { text: t('Default value') }), usualPick, usualList.box, usualInput, el('span', { class: 'hint', text: t('Already chosen when the dashboard opens. Whoever opens it can choose another.') })]);
+  const openUsual = (on) => { usualList.box.hidden = !on; usualPick.setAttribute('aria-expanded', String(on)); if (on) { usualList.fill(); usualList.typed.focus(); } };
+  const showUsual = () => {
+    const isList = type.value === 'list';
+    usualPick.hidden = !isList;
+    usualInput.hidden = isList;
+    if (!isList) return openUsual(false);
+    if (!multiple.checked) usual = usual.slice(0, 1);
+    usualText.textContent = usual.length === 0 ? t('No default') : labelsOf({ options: offered }, usual);
+    usualList.fill();
+  };
+  const readUsual = () => { if (type.value === 'list') return usual; const s = usualInput.value.trim(); return s === '' ? [] : [type.value === 'number' ? Number(s) : s]; };
+  /** Outro tipo: o que estava escolhido só fica se for o do filtro como ele é. */
+  const retype = () => {
+    usual = f && f.type === type.value ? f.default ?? [] : [];
+    if (type.value !== 'list') Object.assign(usualInput, { type: type.value, step: type.value === 'number' ? 'any' : '', value: usual[0] ?? '' });
+    showUsual();
+  };
+  /** Pede as opções que a célula e as colunas escolhidas dariam. */
+  const offer = () => {
+    const c = chosen();
+    if (!c || !value.value) return;
+    offered = { items: [], state: 'running' };
+    showUsual();
+    post({ type: 'filter:options', notebook: c.notebook, index: c.index, value: value.value, text: text.value });
+  };
   const code = el('code');
+  const help = el('div');
   const users = el('div', { class: 'users' });
   const problem = el('div', { class: 'bad', role: 'alert', hidden: true });
   let cells = [];
@@ -640,6 +712,9 @@ function openForm(f) {
   ]);
   const show = () => {
     listOnly.hidden = type.value !== 'list';
+    help.textContent = required.checked
+      ? t('In the query of each cell, write where the value goes. The part between [[ and ]] is left out only in the notebook, where nothing is chosen:')
+      : t('In the query of each cell, write where the value goes. The part between [[ and ]] is left out when nothing is chosen:');
     code.textContent = snippet({ name: name.value.trim() || t('name'), type: type.value, multiple: multiple.checked });
     const own = dash.cards.filter((c) => c.filters.includes(name.value.trim().toLowerCase()));
     users.textContent = own.length > 0 ? t('Used by: {0}', [...new Set(own.map((c) => views.get(c.id)?.root.getAttribute('aria-label')))].join(', ')) : t('No card uses it yet.');
@@ -655,22 +730,28 @@ function openForm(f) {
     status.textContent = t('Reading the columns…');
     post({ type: 'filter:probe', notebook: c.notebook, index: c.index });
   };
-  cellSel.addEventListener('change', () => { fill(value, []); fill(text, [], '', t('The same')); probe(); });
-  for (const e of [name, type, multiple]) e.addEventListener('input', show);
+  // outra célula ou outra coluna: os valores de antes não são dela
+  cellSel.addEventListener('change', () => { fill(value, []); fill(text, [], '', t('The same')); usual = []; offered = { items: [] }; showUsual(); probe(); });
+  value.addEventListener('change', () => { usual = []; offer(); });
+  text.addEventListener('change', offer);
+  type.addEventListener('input', retype);
+  multiple.addEventListener('input', showUsual);
+  for (const e of [name, type, multiple, required]) e.addEventListener('input', show);
   const save = el('button', { class: 'primary', type: 'submit', text: t('Save') });
   const dialog = el('dialog', { id: 'form', 'aria-label': f ? t('Filter {0}', f.label || f.name) : t('New filter') }, [
     el('form', { method: 'dialog', onsubmit: (e) => {
       e.preventDefault();
       const c = chosen();
-      const filter = { name: name.value.trim(), label: label.value.trim(), type: type.value, ...(f?.default ? { default: f.default } : {}) };
+      const filter = { name: name.value.trim(), label: label.value.trim(), type: type.value, ...(required.checked ? { required: true } : {}), ...(readUsual().length > 0 ? { default: readUsual() } : {}) };
       if (type.value === 'list') Object.assign(filter, { from: c ? { notebook: c.notebook, index: c.index, cell: c.cell } : f?.from, value: value.value, text: text.value, multiple: multiple.checked });
       problem.hidden = true;
       post({ type: 'filter:save', filter, original: f?.name });
     } }, [
       el('h2', { text: f ? t('Filter {0}', f.label || f.name) : t('New filter') }), names,
       el('div', { class: 'two' }, [field(t('Name in the queries'), name), field(t('Label'), label)]),
-      field(t('Kind'), type), listOnly,
-      el('div', { class: 'help' }, [el('div', { text: t('In the query of each cell, write where the value goes. The part between [[ and ]] is left out when nothing is chosen:') }), el('div', { class: 'code' }, [code, el('button', { type: 'button', text: t('Copy'), onclick: (e) => { post({ type: 'copyText', text: code.textContent }); e.target.textContent = t('Copied'); } })]), users]),
+      field(t('Kind'), type), listOnly, usualField,
+      el('label', { class: 'check' }, [required, el('span', { text: t('Required: the queries that use it wait until a value is chosen') })]),
+      el('div', { class: 'help' }, [help, el('div', { class: 'code' }, [code, el('button', { type: 'button', text: t('Copy'), onclick: (e) => { post({ type: 'copyText', text: code.textContent }); e.target.textContent = t('Copied'); } })]), users]),
       problem,
       el('div', { class: 'foot' }, [
         f && el('button', { type: 'button', class: 'danger', text: t('Remove filter'), onclick: () => { post({ type: 'filter:remove', name: f.name }); dialog.close(); } }),
@@ -701,10 +782,18 @@ function openForm(f) {
       const same = f?.from && f.from.notebook === c.notebook && f.from.cell === c.cell;
       fill(value, columns, same ? f.value : undefined);
       fill(text, columns, same ? f.text ?? '' : '', t('The same'));
+      if (m.problem) { offered = { items: [], problem: m.problem }; showUsual(); } else offer();
+    },
+    options(m) {
+      const c = chosen();
+      if (!c || c.notebook !== m.notebook || c.index !== m.index || value.value !== m.value || text.value !== (m.text ?? '')) return; // já é outra escolha
+      offered = { items: m.items, problem: m.problem, state: 'ok' };
+      showUsual();
     },
     problem(message) { problem.textContent = message; problem.hidden = false; },
   };
   fill(text, [], '', t('The same'));
+  retype();
   show();
   dialog.showModal();
   (f ? label : name).focus();
@@ -726,9 +815,12 @@ function drawBar(usable) {
   bar.hidden = !usable;
   canvas.classList.toggle('off', !usable);
   addBtn.hidden = addFilter.hidden = !editing;
+  bookBtn.hidden = !editing || !(dash.cards.length > 0 || dash.filters.some((f) => f.from));
+  bookBtn.classList.toggle('wanted', dash.cards.some((c) => c.absent));
   addFilter.classList.toggle('wanted', dash.cited.length > 0);
   addFilter.title = dash.cited.length > 0 ? t('The queries use filters that this dashboard does not have yet: {0}', dash.cited.join(', ')) : '';
   keepBtn.hidden = !editing || dash.filters.length === 0;
+  keepBtn.disabled = dash.filters.every((f) => L.sameChoices(f.selected, f.default ?? [])); // o painel já abre assim
   exportBtn.hidden = !!editing || dash.cards.length === 0;
   editBtn.textContent = editing ? t('Done') : t('Edit');
   editBtn.setAttribute('aria-pressed', String(!!editing));
@@ -790,8 +882,13 @@ function receive(m) {
       break;
     case 'filter:cells': form?.cells(m.cells); break;
     case 'filter:columns': form?.columns(m); break;
+    case 'filter:options': form?.options(m); break;
     case 'filter:problem': form?.problem(m.message); break;
-    case 'filter:saved': form?.dialog.close(); break;
+    case 'filter:saved':
+      form?.dialog.close();
+      // o valor padrão mudou e já vale: a escolha de antes não volta com a página
+      if (m.reset) { const { [m.reset]: _, ...rest } = saved.selected || {}; remember({ selected: rest }); }
+      break;
     case 'export': post({ type: 'exported', ...look(m.names), cities: [...views.values()].some((v) => v.grid?.charts.cities) }); break;
     case '__test': post({ type: 'test:state', ...testState() }); break;
   }

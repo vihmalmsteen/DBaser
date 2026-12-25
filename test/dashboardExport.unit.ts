@@ -30,6 +30,8 @@ describe('o que vai no arquivo', () => {
     assert.equal(both.length, 1, 'a mesma célula vai uma vez só');
     assert.equal(both[0]!.result.rows.length, 2);
     assert.deepEqual(exportState(live([bar, card('c')])).data[0]!.result.columns.length, 4);
+    const right = exportState(live([card('a', { show: 'chart', config: chart('line', { x: 'mes', y: ['total'], y2: ['Meta'] }, { options: { suffix2: '%' } }) })]));
+    assert.deepEqual([right.data[0]!.result.columns.map((c) => c.name), right.dashboard.cards[0]!.config!.options], [['mes', 'total', 'Meta'], { suffix2: '%' }], 'as do eixo secundário também');
     assert.deepEqual(exportState(live([card('d', { show: 'chart', config: chart('bar', { x: 'sumiu' }) })])).data[0]!.result, { columns: [], rows: [[], []], rowCount: 2, truncated: false, durationMs: 0 });
   });
 
@@ -52,9 +54,10 @@ describe('o que vai no arquivo', () => {
 
   it('filtros: o texto das opções escolhidas, o valor quando não há texto, e o nome quando não há rótulo', () => {
     const s = exportState(live([card('a')], { filters: [
+      { name: 'ano', type: 'number', required: true, selected: [] },
       { name: 'uf', label: 'UF', type: 'list', selected: ['1', 9], options: { items: [{ value: 1, label: 'SP' }] } }, { name: 'desde', type: 'date', selected: ['2026-01-02'] }, { name: 'busca', type: 'text', selected: [] },
     ] }));
-    assert.deepEqual(s.dashboard.filters, [{ label: 'UF', type: 'list', values: ['SP', '9'] }, { label: 'desde', type: 'date', values: ['2026-01-02'] }, { label: 'busca', type: 'text', values: [] }]);
+    assert.deepEqual(s.dashboard.filters, [{ label: 'ano', type: 'number', required: true, values: [] }, { label: 'UF', type: 'list', values: ['SP', '9'] }, { label: 'desde', type: 'date', values: ['2026-01-02'] }, { label: 'busca', type: 'text', values: [] }]);
   });
 
   it('cartões sem resultado ficam de fora, e os de baixo sobem', () => {

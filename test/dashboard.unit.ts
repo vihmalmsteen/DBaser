@@ -2,7 +2,7 @@
 // (src/core/dashboard.ts, src/core/dashboardPlan.ts), e a arrumação dos cartões na grade (media/dashlogic.js).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { emptyDashboard, optionsOf, parseDashboard, parseFilter, parseInterval, serializeDashboard, type DashboardFile } from '../src/core/dashboard';
+import { emptyDashboard, optionsOf, parseDashboard, parseFilter, parseInterval, serializeDashboard, waitsForItself, withNotebook, type DashboardFile, type DashboardFilter } from '../src/core/dashboard';
 import { accessOf, approvalOf, changedTables, choosesSchema, neutralText, NotebookPlan, type CellPlace } from '../src/core/dashboardPlan';
 import type { NotebookCell, NotebookFile } from '../src/core/notebook';
 import { tokenOptionsFor } from '../src/core/completion';
@@ -70,6 +70,45 @@ describe('o arquivo do painel', () => {
     assert.match(problem({ name: 'a', type: 'list' }), /Choose the cell/);
     assert.deepEqual(parseFilter({ name: 'a', label: 'a', type: 'number', multiple: true, default: [1, 2] }), { name: 'a', type: 'number', default: [1] });
     assert.deepEqual(parseFilter({ name: 'a', type: 'list', from: { notebook: 'v.dbnb', cell: 'c' }, value: 'id', text: 'id', default: [1, 2, { x: 1 }] }), { name: 'a', type: 'list', from: { notebook: 'v.dbnb', cell: 'c' }, value: 'id', default: [1] });
+  });
+
+  it('obrigatório: em qualquer tipo de filtro, só com `true`, e vai para o arquivo', () => {
+    const list = { name: 'uf', type: 'list', required: true, from: { notebook: 'v.dbnb', cell: 'c' }, default: ['SP'] };
+    for (const raw of [list, ...['text', 'number', 'date'].map((type) => ({ name: 'x', type, required: true }))]) assert.deepEqual(parseFilter(raw), raw);
+    for (const required of [false, 'true', 1, null]) assert.deepEqual(parseFilter({ name: 'x', type: 'date', required }), { name: 'x', type: 'date' });
+    const text = file([], { filters: [list] });
+    assert.deepEqual(JSON.parse(serializeDashboard(parseDashboard(text))).filters, [list]);
+  });
+
+  it('valor padrão: do jeito do tipo do filtro, também escrito à mão no arquivo; o que não serve sai', () => {
+    const usual = (type: string, value: unknown, over = {}) => { const f = parseFilter({ name: 'x', type, from: { notebook: 'v.dbnb', cell: 'c' }, default: value, ...over }); return 'problem' in f ? f.problem : f.default; };
+    assert.deepEqual([usual('list', 'Paid'), usual('list', ['Paid', 'Pending']), usual('list', ['Paid', 'Pending'], { multiple: true })], [['Paid'], ['Paid'], ['Paid', 'Pending']]);
+    assert.deepEqual([usual('number', '10.5'), usual('number', 0), usual('number', 'Paid'), usual('number', true), usual('number', '')], [[10.5], [0], undefined, undefined, undefined]);
+    assert.deepEqual([usual('date', '2026-01-31'), usual('date', '31/01/2026'), usual('date', ['Paid'])], [['2026-01-31'], undefined, undefined]);
+    assert.deepEqual([usual('text', 'abc'), usual('text', 12), usual('text', '  '), usual('text', undefined), usual('list', null), usual('list', { a: 1 })], [['abc'], ['12'], undefined, undefined, undefined, undefined]);
+    const text = file([], { filters: [{ name: 'status', type: 'list', from: { notebook: 'v.dbnb', cell: 'c' }, default: 'Paid' }] });
+    assert.deepEqual(JSON.parse(serializeDashboard(parseDashboard(text))).filters[0].default, ['Paid']);
+  });
+
+  it('trocar um notebook de lugar muda os cartões e as opções dos filtros dele, e mais nada', () => {
+    const list = (name: string, notebook: string): DashboardFilter => ({ name, type: 'list', from: { notebook, cell: 'f' }, value: 'id', required: true, default: [1] });
+    const dash = parseDashboard(serializeDashboard({ cards: [card('a', { title: 'A', x: 6 }), card('b', { notebook: 'w.dbnb' }), card('c', { show: 'chart', chart: 'g1' })] as DashboardFile['cards'], filters: [list('p', 'v.dbnb'), list('q', 'w.dbnb'), { name: 'd', type: 'date' }], refresh: 30 }));
+    const got = withNotebook(dash, (path) => path === 'v.dbnb', '../outra pasta/v 2.dbnb');
+    assert.equal(serializeDashboard(got), serializeDashboard(dash).replaceAll('"v.dbnb"', '"../outra pasta/v 2.dbnb"'));
+    assert.deepEqual([got.cards.map((c) => c.notebook), got.filters.map((f) => f.from?.notebook)], [['../outra pasta/v 2.dbnb', 'w.dbnb', '../outra pasta/v 2.dbnb'], ['../outra pasta/v 2.dbnb', 'w.dbnb', undefined]]);
+    assert.equal(dash.cards[0]!.notebook, 'v.dbnb', 'o painel de antes não muda');
+  });
+
+  it('um filtro obrigatório cujas opções dependem dele mesmo nunca abriria', () => {
+    const f = (name: string, required = true): DashboardFilter => ({ name, type: 'list', from: { notebook: 'v.dbnb', cell: name.toLowerCase() }, ...(required ? { required } : {}) });
+    const uses = (map: Record<string, string[]>) => (ref: { cell: string }) => map[ref.cell] ?? [];
+    assert.equal(waitsForItself(f('UF'), [], uses({ uf: ['uf'] })), true);
+    assert.equal(waitsForItself(f('UF', false), [], uses({ uf: ['uf'] })), false, 'sem ser obrigatório, a lista abre inteira');
+    assert.equal(waitsForItself(f('cidade'), [f('uf')], uses({ cidade: ['uf'] })), false, 'a cidade espera o estado: é o normal');
+    assert.equal(waitsForItself(f('cidade'), [f('uf')], uses({ cidade: ['uf'], uf: ['cidade'] })), true, 'uma espera a outra');
+    assert.equal(waitsForItself(f('cidade'), [f('uf', false)], uses({ cidade: ['uf'], uf: ['cidade'] })), false);
+    assert.equal(waitsForItself(f('a'), [f('b'), f('c')], uses({ a: ['b'], b: ['c'], c: ['b'] })), false, 'o laço dos outros não é deste, e a conta termina');
+    assert.equal(waitsForItself({ name: 'd', type: 'date', required: true }, [], () => ['d']), false);
   });
 
   it('intervalos digitados', () => {

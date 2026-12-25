@@ -13,7 +13,7 @@
   <img alt="VS Code 1.149+" src="https://img.shields.io/badge/VS%20Code-1.149%2B-007ACC?logo=visualstudiocode&logoColor=white">
   <img alt="Interface languages: English, Portuguese" src="https://img.shields.io/badge/UI-English%20%C2%B7%20pt--BR-5c6bc0">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2e7d32">
-  <img alt="No AI, no telemetry" src="https://img.shields.io/badge/no-AI%20%C2%B7%20telemetry-607d8b">
+  <img alt="No telemetry" src="https://img.shields.io/badge/no-telemetry-607d8b">
 </p>
 
 <p align="center">
@@ -64,17 +64,17 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 
 ## Supported databases
 
-| | Browse and query | Data tab (edit) | Edit query results | ER diagram | Dump | Compare data | EXPLAIN | SSH tunnel |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **PostgreSQL** | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| **MySQL** / MariaDB¹ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| **SQL Server** | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | estimated | ✔ |
-| **SQLite** | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | estimated | — |
-| **DuckDB** | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | — |
-| **CSV, Excel, Parquet, JSON** (via DuckDB) | ✔ | read-only | — | — | — | ✔ | ✔ | — |
-| **Redis** | ✔ | ✔ | — | — | — | — | — | ✔ |
-| **MongoDB** | ✔ | ✔ | — | — | — | — | — | ✔ |
-| **Databricks**² | ✔ | — | — | — | — | — | estimated | — |
+|                                            | Browse and query | Data tab (edit) | Edit query results | ER diagram | Dump  | Compare data |  EXPLAIN  | SSH tunnel |
+| ------------------------------------------ | :--------------: | :-------------: | :----------------: | :--------: | :---: | :----------: | :-------: | :--------: |
+| **PostgreSQL**                             |        ✔         |        ✔        |         ✔          |     ✔      |   ✔   |      ✔       |     ✔     |     ✔      |
+| **MySQL** / MariaDB¹                       |        ✔         |        ✔        |         ✔          |     ✔      |   ✔   |      ✔       |     ✔     |     ✔      |
+| **SQL Server**                             |        ✔         |        ✔        |         ✔          |     ✔      |   ✔   |      ✔       | estimated |     ✔      |
+| **SQLite**                                 |        ✔         |        ✔        |         ✔          |     ✔      |   ✔   |      ✔       | estimated |     —      |
+| **DuckDB**                                 |        ✔         |        ✔        |         ✔          |     ✔      |   ✔   |      ✔       |     ✔     |     —      |
+| **CSV, Excel, Parquet, JSON** (via DuckDB) |        ✔         |    read-only    |         —          |     —      |   —   |      ✔       |     ✔     |     —      |
+| **Redis**                                  |        ✔         |        ✔        |         —          |     —      |   —   |      —       |     —     |     ✔      |
+| **MongoDB**                                |        ✔         |        ✔        |         —          |     —      |   —   |      —       |     —     |     ✔      |
+| **Databricks**²                            |        ✔         |        —        |         —          |     —      |   —   |      —       | estimated |     —      |
 
 ¹ MariaDB uses the same protocol and should work, but was not tested. ² Token connection confirmed on a real workspace; both OAuth modes (browser login and machine-to-machine) were only tested against a fake SDK.
 
@@ -186,14 +186,14 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 
 A few of the most useful ones; the full list, every command and the keyboard shortcuts are in the [reference](docs/reference.md).
 
-| Setting | Default | What it does |
-|---|---|---|
-| `dbaser.maxRows` | `200` | Rows a query returns (0 = all, up to `dbaser.allRowsLimit`) |
-| `dbaser.previewRows` | `200` | Rows per page in a table tab |
-| `dbaser.exportMaxRows` | `1000000` | Rows an "export all" reads at most |
-| `dbaser.csv.delimiter` | `","` | CSV separator: `,` `;` or tab |
-| `dbaser.keepUnsavedQueries` | `true` | Keep untitled queries across reloads |
-| `dbaser.mcp.enabled` | `false` | Run the MCP server for AI agents |
+| Setting                     | Default   | What it does                                                |
+| --------------------------- | --------- | ----------------------------------------------------------- |
+| `dbaser.maxRows`            | `200`     | Rows a query returns (0 = all, up to `dbaser.allRowsLimit`) |
+| `dbaser.previewRows`        | `200`     | Rows per page in a table tab                                |
+| `dbaser.exportMaxRows`      | `1000000` | Rows an "export all" reads at most                          |
+| `dbaser.csv.delimiter`      | `","`     | CSV separator: `,` `;` or tab                               |
+| `dbaser.keepUnsavedQueries` | `true`    | Keep untitled queries across reloads                        |
+| `dbaser.mcp.enabled`        | `false`   | Run the MCP server for AI agents                            |
 
 ## Known limitations
 

@@ -236,6 +236,12 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
     const setFields = (id, value) => {
       const fields = { ...current().fields };
       if (Logic.asList(value).length > 0) fields[id] = value; else delete fields[id];
+      // uma coluna fica num eixo só: escolhida num, sai do outro
+      const other = { y: 'y2', y2: 'y' }[id];
+      if (other && fields[other]) {
+        const left = Logic.asList(fields[other]).filter((n) => !Logic.asList(value).includes(n));
+        if (left.length > 0) fields[other] = left; else delete fields[other];
+      }
       replace({ ...current(), fields });
       refresh();
     };
@@ -265,7 +271,8 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
     };
     const fields = (spec ? spec.fields : []).map((f) => {
       const chosen = Logic.asList(chart.fields[f.id]);
-      const names = Logic.choicesFor(f, result, chosen);
+      const first = Logic.asList(chart.fields.y);
+      const names = Logic.choicesFor(f, result, chosen).filter((n) => f.id !== 'y2' || chosen.includes(n) || first.length !== 1 || n !== first[0]); // o eixo principal não fica vazio
       const blank = f.need ? t('Choose a column') : t('None');
       const label = el('span', { class: 'cl', text: f.label }, f.need ? [el('span', { class: 'need', text: '*', title: t('Required') })] : []);
       if (!f.many) return el('label', { class: 'cfield', 'data-field': f.id }, [label, select('f-' + f.id, names, chosen[0] ?? '', blank, (v) => setFields(f.id, v))]);
@@ -306,10 +313,16 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       input.value = options.bins ?? '';
       return el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: t('Number of bins') }), input]);
     });
-    const decimals = el('select', { 'data-k': 'o-decimals', 'data-option': 'decimals', onchange: () => setOption('decimals', decimals.value === '' ? undefined : Number(decimals.value)) }, [
-      el('option', { value: '', text: t('Auto') }), ...[0, 1, 2, 3, 4].map((n) => el('option', { value: n, text: n })),
-    ]);
-    decimals.value = options.decimals ?? '';
+    /** Prefixo, sufixo e casas decimais dos valores; `n` = '2' para os do eixo secundário. */
+    const format = (n, prefix, suffix) => {
+      const id = 'decimals' + n;
+      const decimals = el('select', { 'data-k': 'o-' + id, 'data-option': id, onchange: () => setOption(id, decimals.value === '' ? undefined : Number(decimals.value)) }, [
+        el('option', { value: '', text: t('Auto') }), ...[0, 1, 2, 3, 4].map((d) => el('option', { value: d, text: d })),
+      ]);
+      decimals.value = options[id] ?? '';
+      return el('div', { class: 'crow' }, [text('prefix' + n, t('Prefix'), prefix), text('suffix' + n, t('Suffix'), suffix), el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: t('Decimals') }), decimals])]);
+    };
+    const dual = spec?.fields.some((f) => f.id === 'y2') && Logic.asList(chart.fields.y2).length > 0;
     const title = el('input', { type: 'text', 'data-k': 'title', placeholder: spec ? spec.label : chart.type, oninput: () => { replace({ ...current(), title: title.value }, true); drawTabs(); if (current().type === 'kpi') void draw(); } });
     title.value = chart.title ?? '';
 
@@ -317,7 +330,8 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       types,
       el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: t('Title') }), title]),
       ...fields, ...extra,
-      el('div', { class: 'crow' }, [text('prefix', t('Prefix'), 'R$ '), text('suffix', t('Suffix'), '%'), el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: t('Decimals') }), decimals])]),
+      ...(dual ? [el('div', { class: 'chead', text: t('Y axis') })] : []), format('', 'R$ ', '%'),
+      ...(dual ? [el('div', { class: 'chead', text: t('Secondary Y axis') }), format('2', 'R$ ', '%')] : []),
     );
     if (keep) form.querySelector('[data-k="' + keep + '"]')?.focus();
   }

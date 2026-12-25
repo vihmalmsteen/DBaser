@@ -118,6 +118,42 @@ describe('preparo dos dados', () => {
     assert.equal(prep('line', { x: 'ano', y: ['v'] }, res([['ano', 'int'], ['v', 'int']], [[2025, 1], [2026, 2]])).axis, 'number');
     assert.equal(prep('line', { x: 'uf', y: ['total'] }, vendas).axis, 'category');
   });
+  it('linha com eixo secundário: as séries dele são lidas à direita, cada eixo com a escala, o nome e o formato dele', () => {
+    const r = res([['mes', 'text'], ['receita', 'numeric'], ['pedidos', 'int'], ['taxa', 'numeric']], [['jan', '120000.5', 300, '97.5'], ['fev', '180000', 320, '98.25'], ['mar', '150000', null, '99']]);
+    const f = { x: 'mes', y: ['receita'], y2: ['taxa'] };
+    const o = optionOf('line', f, r, { prefix: 'R$ ', suffix2: '%', decimals2: 1 });
+    assert.deepEqual(o.series.map((s: Any) => [s.name, s.yAxisIndex]), [['receita', undefined], ['taxa', 1]]);
+    const [left, right] = o.yAxis;
+    assert.deepEqual([left.axisLabel.formatter(200000), right.axisLabel.formatter(98)], ['R$ 200K', '98%']);
+    assert.deepEqual([left.position, right.position, right.splitLine.show, right.alignTicks], [undefined, 'right', false, true], 'um eixo só risca o fundo');
+    assert.deepEqual([left.scale, right.scale], [false, true], 'cada um decide se começa no zero pelos valores dele');
+    // o nome de cada eixo leva a cor da linha dele
+    assert.deepEqual([left.name, right.name], ['{k|━} receita', 'taxa {k|━}']);
+    assert.deepEqual([left, right].map((a) => a.nameTextStyle.rich.k.color), o.series.map((s: Any) => s.lineStyle.color));
+    assert.deepEqual(['receita', 'taxa'].map(o.legend.formatter), ['receita', 'taxa (right)']);
+    const tip = o.tooltip.formatter(o.series.map((s: Any) => ({ data: s.data[0], dataIndex: 0, seriesName: s.name, color: '#000' })));
+    assert.deepEqual(tip.rows.map((x: Any) => x.value), ['R$ 120,000.5', '97.5%']);
+    assert.equal(o.series[1].label.formatter({ data: o.series[1].data[1], seriesName: 'taxa' }), '98.3%');
+    // sem ele, nada muda; numa barra, ele não existe
+    assert.equal(Array.isArray(optionOf('line', { x: 'mes', y: ['receita'] }, r).yAxis), false);
+    assert.deepEqual(prep('bar', f, r).series.map((s: Any) => s.name), ['receita']);
+  });
+  it('eixo secundário com várias colunas, com legenda, com a mesma coluna nos dois, e com uma coluna que não existe mais', () => {
+    const r = res([['mes', 'text'], ['uf', 'text'], ['receita', 'int'], ['pedidos', 'int']], [['jan', 'SP', 10, 1], ['jan', 'RJ', 20, 2], ['fev', 'SP', 30, 3]]);
+    const o = optionOf('line', { x: 'mes', y: ['receita'], y2: ['pedidos'], series: 'uf' }, r);
+    assert.deepEqual(o.series.map((s: Any) => [s.name, s.yAxisIndex ?? 0]), [['SP · receita', 0], ['SP · pedidos', 1], ['RJ · receita', 0], ['RJ · pedidos', 1]]);
+    assert.deepEqual(o.yAxis.map((a: Any) => a.name), ['receita', 'pedidos'], 'duas linhas em cada eixo: o nome vai sem cor');
+    assert.equal(o.series[3].data[1].v, null);
+    const both = prep('line', { x: 'mes', y: ['receita', 'pedidos'], y2: ['pedidos'] }, res([['mes', 'text'], ['receita', 'int'], ['pedidos', 'int']], [['jan', 1, 2]]));
+    assert.deepEqual(both.series.map((s: Any) => [s.name, !!s.right]), [['receita', false], ['pedidos', false]]);
+    assert.equal(both.dual, undefined);
+    assert.match(prep('line', { x: 'mes', y: ['receita'], y2: ['sumiu'] }, r).message, /no longer has the column sumiu/);
+    assert.match(prep('line', { x: 'mes', y2: ['receita'] }, r).message, /Choose a column for: Y axis/);
+    // o tipo novo não tem o eixo: ele e o formato dele ficam para trás, e o arquivo guarda os dois na linha
+    const config = { id: 'a', type: 'line', fields: { x: 'mes', y: ['receita'], y2: ['pedidos'] }, options: { prefix: 'R$ ', suffix2: ' un', decimals2: 0 } };
+    assert.deepEqual(L.convert(config, 'bar', r), { id: 'a', type: 'bar', fields: { x: 'mes', y: ['receita'], series: 'uf' }, options: { prefix: 'R$ ' } });
+    assert.deepEqual(parseCharts([config]), [config]);
+  });
   it('datas à meia-noite perdem a hora no rótulo', () => {
     const r = res([['d', 'timestamp'], ['v', 'int']], [['2026-01-01 00:00:00', 1], ['2026-01-02 00:00:00', 2]]);
     assert.deepEqual(prep('bar', { x: 'd', y: ['v'] }, r).categories, ['2026-01-01', '2026-01-02']);

@@ -72,6 +72,7 @@
 #cform select.gone { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }
 .ccheck { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .ccheck input { margin: 0; accent-color: var(--vscode-button-background); }
+.chead { margin-bottom: -6px; font-weight: 600; }
 .crow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 #cfoot { flex: none; display: flex; gap: 6px; padding: 6px 12px; border-top: 1px solid var(--vscode-panel-border); }
 #cfoot .spacer { flex: 1; }

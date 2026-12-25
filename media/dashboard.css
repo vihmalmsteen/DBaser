@@ -33,11 +33,13 @@ input::placeholder { color: var(--vscode-input-placeholderForeground, var(--vsco
 .filter .fl { color: var(--vscode-descriptionForeground); }
 .filter .pick { height: 26px; min-width: 110px; max-width: 240px; justify-content: space-between; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 2px 6px 2px 8px; }
 .filter .pick.bad { border-color: var(--vscode-inputValidation-errorBorder, #be1100); }
-.filter .fv { overflow: hidden; text-overflow: ellipsis; }
+.filter .fv, dialog .fv { overflow: hidden; text-overflow: ellipsis; }
 .filter input[type="text"] { width: 130px; } .filter input[type="number"] { width: 90px; }
 .filter .clear, .filter .config, .card .more { padding: 3px; background: transparent; color: var(--vscode-foreground); opacity: .75; }
 .filter .clear:hover, .filter .config:hover, .card .more:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .25)); }
-#addfilter.wanted { box-shadow: inset 0 0 0 1px var(--vscode-editorWarning-foreground, #cca700); }
+.filter .req { color: var(--vscode-editorWarning-foreground, #cca700); }
+.filter .pick.pending, .filter input.pending { border-color: var(--vscode-editorWarning-foreground, #cca700); }
+#tools .wanted { box-shadow: inset 0 0 0 1px var(--vscode-editorWarning-foreground, #cca700); }
 .filter .unused { color: var(--vscode-editorWarning-foreground, #cca700); cursor: help; }
 body:not(.editing) .filter .config { display: none; }
 #updated { color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
@@ -137,10 +139,14 @@ dialog form, dialog .group { display: flex; flex-direction: column; gap: 11px; }
 .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .field > span { color: var(--vscode-descriptionForeground); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.check { display: flex; align-items: center; gap: 6px; } .check input { margin: 0; accent-color: var(--vscode-button-background); }
+.check { display: flex; align-items: center; gap: 6px; } .check input { margin: 0; flex: none; accent-color: var(--vscode-button-background); }
 .status { color: var(--vscode-descriptionForeground); min-height: 0; } .status:empty { display: none; } .status.bad { color: var(--vscode-errorForeground); }
 .help { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border-radius: 4px; line-height: 1.45; background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, .12)); }
 .help .code { display: flex; align-items: center; gap: 8px; } .help code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family, monospace); }
+.field .hint { font-size: .92em; }
+dialog .pick { height: 26px; justify-content: space-between; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 2px 6px; }
+dialog .choices { width: auto; margin-top: 2px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); }
+dialog .choices .opts { max-height: 150px; }
 .users { color: var(--vscode-descriptionForeground); }
 dialog .foot { display: flex; align-items: center; gap: 6px; }
 button.danger { background: transparent; color: var(--vscode-errorForeground); }

@@ -85,5 +85,8 @@
   const has = (values, v) => values.some((x) => same(x, v));
   const toggle = (values, v) => (has(values, v) ? values.filter((x) => !same(x, v)) : [...values, v]);
 
-  return { COLUMNS, minOf, sizeFor, overlap, compact, place, spotFor, stack, rowsOf, search, has, toggle, same };
+  /** As mesmas escolhas, em qualquer ordem. */
+  const sameChoices = (a, b) => a.length === b.length && a.every((v) => has(b, v));
+
+  return { COLUMNS, minOf, sizeFor, overlap, compact, place, spotFor, stack, rowsOf, search, has, toggle, same, sameChoices };
 });

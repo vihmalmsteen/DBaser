@@ -271,20 +271,35 @@ Tudo abaixo vale para o painel de resultados, para a aba de dados **e** para as 
 - **Arraste a borda direita do cabeçalho** para redimensionar a coluna (de 48 a 2400 px). A linha-guia acende ao passar o mouse; soltar a alça **não ordena** a coluna.
 - **Duplo clique na borda** ajusta a coluna ao conteúdo: o maior valor entre as linhas carregadas (até 3000), o nome (com a marca PK) e o tipo, até 1000 px.
 - **Arraste o cabeçalho** para mover a coluna: um fantasma segue o mouse e uma barra mostra onde ela vai cair (a grade rola sozinha perto das bordas). Menos de 5 px é só um clique (ordena).
-- **Botão direito no cabeçalho**: *Ordenar crescente/decrescente*, *Tirar a ordenação desta coluna*, *Ajustar esta coluna / todas ao conteúdo*, *Restaurar larguras automáticas*, *Restaurar a ordem das colunas* e *Copiar nome da coluna*.
+- **Botão direito no cabeçalho**: *Ordenar crescente/decrescente*, *Tirar a ordenação desta coluna*, *Filtrar esta coluna…*, *Limpar o filtro desta coluna*, *Ajustar esta coluna / todas ao conteúdo*, *Restaurar larguras automáticas*, *Restaurar a ordem das colunas* e *Copiar nome da coluna*.
 - Larguras e ordem **ficam enquanto as colunas forem as mesmas** (mesmos nomes e tipos, na mesma ordem): rodar a consulta de novo, ordenar, filtrar, paginar e recarregar a aba não as desfazem; outra consulta recomeça no automático. Valem só para o que está aberto (não ficam gravadas). **Copiar tudo**, copiar uma seleção e **Exportar** seguem a ordem das colunas que está na tela.
 
 ### Ordenar o resultado de uma consulta
 Clique no cabeçalho: crescente → decrescente → original; **Shift+clique** soma colunas (a segunda desempata a primeira). No resultado de uma consulta a ordenação é **feita aqui, nas linhas carregadas** (o banco não é consultado de novo); se o resultado foi cortado por `dbaser.maxRows`, o aviso lembra que a ordem vale só para essas linhas. Números comparam pelo **valor** (`9` antes de `10`, decimais e inteiros de 64 bits exatos), texto na ordem natural (`item 2` antes de `item 10`) e **NULL fica sempre no fim**, nos dois sentidos. Rodar a mesma consulta de novo mantém a ordenação. **Exportar** leva as linhas na ordem que está na tela. (Na aba de dados a ordenação continua no servidor.)
 
+### Filtrar por coluna
+Clique no **funil** no cabeçalho da coluna (ou botão direito no cabeçalho → **Filtrar esta coluna…**). Abre uma lista com os valores diferentes da coluna, quantas linhas têm cada um, e uma caixa para digitar.
+- **Digite** para reduzir a lista e a grade ao mesmo tempo. O texto pode ser uma expressão regular (`sao|bel`, `^2024-07`, `\d{5}`) ou texto simples; não diferencia maiúsculas, e `sao` também acha `São`.
+- **Desmarque** um valor para esconder as linhas dele.
+- **Limpar** desmarca tudo, e aí fica só o que você marcar. O texto passa a apenas procurar na lista, então dá para marcar valores achados em buscas diferentes. Sem nada marcado, aparecem todas as linhas. **Selecionar todos** marca o que está na lista.
+- **Teclado**: as setas andam na lista e **Enter** marca o valor destacado; sem nenhum destacado, **Enter** fecha a lista. **Esc** também fecha. O filtro continua valendo.
+- `NULL` e texto vazio aparecem na lista como qualquer outro valor.
+
+Filtros em várias colunas se somam, e cada lista só mostra os valores que sobraram dos outros. As colunas filtradas ficam com o funil preenchido, o contador mostra `12 de 200 linhas`, e **Limpar filtros** tira todos.
+
+O filtro vale para as linhas **carregadas**: o banco não é consultado de novo. Se o resultado foi cortado pelo limite, um aviso diz isso. Na aba de dados ele filtra a página atual; para a tabela toda, use o filtro acima da grade. Copiar, buscar, os totais da seleção e **Exportar** seguem o filtro. Rodar a mesma consulta de novo mantém os filtros; outra consulta começa sem eles. Com alterações não salvas, salve ou descarte antes de filtrar.
+
 ### Selecionar várias células
-**Arraste** o mouse, **Shift+clique**, **Shift+setas** ou **Ctrl+A**. A barra embaixo mostra a **contagem** (e quantas são nulas) e, se houver números, a **soma, média, mínimo e máximo** — com aritmética **exata** (inteiros de 64 bits e `numeric` não passam por ponto flutuante: `0.1 + 0.2` dá `0.3`). Só entram na conta números de verdade (colunas numéricas); o resto conta como célula. Clique num número da barra para copiá-lo. **Ctrl+C** copia a seleção como planilha (tabulação), no padrão que cola direto no Excel; as linhas escolhidas pelo **número** vão inteiras. As células copiadas **acendem por um instante** quando a cópia foi feita, também com **Copiar tudo**, **Copiar como** e no painel de valor. O menu de contexto também copia **com cabeçalhos**. Na aba de dados, **Delete** com um intervalo põe NULL em todas as células editáveis que aceitam NULL.
+**Arraste** o mouse, **Shift+clique** ou **Shift+setas**. Para selecionar tudo, clique no **canto superior esquerdo** da grade ou use **Ctrl+A**. A barra embaixo mostra a **contagem** (e quantas são nulas) e, se houver números, a **soma, média, mínimo e máximo** — com aritmética **exata** (inteiros de 64 bits e `numeric` não passam por ponto flutuante: `0.1 + 0.2` dá `0.3`). Só entram na conta números de verdade (colunas numéricas); o resto conta como célula. Clique num número da barra para copiá-lo. **Ctrl+C** copia a seleção como planilha (tabulação), no padrão que cola direto no Excel; as linhas escolhidas pelo **número** vão inteiras. As células copiadas **acendem por um instante** quando a cópia foi feita, também com **Copiar tudo**, **Copiar como** e no painel de valor. O menu de contexto também copia **com cabeçalhos**. Na aba de dados, **Delete** com um intervalo põe NULL em todas as células editáveis que aceitam NULL.
 
 ### Buscar nas células
 **Ctrl+F** (ou o botão **Buscar**) abre uma faixa de busca acima da grade: destaca todos os achados, mostra `3 de 12`, **Enter** / **Shift+Enter** vão para o seguinte/anterior (selecionando a célula), **Aa** diferencia maiúsculas, **.\*** usa expressão regular (inválida avisa sem quebrar), **Esc** fecha. Procura no **texto que aparece** nas linhas carregadas (na aba de dados, a página atual — para o resto use o filtro do servidor); inclui as alterações ainda não salvas e acha `NULL` pelo texto "NULL". Acompanha a ordenação e as edições.
 
 ### Painel de valor: a linha inteira, texto longo e JSON
-**Alt+Enter**, o botão **Valor**, o menu de contexto, ou **duplo clique** numa célula que não se edita (resultado de consulta, somente leitura) abrem um painel ao lado com **todas as colunas da linha selecionada** (nome, tipo e valor, na ordem da grade), que acompanha a seleção: clique numa célula ou no número da linha. A coluna selecionada fica destacada e mostra o valor **inteiro**; as outras, até 4 linhas. **Clique numa coluna do painel** para selecioná-la. Texto vem com quebras de linha e contagem de caracteres/linhas/bytes; **JSON** (objeto/array do banco, ou texto que é um documento JSON) vem **formatado e colorido** — e um texto JSON é reindentado **sem reler os números**, então `12345678901234567890` e `1.50` ficam como estão. **Quebrar** liga/desliga a quebra de linha; **Copiar valor** leva o da coluna selecionada como está e **Copiar formatado** o JSON indentado. Acima de 200 mil caracteres o painel mostra o começo com aviso (Copiar valor leva tudo). Num notebook, uma saída baixa cresce enquanto o painel está aberto. A divisória entre a grade e o painel arrasta.
+**Alt+Enter**, o botão **Valor**, o menu de contexto, ou **duplo clique** numa célula que não se edita (resultado de consulta, somente leitura) abrem um painel ao lado com **todas as colunas da linha selecionada** (nome, tipo e valor, na ordem da grade), que acompanha a seleção: clique numa célula ou no número da linha. A coluna selecionada fica destacada e mostra o valor **inteiro**; as outras, até 4 linhas. **Clique numa coluna do painel** para selecioná-la. Texto vem com quebras de linha e contagem de caracteres/linhas/bytes; **JSON** (objeto/array do banco, ou texto que é um documento JSON) vem **formatado e colorido** — e um texto JSON é reindentado **sem reler os números**, então `12345678901234567890` e `1.50` ficam como estão. **Copiar valor** leva o da coluna selecionada como está e **Copiar formatado** o JSON indentado. Acima de 200 mil caracteres o painel mostra o começo com aviso (Copiar valor leva tudo). Num notebook, uma saída baixa cresce enquanto o painel está aberto. A divisória entre a grade e o painel arrasta.
+
+O botão **JSON** mostra a linha inteira como um objeto JSON, com as colunas na ordem da grade e a selecionada destacada; **Copiar JSON** leva esse texto. O painel continua em JSON quando você muda de linha, até clicar no botão de novo.
+
 Na aba de dados, as colunas com alteração não salva têm um ponto, e **Editar** transforma o painel num editor de várias linhas para a coluna selecionada: **Ctrl+Enter** aplica, **Esc** desiste; o valor é validado pelo tipo da coluna (inteiro inválido, JSON inválido: a mensagem aparece no painel e o texto fica). JSON de coluna `json/jsonb` abre formatado e é gravado compacto; sem mexer no texto nada vira alteração.
 
 ### Quantas linhas trazer
@@ -294,7 +309,7 @@ O botão **Limite: 200 ▾** (ao lado do contador, na barra da grade) escolhe qu
 - **Escolher um limite grava a configuração e repete a consulta na hora**, só quando precisa: se o resultado já veio inteiro e o limite novo cabe, o banco nem é consultado. A consulta só é repetida se **apenas lê** (`SELECT`/`WITH` sem escrita, em bancos SQL). `INSERT … RETURNING`, DDL, Redis e MongoDB **nunca são repetidos**: o limite é gravado, um aviso explica, e ele vale na próxima execução. A repetição não entra no histórico.
 - **Todas as linhas** vai até `dbaser.allRowsLimit` (100 000 000): o mesmo máximo do "Outro valor…". Todas ficam na memória do VS Code e da grade, então em tabelas muito grandes o limite real é a memória disponível: diminua a configuração se um `SELECT *` sem `WHERE` puder esbarrar nisso. Se passar dele, o aviso diz que foi o teto e como mudar. Nas configurações, `dbaser.maxRows` = `0` significa "todas".
 - Na **aba de dados** o botão vira **Por página: 200 ▾** e muda o tamanho da página (`dbaser.previewRows`), recarregando a página 0 (e perguntando antes de descartar alterações pendentes). "Todas" = tudo numa página só, até o teto.
-- **Exportar** um resultado cortado pergunta se leva **só as linhas carregadas** ou **todas** (repete a consulta, na ordem original, até `dbaser.exportMaxRows`).
+- **Exportar** um resultado cortado pergunta se leva **só as linhas carregadas** ou **todas** (repete a consulta, na ordem original e sem os filtros das colunas, até `dbaser.exportMaxRows`).
 - Se o projeto (`.vscode/settings.json`) já define o valor, o botão grava lá: a configuração do projeto vence a do usuário, e gravar no usuário não mudaria nada.
 
 ### Copiar como e exportar só o que você escolheu
@@ -304,7 +319,7 @@ O botão **Limite: 200 ▾** (ao lado do contador, na barra da grade) escolhe qu
 |---|---|
 | **Células selecionadas (n)** | só o retângulo marcado, com as colunas que você marcou |
 | **Linhas selecionadas (n)** | as linhas **inteiras** onde há células marcadas — ou as que você escolheu pelo número da linha (Ctrl/Shift), mesmo salteadas |
-| **Todas as linhas (n)** | tudo o que está carregado (na aba de dados, a página atual; ao **exportar**, a pergunta de sempre: página ou tabela inteira) |
+| **Todas as linhas (n)** | tudo o que está carregado e passa nos filtros das colunas (na aba de dados, a página atual; ao **exportar**, a pergunta de sempre: página ou tabela inteira) |
 
 Sai **do jeito que está na tela**: colunas na ordem em que você as arrastou, resultado na ordem escolhida e, na aba de dados, com as alterações ainda não salvas. **Copiar como** põe o texto na área de transferência e avisa na barra de status (`3 linhas × 2 colunas copiadas como Markdown`); **Exportar** grava o mesmo texto num arquivo, só perguntando onde.
 
@@ -343,7 +358,7 @@ Um resultado de consulta é **editável** quando a consulta lê **uma tabela só
 ## Exportar
 
 Botão **Exportar…** (painel de resultados e abas de dados) ou o comando **DBaser: Exportar resultado**: **CSV**, **Excel (.xlsx)**, **Parquet**, **JSON** (indentado ou compacto), **Markdown**, **HTML** (simples ou estilizado), **XML**, **SQL INSERT** e **SQL IN**. Para exportar só uma parte (células ou linhas selecionadas) ou escolher o formato direto, use o menu de contexto: [Copiar como e exportar só o que você escolheu](#copiar-como-e-exportar-só-o-que-você-escolheu).
-- Na aba de dados você escolhe **a página atual** ou **todas as linhas** (com o filtro e a ordem atuais, até `dbaser.exportMaxRows` = 1 000 000, com aviso se cortar). No painel, exporta as linhas que estão lá; se o resultado foi cortado no limite (`dbaser.maxRows`) e o comando só lê, pergunta se leva **só as carregadas** ou **todas** (repete a consulta, até `dbaser.exportMaxRows`), e o aviso final diz quando saiu cortado. Sai **do jeito que está na tela**: colunas na ordem em que você as arrastou e, no painel, as linhas na ordem escolhida.
+- Na aba de dados você escolhe **a página atual** ou **todas as linhas** (com o filtro e a ordem atuais, até `dbaser.exportMaxRows` = 1 000 000, com aviso se cortar). No painel, exporta as linhas que estão lá; se o resultado foi cortado no limite (`dbaser.maxRows`) e o comando só lê, pergunta se leva **só as carregadas** ou **todas** (repete a consulta, até `dbaser.exportMaxRows`), e o aviso final diz quando saiu cortado. Sai **do jeito que está na tela**: colunas na ordem em que você as arrastou e, no painel, as linhas na ordem escolhida. Com [filtros nas colunas](#filtrar-por-coluna), só as linhas que passam neles vão para o arquivo e o aviso final diz quantas; **todas as linhas** ignora esses filtros.
 - **CSV**: RFC 4180 (aspas dobradas, quebras de linha preservadas, NULL vazio); marcado como UTF-8 (BOM) para o Excel mostrar os acentos certos (`dbaser.csv.bom` desliga a marca); separador em `dbaser.csv.delimiter` (`,` `;` ou tabulação). O Excel separa as colunas pelo separador da região do Windows: com vírgula decimal (português, alemão…) é o `;`, e um CSV com `,` abre numa coluna só.
 - **Parquet e Excel** passam pelo DuckDB embutido e **mantêm os tipos** (inteiro de 64 bits, decimal exato, booleano, data, timestamp). Se alguma coluna tiver um valor que não cabe no tipo declarado, só ela cai para texto — nunca vira NULL em silêncio. Excel precisa da extensão `excel` do DuckDB (baixada na primeira vez).
 - **JSON**: lista de objetos; inteiros de 64 bits e decimais continuam como texto (é como chegam, sem perda). Colunas repetidas ganham `_2`, `_3`.
@@ -501,7 +516,7 @@ Na tabela (ou view) A: **Selecionar para comparar dados**; na B: **Comparar dado
 
 ## Notebooks
 
-**Novo notebook** (o botão na linha da conexão, ou botão direito nela): arquivo `.dbnb` com células SQL (ou JavaScript do Mongo / comandos Redis, conforme a conexão) e de texto (markdown). Cada **conexão é um "kernel"** na lista do VS Code; a escolhida fica gravada no arquivo e é reescolhida ao abrir (por id, ou pelo nome se o arquivo veio de outra máquina). Uma célula com vários comandos mostra **uma saída por comando**, e cada saída é **a mesma grade do painel de resultados**: redimensionar e reordenar colunas, ordenar, buscar (Ctrl+F), painel de valor, totais da seleção, **Copiar tudo** / copiar como…, **Exportar…**, o botão **Limite** e, quando a consulta lê uma tabela com a chave primária, **edição e Salvar** (veja [Editar um resultado de consulta](#editar-um-resultado-de-consulta)). A saída abre **logo abaixo da célula que você acabou de executar**, com a altura das linhas (até um teto), e uma alça embaixo muda a altura. **Ctrl+Enter** (e o botão de executar da célula, **Shift+Enter**, *Executar tudo*) fazem a mesma coisa: executam a célula e mostram a grade embaixo dela, nunca no painel de baixo. Uma tabela HTML simples e uma cópia em texto (até `dbaser.notebookRows` linhas) ficam na saída como alternativas para quem não tem a grade (*Mudar a apresentação*). Erro vira saída de erro; as execuções entram no histórico. O arquivo guarda só o código (sem saídas).
+**Novo notebook** (o botão na linha da conexão, ou botão direito nela): arquivo `.dbnb` com células SQL (ou JavaScript do Mongo / comandos Redis, conforme a conexão) e de texto (markdown). Cada **conexão é um "kernel"** na lista do VS Code; a escolhida fica gravada no arquivo e é reescolhida ao abrir (por id, ou pelo nome se o arquivo veio de outra máquina). Uma célula com vários comandos mostra **uma saída por comando**, e cada saída é **a mesma grade do painel de resultados**: redimensionar e reordenar colunas, ordenar, filtrar por coluna, buscar (Ctrl+F), painel de valor, totais da seleção, **Copiar tudo** / copiar como…, **Exportar…**, o botão **Limite** e, quando a consulta lê uma tabela com a chave primária, **edição e Salvar** (veja [Editar um resultado de consulta](#editar-um-resultado-de-consulta)). A saída abre **logo abaixo da célula que você acabou de executar**, com a altura das linhas (até um teto), e uma alça embaixo muda a altura. **Ctrl+Enter** (e o botão de executar da célula, **Shift+Enter**, *Executar tudo*) fazem a mesma coisa: executam a célula e mostram a grade embaixo dela, nunca no painel de baixo. Uma tabela HTML simples e uma cópia em texto (até `dbaser.notebookRows` linhas) ficam na saída como alternativas para quem não tem a grade (*Mudar a apresentação*). Erro vira saída de erro; as execuções entram no histórico. O arquivo guarda só o código (sem saídas).
 
 ### Gráficos
 
@@ -510,7 +525,7 @@ Na tabela (ou view) A: **Selecionar para comparar dados**; na B: **Comparar dado
 | Tipo | Colunas | Opções |
 |---|---|---|
 | **Barras** | Eixo X, Eixo Y (uma ou mais), Legenda | Empilhadas, Horizontais, Mostrar valores |
-| **Linha** | Eixo X, Eixo Y (uma ou mais), Legenda | Mostrar valores |
+| **Linha** | Eixo X, Eixo Y (uma ou mais), Eixo Y secundário (uma ou mais), Legenda | Mostrar valores |
 | **Dispersão** | Eixo X, Eixo Y, Legenda, Tamanho | |
 | **KPI** | Valor, Comparar com (mostra a diferença em %) | Quanto menor, melhor |
 | **Rosca** | Categoria, Valor | |
@@ -520,6 +535,8 @@ Na tabela (ou view) A: **Selecionar para comparar dados**; na B: **Comparar dado
 | **Mapa de regiões** | Localidade, UF (para municípios), Valor | Tipo de localidade, Mesma quantidade em cada cor, Mostrar valores, Fundo de ruas |
 
 Todos os tipos também aceitam um título e, para os valores, prefixo, sufixo e número de casas decimais.
+
+**Duas escalas num gráfico de linha.** Ponha uma coluna no **Eixo Y secundário** quando os valores dela são muito menores ou maiores que os das outras, ou estão em outra unidade, como uma taxa em % ao lado da receita. A linha dela é lida do lado direito, com escala, prefixo, sufixo e casas decimais próprios, e a legenda a marca com *(direita)*. Cada coluna fica num eixo só: escolher num tira do outro. O ponto em que as duas linhas se cruzam depende só das escalas, então ele não quer dizer nada por si.
 
 **Quem trabalha é a consulta.** O gráfico desenha as linhas como vieram: ordene, agrupe e some no SQL (`GROUP BY`, `ORDER BY`). Nada é somado por você, a não ser as contagens do histograma e a fatia *Outros* de uma rosca com mais de 8 categorias. Para ter uma série por região, por exemplo, devolva uma linha por mês e região e escolha a região como **Legenda**.
 
@@ -595,6 +612,7 @@ Um painel (`.dbdash`) junta gráficos, tabelas e textos dos seus notebooks numa 
 - Arraste um cartão pelo título para mover, e pelas bordas ou pelo canto para mudar o tamanho. Os outros abrem espaço.
 - No teclado, selecione o título de um cartão: as setas movem, **Shift+setas** mudam o tamanho e **Delete** remove.
 - O menu `⋯` de um cartão renomeia, troca por outro gráfico ou pela tabela da mesma célula, ou remove.
+- **Alterar caminho do notebook…** aponta o painel para um notebook que foi [movido, renomeado ou copiado](#o-arquivo).
 
 Essas mudanças são edições do arquivo: **Ctrl+Z** desfaz e **Ctrl+S** salva. Numa janela estreita, os cartões ficam um embaixo do outro.
 
@@ -634,11 +652,14 @@ ORDER BY mes
 
 - O DBaser escreve o valor do jeito que o banco espera, com aspas quando precisa. Não ponha aspas em volta de `{{nome}}`, a não ser para montar um texto, como em `'%{{busca}}%'`.
 - Escolher um valor executa só as células que usam aquele filtro e as que dependem delas.
-- Um `{{nome}}` fora de `[[ ]]` é obrigatório: o cartão espera até um valor ser escolhido.
+- **Obrigatório**, na configuração do filtro, faz toda consulta que o usa esperar até um valor ser escolhido, mesmo que ele esteja dentro de `[[ ]]`. Use quando a consulta sem o filtro traria dados demais. O filtro ganha um `*`, e as consultas que não o usam são executadas normalmente.
+- Um `{{nome}}` fora de `[[ ]]` faz só aquela consulta esperar, mesmo que o filtro não seja obrigatório.
 - Um trecho com dois filtros só fica quando os dois têm valor. Para um período, escreva um trecho para cada data: `[[AND dia >= {{desde}}]] [[AND dia <= {{ate}}]]`.
 - Deixe o `WHERE` fora dos trechos, para que qualquer combinação de filtros forme uma consulta válida. Se a consulta não tem outra condição, comece com `WHERE 1 = 1`.
 - Numa lista, dá para mostrar uma coluna e filtrar por outra, como o nome e o id. Com uma escolha só, use `= {{produto}}`.
-- **Usar como padrão** grava no arquivo o que está escolhido agora, e o painel passa a abrir assim. As outras escolhas não vão para o arquivo.
+- **Valor padrão**, na configuração do filtro, já vem escolhido quando o painel abre. Com `Paid` como padrão de um filtro de status, a primeira execução já traz só as vendas pagas. A consulta continua precisando do trecho dela, como `[[AND status IN ({{status}})]]`. Sem valor padrão, o filtro abre vazio.
+- Quem abre o painel pode escolher outro valor, ou limpar o filtro para ver tudo. O botão **↩** do filtro volta ao padrão. Essas escolhas não vão para o arquivo: na próxima vez que o painel for aberto, vale o padrão de novo.
+- **Usar como padrão**, na edição, pega o que está escolhido agora em todos os filtros e faz disso o padrão deles, de uma vez.
 - No notebook nada está escolhido, então a célula é executada sem os trechos `[[ ]]`. A barra de status da célula mostra os filtros que ela usa.
 - Os filtros também funcionam em células do MongoDB (`[[, produto: { $in: [{{produto}}] }]]`) e do Redis. O código Python não lê os filtros, mas pode usar o resultado de uma célula SQL que lê.
 
@@ -663,7 +684,7 @@ Para nunca mais ser perguntado, escolha **Permitir sempre** no mesmo diálogo, o
 **Exportar…**, no topo do painel (ou **DBaser: Exportar painel para HTML…** na Paleta de Comandos), salva o painel como está na tela num arquivo HTML só. Ele abre em qualquer navegador, no computador ou no celular, sem VS Code, servidor nem internet.
 
 - A disposição e as cores são as do seu tema do VS Code: com um tema escuro, o arquivo sai escuro.
-- Os gráficos continuam respondendo ao mouse, as legendas ligam e desligam as séries, e os mapas aproximam e se movem. Nas tabelas dá para ordenar, buscar (**Ctrl+F**) e copiar. O botão no topo de um gráfico mostra os dados dele.
+- Os gráficos continuam respondendo ao mouse, as legendas ligam e desligam as séries, e os mapas aproximam e se movem. Nas tabelas dá para ordenar, filtrar por coluna, buscar (**Ctrl+F**) e copiar. O botão no topo de um gráfico mostra os dados dele.
 - Não há banco por trás do arquivo. Os filtros aparecem com os valores que estavam escolhidos, sem dar para trocar, e nada se atualiza: o topo mostra quando os dados foram lidos. Para mandar outra escolha, escolha e exporte de novo.
 - Se há consultas rodando, a exportação espera por elas. Os cartões sem resultado são listados e ficam de fora, se você concordar.
 - Os mapas usam os contornos embutidos, sem o fundo de ruas, que vem da internet.
@@ -672,7 +693,11 @@ Quem tiver o arquivo vê os dados que estão nele, inclusive as linhas que não 
 
 ### O arquivo
 
-O `.dbdash` é um JSON legível, feito para o controle de versão. Tem os cartões, as posições, os filtros e o intervalo, e nenhum dado nem consulta. O caminho de cada notebook é relativo à pasta do painel: ao mover, leve os dois juntos. Se um notebook ou uma célula não existe mais, o cartão avisa. **Abrir painel como texto**, no menu `⋯` do editor, mostra o JSON.
+O `.dbdash` é um JSON legível, feito para o controle de versão. Tem os cartões, as posições, os filtros e o intervalo, e nenhum dado nem consulta. **Abrir painel como texto**, no menu `⋯` do editor, mostra o JSON.
+
+O caminho de cada notebook é relativo à pasta do painel, então nada muda se você mover os dois juntos. Se só um deles mudar de lugar, os cartões dizem qual arquivo não foi encontrado. **Localizar o notebook…**, no cartão, ou **Alterar caminho do notebook…**, na edição, pergunta qual é o arquivo e atualiza de uma vez todos os cartões e filtros daquele notebook.
+
+As células são achadas pelo `id`, que continua o mesmo quando um notebook é movido, renomeado ou copiado. Se o arquivo escolhido não tiver alguma delas, o DBaser lista o que deixaria de funcionar antes de mudar qualquer coisa.
 
 Uma célula ganha um `id` fixo no notebook quando vai para um painel. Isso usa a versão 3 do formato do notebook, que versões antigas do DBaser se recusam a abrir.
 

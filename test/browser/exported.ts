@@ -29,7 +29,7 @@ const live = (over: S = {}): LiveDashboard => ({
     { id: 'c', show: 'text', source: '', x: 0, y: 8, w: 6, h: 3, text: '#', html: '<h1>Oi</h1><script>window.furo = 1</script><a href="https://a.b/">ok</a>' },
     { id: 'd', show: 'chart', source: 's2', x: 6, y: 8, w: 3, h: 4, config: { id: 'g2', type: 'kpi', title: 'Receita', fields: { value: 'soma' } } },
   ],
-  filters: [{ name: 'produto', label: 'Produto', type: 'list', selected: ['café', 'pão', 'leite', 'suco'], options: { items: [] } }, { name: 'uf', type: 'list', selected: [] }, { name: 'desde', label: 'Desde', type: 'date', selected: ['2026-01-02'] }],
+  filters: [{ name: 'produto', label: 'Produto', type: 'list', selected: ['café', 'pão', 'leite', 'suco'], options: { items: [] } }, { name: 'uf', type: 'list', selected: [] }, { name: 'ano', type: 'number', required: true, selected: [] }, { name: 'desde', label: 'Desde', type: 'date', selected: ['2026-01-02'] }],
   cells: { s1: { state: 'ok', at, truncated: true }, s2: { state: 'error', at } },
   results: new Map([['s1', vendas], ['s2', res([['soma', 'int']], [[65]])]]) as never,
   ...over,
@@ -54,7 +54,7 @@ describe('um painel exportado', { skip }, () => {
       await drawn(p);
       assert.equal(await p.page.title(), 'Vendas <2026>');
       assert.equal(await text(p, '#name'), 'Vendas <2026>');
-      assert.deepEqual(await p.page.locator('.filter').allInnerTexts().then((all: string[]) => all.map((x) => x.replace(/\s+/g, ' '))), ['Produto café, pão, leite +1', 'uf All', 'Desde 1/2/2026']);
+      assert.deepEqual(await p.page.locator('.filter').allInnerTexts().then((all: string[]) => all.map((x) => x.replace(/\s+/g, ' '))), ['Produto café, pão, leite +1', 'uf All', 'ano —', 'Desde 1/2/2026']);
       assert.equal(await p.page.locator('.filter .fv').first().getAttribute('title'), 'Produto\ncafé\npão\nleite\nsuco');
       assert.match(await text(p, '#updated'), /^Data from 12\/2[45]\/26, \d/);
       assert.deepEqual(await p.page.locator('.card .title').allInnerTexts(), ['Por mês', 'vendas', 'Text', 'Receita']);
@@ -98,7 +98,7 @@ describe('um painel exportado', { skip }, () => {
   it('a tabela ordena, busca, mostra o valor e copia; o que precisa da extensão não aparece no menu', () =>
     withFile(async (p) => {
       const cells = () => p.page.locator('.card[data-id="b"] #rows .cell:not(.rn)').allInnerTexts() as Promise<string[]>;
-      await p.page.locator('.card[data-id="b"] .hcell.sortable').last().click({ position: { x: 20, y: 10 } });
+      await p.page.locator('.card[data-id="b"] .hcell.sortable').last().click({ position: { x: 45, y: 10 } }); // à direita do funil
       await p.page.waitForTimeout(100);
       assert.deepEqual((await cells()).filter((_, i) => i % 3 === 2), ['5', '10', '20', '30']);
       const first = p.page.locator('.card[data-id="b"] #rows .cell:not(.rn)').nth(1);
@@ -118,6 +118,23 @@ describe('um painel exportado', { skip }, () => {
       await p.page.keyboard.type('café');
       await p.page.waitForTimeout(400);
       assert.match(await text(p, '.card[data-id="b"] #findcount'), /2/);
+    }));
+
+  it('a tabela filtra por coluna e uma faixa embaixo diz quantas linhas aparecem e tira o filtro (o cartão não tem a barra da grade)', () =>
+    withFile(async (p) => {
+      const card = p.page.locator('.card[data-id="b"]');
+      const rows = () => card.locator('#rows .cell.rn').count() as Promise<number>;
+      assert.deepEqual([await rows(), await card.locator('#filterbar').isVisible()], [4, false]);
+      await card.locator('.funnel').nth(1).click();
+      await p.page.keyboard.type('caf');
+      await p.page.waitForTimeout(250);
+      assert.deepEqual([await rows(), await card.locator('#filtercount').innerText()], [2, '2 of 4 rows']);
+      await p.page.keyboard.press('Enter');
+      assert.equal(await card.locator('.colfilter').count(), 0);
+      await card.locator('#filterclear').click();
+      assert.deepEqual([await rows(), await card.locator('#filterbar').isVisible()], [4, false]);
+      await card.locator('.hcell.rn').click();
+      assert.match(await card.locator('#selbar').innerText(), /^12 cells/);
     }));
 
   it('mapa: os contornos vão no arquivo, com o balão; sem os municípios, chegar perto não procura por eles', () => {

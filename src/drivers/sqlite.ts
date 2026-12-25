@@ -41,6 +41,9 @@ class SqliteDriver implements Driver {
   private seq = 0;
   private readonly pending = new Map<number, Pending>();
   private cancelling = false;
+  /** O processo cancelado ainda está saindo: resolve quando ele sair. */
+  private leaving?: Promise<void>;
+  private left?: () => void;
 
   constructor(private readonly config: ConnectionConfig) {}
 
@@ -94,10 +97,15 @@ class SqliteDriver implements Driver {
     return this.call('execute', [text, options.maxRows ?? DEFAULT_MAX_ROWS]);
   }
 
+  /** Termina quando o processo saiu, para o cancelamento nunca atingir a consulta seguinte. */
   async cancel(): Promise<void> {
-    if (!this.child || this.pending.size === 0) return;
-    this.cancelling = true;
-    this.child.kill();
+    if (!this.cancelling) {
+      if (!this.child || this.pending.size === 0) return;
+      this.cancelling = true;
+      this.leaving = new Promise((done) => (this.left = done));
+      this.child.kill();
+    }
+    await this.leaving;
   }
 
   previewQuery(ref: NodeRef, limit: number): string {
@@ -156,8 +164,9 @@ class SqliteDriver implements Driver {
   }
 
   /** Garante um filho vivo com o banco aberto (cria de novo depois de cancelamento ou queda). */
-  private ensureChild(): Promise<void> {
-    if (this.child?.connected) return Promise.resolve();
+  private async ensureChild(): Promise<void> {
+    if (this.cancelling) await this.leaving; // o processo que está saindo ainda aceita mensagens, e a consulta nova morreria com ele
+    if (this.child?.connected) return;
     this.starting ??= this.spawn().finally(() => {
       this.starting = undefined;
     });
@@ -187,6 +196,7 @@ class SqliteDriver implements Driver {
       this.child = undefined;
       const cancelled = this.cancelling;
       this.cancelling = false;
+      this.left?.();
       const error = new Error(
         cancelled
           ? `${t('Query canceled.')}${this.path === ':memory:' ? ` ${t('(In an in-memory database, the contents are discarded on cancel.)')}` : ''}`

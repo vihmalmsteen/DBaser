@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import * as vscode from 'vscode';
 import type { ConnectionManager } from '../core/connections';
-import { emptyDashboard, MIN_REFRESH, parseChoices, parseDashboard, parseFilter, parseInterval, serializeDashboard, type DashboardCard, type DashboardFile } from '../core/dashboard';
+import { emptyDashboard, MIN_REFRESH, optionsOf, parseChoices, parseDashboard, parseFilter, parseInterval, serializeDashboard, waitsForItself, withNotebook, type DashboardCard, type DashboardFile } from '../core/dashboard';
 import { emptyCards, exportHtml, exportState, librariesFor, themeCss, themeNames, type LiveCard, type LiveCell, type LiveDashboard } from '../core/dashboardExport';
 import { approvalOf } from '../core/dashboardPlan';
 import { num, t, tn } from '../core/i18n';
@@ -84,6 +84,10 @@ function piecesOf(cell: NotebookCell): Piece[] {
 const CHART_NAMES = (): Record<string, string> => ({
   bar: t('Bars'), line: t('Line'), scatter: t('Scatter'), kpi: t('KPI'), donut: t('Donut'), histogram: t('Histogram'), sankey: t('Sankey'), mapPoints: t('Point map'), mapRegions: t('Region map'),
 });
+
+/** Como chamar um cartão numa lista: o título que ele tem na tela. */
+const titleOf = (c: LiveCard): string =>
+  c.title || c.config?.title || c.name || (c.config && CHART_NAMES()[c.config.type]) || (c.show === 'text' ? t('Text') : c.show === 'chart' ? t('Chart') : t('Table'));
 
 /** Põe cartões no painel, cada um num lugar livre. */
 function withCards(file: DashboardFile, notebook: string, pieces: readonly (Piece & { cell: string })[]): DashboardFile {
@@ -272,24 +276,40 @@ export class Dashboards implements vscode.CustomTextEditorProvider, vscode.Dispo
     return open ? this.deps.notebooks.fileOf(open) : parseNotebook(new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)));
   }
 
-  /** O botão "Adicionar" do painel: um notebook, e o que dele vai para o painel. */
-  async pick(dashboard: vscode.Uri, file: DashboardFile): Promise<{ notebook: vscode.Uri; pieces: (Piece & { cell: string })[] } | undefined> {
-    const used = [...new Set(file.cards.map((c) => c.notebook))].map((p) => notebookUri(dashboard, p));
+  /** Os notebooks conhecidos: os de `first`, os abertos e os das pastas abertas. */
+  private notebooks(first: readonly vscode.Uri[] = []): Promise<vscode.Uri[]> {
     const open = vscode.workspace.notebookDocuments.filter((n) => n.notebookType === NOTEBOOK_TYPE && !n.isUntitled && !n.isClosed).map((n) => n.uri);
-    const known = await this.files('**/*.dbnb', [...used, ...open]);
-    let notebook: vscode.Uri | undefined = known.length === 1 ? known[0] : undefined;
-    if (!notebook) {
+    return this.files('**/*.dbnb', [...first, ...open]);
+  }
+
+  /** Pergunta qual notebook: um de `known`, ou outro arquivo. */
+  private async askNotebook(title: string, dashboard: vscode.Uri, known: readonly vscode.Uri[], where: (u: vscode.Uri) => string): Promise<vscode.Uri | undefined> {
+    if (known.length > 0) {
       type Item = vscode.QuickPickItem & { uri?: vscode.Uri };
       const items: Item[] = [
-        ...known.map((u) => ({ label: `$(notebook) ${basename(u.fsPath)}`, description: vscode.workspace.asRelativePath(vscode.Uri.joinPath(u, '..')), uri: u })),
-        ...(known.length > 0 ? [{ label: '', kind: vscode.QuickPickItemKind.Separator }] : []),
+        ...known.map((u) => ({ label: `$(notebook) ${basename(u.fsPath)}`, description: where(u), uri: u })),
+        { label: '', kind: vscode.QuickPickItemKind.Separator },
         { label: `$(folder-opened) ${t('Another file…')}` },
       ];
-      const pick = await vscode.window.showQuickPick(items, { title: t('Add from which notebook?') });
-      if (!pick) return undefined;
-      notebook = pick.uri ?? (await vscode.window.showOpenDialog({ title: t('Add from which notebook?'), filters: { [t('DBaser notebook')]: ['dbnb'] }, defaultUri: vscode.Uri.joinPath(dashboard, '..') }))?.[0];
-      if (!notebook) return undefined;
+      const pick = await vscode.window.showQuickPick(items, { title, matchOnDescription: true });
+      if (!pick || pick.uri) return pick?.uri;
     }
+    return (await vscode.window.showOpenDialog({ title, filters: { [t('DBaser notebook')]: ['dbnb'] }, defaultUri: vscode.Uri.joinPath(dashboard, '..') }))?.[0];
+  }
+
+  /** Qual arquivo passa a ser o notebook `old` de um painel: os de mesmo nome primeiro (ele mudou de pasta). */
+  async replacement(dashboard: vscode.Uri, old: vscode.Uri): Promise<vscode.Uri | undefined> {
+    const name = basename(old.path);
+    const same = (u: vscode.Uri) => Number(basename(u.path).toLowerCase() === name.toLowerCase());
+    const known = (await this.notebooks()).filter((u) => u.toString() !== old.toString()).sort((a, b) => same(b) - same(a));
+    return this.askNotebook(t('Which file takes the place of {0}?', name), dashboard, known, (u) => pathFrom(dashboard, u));
+  }
+
+  /** O botão "Adicionar" do painel: um notebook, e o que dele vai para o painel. */
+  async pick(dashboard: vscode.Uri, file: DashboardFile): Promise<{ notebook: vscode.Uri; pieces: (Piece & { cell: string })[] } | undefined> {
+    const known = await this.notebooks([...new Set(file.cards.map((c) => c.notebook))].map((p) => notebookUri(dashboard, p)));
+    const notebook = known.length === 1 ? known[0] : await this.askNotebook(t('Add from which notebook?'), dashboard, known, (u) => vscode.workspace.asRelativePath(vscode.Uri.joinPath(u, '..')));
+    if (!notebook) return undefined;
     const path = pathFrom(dashboard, notebook);
     const cells = (await this.readNotebook(notebook)).cells;
     const items = cells.flatMap((cell, index) =>
@@ -425,7 +445,9 @@ export class DashboardPanel implements vscode.Disposable {
       const was = JSON.stringify(this.selected.get(name) ?? []);
       if (!this.touched.has(name)) this.selected.set(name, f.default ?? []);
       else if (f.type !== 'list' || !f.multiple) this.selected.set(name, (this.selected.get(name) ?? []).slice(0, 1));
-      if (!old || was !== JSON.stringify(this.selected.get(name) ?? [])) altered.push(name);
+      const now = this.selected.get(name) ?? [];
+      // sem nada escolhido, passar a ser obrigatório (ou deixar de ser) muda o que roda
+      if (!old || was !== JSON.stringify(now) || (now.length === 0 && !!old.required !== !!f.required)) altered.push(name);
     }
     for (const f of before.filters) if (!known.has(f.name.toLowerCase())) altered.push(f.name.toLowerCase());
     await this.run.use(this.file, this.selected);
@@ -538,7 +560,7 @@ export class DashboardPanel implements vscode.Disposable {
       const problem = info.problem ?? (c.show === 'chart' && info.charts && !chart ? t('This chart is no longer in the notebook {0}.', info.notebook) : undefined);
       cards.push({
         ...c, source: cellId(c.notebook, c.cell), file: info.notebook, ...(info.name ? { name: info.name } : {}), filters: info.filters,
-        ...(problem ? { problem } : {}), ...(chart ? { config: chart } : {}), ...(c.show !== 'text' ? { charts: info.charts ?? [] } : {}), ...(info.text !== undefined ? { text: info.text, html: await this.markdown(info.text) } : {}),
+        ...(problem ? { problem } : {}), ...(info.absent ? { absent: true } : {}), ...(chart ? { config: chart } : {}), ...(c.show !== 'text' ? { charts: info.charts ?? [] } : {}), ...(info.text !== undefined ? { text: info.text, html: await this.markdown(info.text) } : {}),
       });
     }
     return cards;
@@ -614,6 +636,8 @@ export class DashboardPanel implements vscode.Disposable {
           return await this.interval(m.seconds);
         case 'add':
           return await this.add();
+        case 'notebook':
+          return await this.relink(m.path);
         case 'allow':
           return await this.allow(m.id);
         case 'allowAll':
@@ -634,6 +658,8 @@ export class DashboardPanel implements vscode.Disposable {
           return this.looked?.(m);
         case 'filter:cells':
           return this.send({ type: 'filter:cells', cells: this.run.choices() });
+        case 'filter:options':
+          return await this.offer(m);
         case 'filter:probe':
           return await this.probe(m);
         case 'filter:save':
@@ -723,6 +749,51 @@ export class DashboardPanel implements vscode.Disposable {
     if (!this.isFile || this.problem) return;
     const picked = await this.owner.pick(this.document.uri, this.file);
     if (picked) await this.edit((f) => withCards(f, pathFrom(this.document.uri, picked.notebook), picked.pieces));
+  }
+
+  /** Um notebook do painel mudou de lugar ou de nome, ou é outro agora: os cartões e os filtros dele passam a apontar para o arquivo escolhido. */
+  private async relink(path: unknown): Promise<void> {
+    if (!this.isFile || this.problem) return;
+    const here = this.document.uri;
+    const key = (p: string) => notebookUri(here, p).toString();
+    const used = new Map<string, { path: string; cards: number; filters: number }>();
+    const count = (p: string, what: 'cards' | 'filters') => {
+      const one = used.get(key(p)) ?? { path: p, cards: 0, filters: 0 };
+      one[what]++;
+      used.set(key(p), one);
+    };
+    for (const c of this.file.cards) count(c.notebook, 'cards');
+    for (const f of this.file.filters) if (f.from) count(f.from.notebook, 'filters');
+    let old = typeof path === 'string' ? used.get(key(path)) : used.size === 1 ? [...used.values()][0] : undefined;
+    if (!old && used.size > 0) {
+      const items = [...used.values()].map((u) => {
+        const absent = this.run.info(u.path, '').absent;
+        const parts = [...(u.cards > 0 ? [tn('{0} card', '{0} cards', u.cards)] : []), ...(u.filters > 0 ? [tn('{0} filter', '{0} filters', u.filters)] : []), ...(absent ? [t('file not found')] : [])];
+        return { label: `$(${absent ? 'warning' : 'notebook'}) ${basename(u.path)}`, description: u.path, detail: parts.join(' · '), used: u };
+      });
+      old = (await vscode.window.showQuickPick(items, { title: t('Change the path of which notebook?'), matchOnDescription: true }))?.used;
+    }
+    if (!old) return;
+    const from = key(old.path);
+    const target = await this.owner.replacement(here, notebookUri(here, old.path));
+    if (!target || target.toString() === from) return;
+    // as células são achadas pelo id: o mesmo arquivo em outra pasta (ou uma cópia) tem todas; um notebook diferente, nenhuma
+    const cells = new Map((await this.owner.readNotebook(target)).cells.flatMap((c) => (c.id ? [[c.id, c] as const] : [])));
+    const lost = [
+      ...(await this.cards()).filter((c) => key(c.notebook) === from && (!cells.has(c.cell) || (c.show === 'chart' && !cells.get(c.cell)!.charts?.some((x) => x.id === c.chart)))).map(titleOf),
+      ...this.file.filters.filter((f) => f.from && key(f.from.notebook) === from && !cells.has(f.from.cell)).map((f) => t('Filter {0}', f.label ?? f.name)),
+    ];
+    const to = pathFrom(here, target);
+    if (lost.length > 0) {
+      const change = t('Change Anyway');
+      const detail = [
+        [...lost.slice(0, ASKS_SHOWN).map((name) => `• ${name}`), ...(lost.length > ASKS_SHOWN ? [tn('and {0} more', 'and {0} more', lost.length - ASKS_SHOWN)] : [])].join('\n'),
+        t('A dashboard finds each cell by an id that is kept when the notebook is moved, renamed or copied. A notebook written separately does not have them.'),
+      ].join('\n\n');
+      if ((await vscode.window.showWarningMessage(t('{0} does not have the cells of these items, which would stop working:', to), { modal: true, detail }, change)) !== change) return;
+    }
+    await this.edit((f) => withNotebook(f, (p) => key(p) === from, to));
+    vscode.window.setStatusBarMessage(t('The dashboard now uses {0}.', to), 6000);
   }
 
   /** Tudo o que espera a pessoa permitir, uma vez cada célula (a mesma pode estar em vários cartões). */
@@ -821,7 +892,7 @@ export class DashboardPanel implements vscode.Disposable {
     }
     if (empty.length > 0) {
       const go = t('Export Without Them');
-      const names = empty.map((c) => `• ${c.title || c.config?.title || c.name || (c.config && CHART_NAMES()[c.config.type]) || (c.show === 'text' ? t('Text') : t('Table'))}`);
+      const names = empty.map((c) => `• ${titleOf(c)}`);
       const detail = [names.slice(0, ASKS_SHOWN).join('\n'), ...(names.length > ASKS_SHOWN ? [tn('and {0} more', 'and {0} more', names.length - ASKS_SHOWN)] : [])].join('\n');
       if ((await vscode.window.showWarningMessage(tn('{0} card has no result to export.', '{0} cards have no result to export.', empty.length), { modal: true, detail }, go)) !== go) return undefined;
     }
@@ -872,8 +943,16 @@ export class DashboardPanel implements vscode.Disposable {
   private async probe(m: Record<string, unknown>): Promise<void> {
     if (typeof m.notebook !== 'string' || typeof m.index !== 'number') return;
     const cell = this.run.choices().find((c) => c.notebook === m.notebook && c.index === m.index);
-    const got = await this.run.columnsOf(m.notebook, m.index);
-    this.send({ type: 'filter:columns', notebook: m.notebook, index: m.index, ...(cell?.cell ? { cell: cell.cell } : {}), ...got });
+    const got = await this.run.probe(m.notebook, m.index);
+    this.send({ type: 'filter:columns', notebook: m.notebook, index: m.index, ...(cell?.cell ? { cell: cell.cell } : {}), ...('problem' in got ? got : { columns: got.columns.map(({ name, type }) => ({ name, type })) }) });
+  }
+
+  /** As opções que o filtro teria com a célula e as colunas que estão no formulário, para escolher o valor padrão. */
+  private async offer(m: Record<string, unknown>): Promise<void> {
+    if (typeof m.notebook !== 'string' || typeof m.index !== 'number' || typeof m.value !== 'string') return;
+    const rows = await this.run.probe(m.notebook, m.index);
+    const got = 'problem' in rows ? rows : optionsOf({ value: m.value, ...(typeof m.text === 'string' && m.text ? { text: m.text } : {}) }, rows);
+    this.send({ type: 'filter:options', notebook: m.notebook, index: m.index, value: m.value, text: m.text, ...('problem' in got ? { items: [], problem: got.problem } : { items: got.items }) });
   }
 
   private async saveFilter(m: Record<string, unknown>): Promise<void> {
@@ -886,13 +965,19 @@ export class DashboardPanel implements vscode.Disposable {
     }
     const filter = parseFilter(raw);
     const old = typeof m.original === 'string' ? m.original : undefined;
-    const clash = !('problem' in filter) && this.file.filters.some((f) => f.name !== old && f.name.toLowerCase() === filter.name.toLowerCase());
-    if ('problem' in filter || clash) {
-      this.send({ type: 'filter:problem', message: 'problem' in filter ? filter.problem : t('There is already a filter named {0}.', filter.name) });
-      return;
+    const others = this.file.filters.filter((f) => f.name !== old);
+    const refuse = (message: string) => this.send({ type: 'filter:problem', message });
+    if ('problem' in filter) return refuse(filter.problem);
+    if (others.some((f) => f.name.toLowerCase() === filter.name.toLowerCase())) return refuse(t('There is already a filter named {0}.', filter.name));
+    if (waitsForItself(filter, others, (ref) => this.run.info(ref.notebook, ref.cell).filters)) {
+      return refuse(t('The query with the options of {0} also uses {0}: as a required filter, it would wait for itself. Choose another cell for the options, or turn off "Required".', filter.name));
     }
+    // o valor padrão mudou: já vale, para a pessoa ver o painel como ele vai abrir
+    const was = this.file.filters.find((f) => f.name === old)?.default ?? [];
+    const reset = JSON.stringify(was) !== JSON.stringify(filter.default ?? []);
+    if (reset) this.touched.delete(filter.name.toLowerCase());
     await this.edit((f) => ({ ...f, filters: f.filters.some((x) => x.name === old) ? f.filters.map((x) => (x.name === old ? filter : x)) : [...f.filters, filter] }));
-    this.send({ type: 'filter:saved' });
+    this.send({ type: 'filter:saved', ...(reset ? { reset: filter.name } : {}) });
   }
 
   // ---- o que a grade e os gráficos de um cartão pedem ----

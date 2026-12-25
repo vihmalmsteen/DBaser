@@ -28,6 +28,8 @@ export type PanelMessage =
       /** O comando executado: vai junto de um resultado sem tabela (INSERT, UPDATE, DELETE, DDL...) para a grade mostrá-lo embaixo da mensagem. */
       sql?: string;
       keepScroll?: boolean;
+      /** Outro comando que não o do último resultado: a grade tira os filtros das colunas (esconderiam linhas dele). `ResultsView.post` diz. */
+      fresh?: boolean;
       notice?: string;
       noticeLevel?: 'info' | 'warn';
     }
@@ -62,6 +64,8 @@ export class ResultsView implements vscode.WebviewViewProvider {
   onRelation?: (message: Record<string, unknown>) => Promise<unknown>;
   /** De onde veio o resultado mostrado (conexão e comando): o SQL INSERT precisa do banco e da tabela. */
   source?: { connectionId: string; sql: string };
+  /** A origem do último resultado, mesmo depois de "executando" ou de um erro (`source` só vale com um resultado na tela). */
+  private lastSource?: { connectionId: string; sql: string };
   /** O que a grade pode editar no resultado mostrado (a gravação precisa dele para traduzir os nomes das colunas). */
   edit?: ResultEdit;
   /** As chaves estrangeiras das linhas mostradas (na ordem em que a grade as recebeu). */
@@ -140,6 +144,11 @@ export class ResultsView implements vscode.WebviewViewProvider {
   }
 
   async post(message: PanelMessage, source?: { connectionId: string; sql: string }): Promise<void> {
+    if (message.type === 'result') {
+      const same = source !== undefined && this.lastSource?.connectionId === source.connectionId && this.lastSource.sql === source.sql;
+      if (!same) message = { ...message, fresh: true };
+      this.lastSource = source;
+    }
     this.last = message;
     this.source = message.type === 'result' ? source : undefined;
     this.edit = message.type === 'result' ? message.edit : undefined;
