@@ -1,0 +1,14 @@
+[
+  { "ID": 1, "Salary": 98000, "EffectiveDate": "2025-01-01" },
+  { "ID": 1, "Salary": 112000, "EffectiveDate": "2026-07-01" },
+  { "ID": 2, "Salary": 84000, "EffectiveDate": "2025-03-01" },
+  { "ID": 3, "Salary": 118000, "EffectiveDate": "2025-01-01" },
+  { "ID": 3, "Salary": 126000, "EffectiveDate": "2026-01-01" },
+  { "ID": 4, "Salary": 105000, "EffectiveDate": "2025-06-01" },
+  { "ID": 4, "Salary": 109000, "EffectiveDate": "2026-06-01" },
+  { "ID": 5, "Salary": 96000, "EffectiveDate": "2026-12-01" },
+  { "ID": 6, "Salary": 88000, "EffectiveDate": "2026-12-01" },
+  { "ID": 101, "Salary": 115000, "EffectiveDate": "2026-02-01" },
+  { "ID": 102, "Salary": 92000, "EffectiveDate": "2026-04-01" },
+  { "ID": 103, "Salary": 99000, "EffectiveDate": "2026-09-01" }
+]

@@ -35,8 +35,9 @@ describe('out/vendor', () => {
   it('gráficos: o ECharts fica em out/vendor/echarts.js, que a saída do notebook só busca quando há um gráfico para desenhar', async () => {
     const renderer = read('out/notebookRenderer.js');
     assert.match(renderer, /new URL\(`\.\/vendor\/\$\{name\}\.js`, ?import\.meta\.url\)/);
-    assert.ok(renderer.length < 400_000, `o renderizador tem ${renderer.length} bytes: o ECharts entrou nele?`);
+    assert.ok(renderer.length < 500_000, `o renderizador tem ${renderer.length} bytes: uma biblioteca entrou nele?`);
     const lib = read('out/vendor/echarts.js');
+    assert.deepEqual([lib, renderer, read('out/dashboard.js')].map((code) => code.includes('__ec_inner_')), [true, false, false], 'um nome interno do ECharts: só no arquivo dele');
     assert.ok(lib.length > 300_000 && lib.length < 900_000, `echarts.js tem ${lib.length} bytes: só as partes usadas deviam entrar`);
     assert.match(read('out/third-party-notices.txt'), /Apache ECharts/i);
   });
@@ -115,7 +116,7 @@ describe('vsce ls', () => {
     assert.ok(js.length <= 100, `${js.length} arquivos .js no pacote`);
     assert.ok(files.includes('out/vendor/databricks-sql.js') && files.includes('out/vendor/duckdb-node-api.js'));
     assert.ok(files.includes('out/vendor/mcp-sdk.js'));
-    assert.ok(files.includes('out/vendor/notices.json') && files.includes('out/vendor/echarts.js') && files.includes('media/chart.css') && files.includes('media/chartlogic.js'));
+    assert.ok(files.includes('out/vendor/notices.json') && files.includes('out/vendor/echarts.js') && files.includes('media/chart.css') && files.includes('media/chartlogic.js') && files.includes('media/pivotlogic.js'));
     for (const f of ['leaflet', 'atlas', 'cities']) assert.ok(files.includes(`out/vendor/${f}.js`), f);
     // só o que é da extensão (python/ = o kernel que as células Python do pipeline executam): nada de .venv, notas pessoais
     // (*.kanban.md), saídas de testes manuais ou pacotes antigos

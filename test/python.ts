@@ -1,11 +1,13 @@
 // O processo Python das células de notebook (python/dbaser_kernel.py) com o Python desta máquina. Sem Python, pula.
 // DBASER_TEST_PYTHON=<executável> escolhe o interpretador (ex.: um venv com pandas + pyarrow, para testar o caminho em Parquet).
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { findPython, PythonKernel, type CellHandlers, type TablePayload } from '../src/core/pythonKernel';
+import { envName, launcherPaths, listPythons, probePython, samePython, venvsIn } from '../src/core/pythonEnvs';
+import { findPython, PythonKernel, type CellHandlers, type PyName, type TablePayload } from '../src/core/pythonKernel';
 
 const script = resolve(__dirname, '..', 'python', 'dbaser_kernel.py');
 const candidates = process.env.DBASER_TEST_PYTHON ? [[process.env.DBASER_TEST_PYTHON]] : process.platform === 'win32' ? [['py', '-3'], ['python']] : [['python3'], ['python']];
@@ -205,6 +207,48 @@ describe('Python das células (dbaser_kernel.py)', async () => {
     assert.deepEqual(inj.objects, []);
   });
 
+  it('nó que a célula muda com o mesmo nome (`fresh`): vem de novo a cada execução, e a resposta diz o que foi trocado', { skip }, async () => {
+    const grow = kernel.info.pandas ? 'vendas = pd.concat([vendas, vendas.head(1)])' : 'vendas = list(vendas) + list(vendas)[:1]';
+    const code = `${kernel.info.pandas ? 'import pandas as pd\n' : ''}${grow}\nprint(len(vendas))`;
+    for (const time of [1, 2, 3]) {
+      const { h, got } = handlers(async () => VENDAS);
+      const r = await kernel.execute({ code, name: 'cresce', nodes: { vendas: 70 }, fresh: ['vendas'] }, h);
+      assert.deepEqual([r.ok, got.stdout, r.injected], [true, '3\n', ['vendas']], `execução ${time}: ${JSON.stringify(r.error)}`);
+      assert.ok(r.objects!.some((o) => o.name === 'vendas' && o.rows === 3));
+    }
+    // quem só lê, na mesma versão, usa a variável que está lá; e uma célula que falha também diz o que trocou
+    const read = handlers();
+    assert.deepEqual([(await kernel.execute({ code: 'print(len(vendas))', name: 'le', nodes: { vendas: 70 } }, read.h)).injected, read.got.stdout], [[], '3\n']);
+    const broken = await kernel.execute({ code: 'vendas = vendas + naoexiste', name: 'falha', nodes: { vendas: 70 }, fresh: ['vendas'] }, handlers(async () => VENDAS).h);
+    assert.deepEqual([broken.ok, broken.injected], [false, ['vendas']]);
+  });
+
+  it('dbaser.table() e dbaser.write() de um nome que é variável daqui: a célula está rodando, então o próprio Python manda a tabela', { skip }, async () => {
+    const { h, got } = handlers(async (method, params) => (method === 'table' || !params.table ? { format: 'variable', missing: 'não há' } : { rows: 2 }));
+    const r = await run('minha = [{"a": 1}, {"a": 2}]\nprint(len(dbaser.table("minha")), dbaser.write("minha", file="x.csv")["rows"])', h);
+    assert.deepEqual([r.ok, got.stdout], [true, '2 2\n'], JSON.stringify(r.error));
+    assert.deepEqual(got.rpcs.map(([m, p]) => [m, p.node, !!p.table]), [['table', undefined, false], ['write', 'minha', false], ['write', 'minha', true]]);
+    const none = await run('dbaser.table("nenhuma")', handlers(async () => ({ format: 'variable', missing: 'não há' })).h);
+    assert.deepEqual([none.ok, none.error?.message], [false, 'não há']);
+  });
+
+  it('as colunas como ficam no DuckDB, com o tipo: índice com significado, nomes repetidos, só as primeiras linhas', { skip }, async () => {
+    const schema = async (code: string) => {
+      const r = await kernel.execute({ code, name: 'df_10', auto: true, nodes: {} }, handlers().h);
+      assert.equal(r.ok, true, JSON.stringify(r.error));
+      return r.objects![0]!.schema!.map((c) => [c.name, c.type]);
+    };
+    assert.deepEqual(await schema('esq = [{"n": 1, "x": None, "s": "a"}, {"n": 2, "x": 1.5, "s": None}]'), [['n', 'BIGINT'], ['x', 'DOUBLE'], ['s', 'VARCHAR']]);
+    if (!kernel.info.pandas) return;
+    await run('import pandas as pd', handlers().h);
+    assert.deepEqual(await schema('esq = pd.DataFrame({"g": ["a", "b"], "v": [1.5, 2.0], "d": pd.to_datetime(["2026-01-01", "2026-01-02"]).as_unit("us")}).set_index("g")'), [['g', 'VARCHAR'], ['v', 'DOUBLE'], ['d', 'TIMESTAMP']]);
+    assert.deepEqual(await schema('esq = pd.DataFrame([[1, True]], columns=["a", "A"])'), [['a', 'BIGINT'], ['A_2', 'BOOLEAN']]);
+    assert.deepEqual(await schema('esq = pd.DataFrame({"a": range(3)}).a'), [['a', 'BIGINT']], 'Series');
+    // sem como descrever (o índice repete uma coluna): a célula roda assim mesmo
+    const odd = await kernel.execute({ code: 'esq = pd.DataFrame({"a": [1]}, index=pd.Index([5], name="a"))', name: 'df_11', auto: true, nodes: {} }, handlers().h);
+    assert.deepEqual([odd.ok, odd.objects![0]!.columns, odd.objects![0]!.schema], [true, ['a'], null]);
+  });
+
   it('pedidos entre execuções: exportar uma tabela, renomear e apagar a variável; recusa com célula rodando', { skip }, async () => {
     await run('tab_x = [{"a": 1}, {"a": 2}]', handlers().h);
     const out = (await kernel.op('export', 'tab_x')) as TablePayload;
@@ -219,6 +263,53 @@ describe('Python das células (dbaser_kernel.py)', async () => {
     const pending = run('import time\ntime.sleep(0.5)', handlers().h);
     await assert.rejects(kernel.op('export', 'df_9'), /running a cell/);
     await pending;
+  });
+
+  it('autocomplete: o que uma célula importou e definiu, e o que há dentro de um módulo ou objeto, sem executar propriedades', { skip }, async () => {
+    await run(
+      [
+        'import os.path as osp, json as js',
+        'class Loja:',
+        '    imposto = 0.1',
+        '    lida = 0',
+        '    def vender(self): pass',
+        '    @staticmethod',
+        '    def nova(): pass',
+        '    @property',
+        '    def total(self):',
+        '        Loja.lida += 1',
+        '        return Loja()',
+        '    def __getattr__(self, name):',
+        '        Loja.lida += 1',
+        '        raise AttributeError(name)',
+        'loja = Loja()',
+        'loja.dona = "Ana"',
+        '_interno = 1',
+      ].join('\n'),
+      handlers().h,
+    );
+    const complete = async (path: string) => new Map(((await kernel.op('complete', path)) as PyName[]).map((n) => [n.name, n]));
+    const top = await complete('');
+    assert.deepEqual(
+      ['js', 'osp', 'Loja', 'loja', 'dbaser'].map((n) => top.get(n)?.kind),
+      ['module', 'module', 'class', 'variable', 'module'],
+    );
+    assert.equal(top.get('loja')?.type, 'Loja');
+    assert.equal(top.has('_interno'), false);
+    assert.equal((await complete('js')).get('dumps')?.kind, 'function');
+    assert.equal((await complete('js.decoder')).get('JSONDecoder')?.kind, 'class');
+    const inside = await complete('loja');
+    assert.deepEqual(
+      ['vender', 'nova', 'imposto', 'dona', 'total'].map((n) => inside.get(n)?.kind),
+      ['function', 'function', 'variable', 'variable', 'property'],
+    );
+    assert.equal((await complete('loja.dona')).get('upper')?.kind, 'function');
+    // `loja.total` é uma propriedade: o que há dentro dela só se saberia executando
+    assert.equal((await complete('loja.total')).size, 0);
+    assert.equal((await complete('nao_existe')).size, 0);
+    const after = handlers();
+    await run('print(Loja.lida)', after.h);
+    assert.equal(after.got.stdout, '0\n');
   });
 
   it('dbaser.sql e dbaser.save passam pela extensão; erro da extensão vira exceção no Python', { skip }, async () => {
@@ -284,7 +375,50 @@ describe('Python das células (dbaser_kernel.py)', async () => {
     }
   });
 
-  it('findPython: sem candidato que funcione, a mensagem diz qual configuração usar', async () => {
-    await assert.rejects(findPython([['dbaser-nao-existe-python']], 3000), /dbaser\.python\.path/);
+  it('findPython: sem candidato que funcione, a mensagem diz onde escolher outro', async () => {
+    await assert.rejects(findPython([['dbaser-nao-existe-python']], 3000), /Select Python Interpreter/);
+  });
+});
+
+describe('os Pythons deste computador (pythonEnvs)', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'dbaser-envs-'));
+  after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 50, retryDelay: 200 }));
+
+  it('py -0p: os caminhos de cada versão, com espaço no nome e a marca da padrão', () => {
+    const out = ' -V:3.14 *        C:\\Users\\ana maria\\Python314\\python.exe\r\n -V:3.12          C:\\Python312\\python.exe\r\n -V:Astral/x      \r\n';
+    assert.deepEqual(launcherPaths(out), ['C:\\Users\\ana maria\\Python314\\python.exe', 'C:\\Python312\\python.exe']);
+    assert.deepEqual(launcherPaths('No installed Pythons found!'), []);
+  });
+
+  it('pasta sem ambiente, pasta que não existe e pyvenv.cfg sem Python: nada', () => {
+    mkdirSync(join(tmp, 'vazio'));
+    mkdirSync(join(tmp, 'quebrado'));
+    writeFileSync(join(tmp, 'quebrado', 'pyvenv.cfg'), '');
+    assert.deepEqual(venvsIn([tmp, join(tmp, 'nao-existe')]), []);
+  });
+
+  it('acha o ambiente virtual do projeto, diz a versão e o nome dele, e não o repete', async (ctx) => {
+    const python = await findPython(candidates).catch(() => undefined);
+    if (!python) return ctx.skip('sem Python nesta máquina');
+    const [cmd, ...args] = python.command;
+    execFileSync(cmd!, [...args, '-m', 'venv', '--without-pip', join(tmp, '.meu-env')]);
+    const [found, ...others] = venvsIn([tmp, tmp]);
+    assert.ok(found && existsSync(found));
+    assert.equal(others.length, 0);
+    assert.equal(envName(found), '.meu-env');
+    const env = await probePython([found]);
+    assert.deepEqual({ ...env, version: /^3\.\d+\.\d+$/.test(env?.version ?? '') }, { executable: found, version: true, name: '.meu-env', pandas: false, pyarrow: false });
+    const list = await listPythons([[found], ['dbaser-nao-existe-python'], python.command, [found], python.command]);
+    assert.equal(list.filter((e) => samePython(e.executable, found)).length, 1);
+    assert.equal(list.length, 2, JSON.stringify(list));
+    // o que o processo das células diz ser é o mesmo que a lista mostra (é assim que se sabe se ele precisa ser trocado)
+    const kernel = await PythonKernel.start({ command: [found], script, cwd: tmp, tmpDir: tmp });
+    assert.ok(samePython(kernel.info.executable, found), `${kernel.info.executable} ${found}`);
+    assert.ok(!samePython(kernel.info.executable, list.find((e) => e.name !== '.meu-env')!.executable));
+    await kernel.kill();
+  });
+
+  it('um executável que não é Python não entra', async () => {
+    assert.equal(await probePython([process.execPath], 5000), undefined);
   });
 });

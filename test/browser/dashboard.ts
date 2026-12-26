@@ -208,6 +208,37 @@ describe('a página do painel', { skip }, () => {
       assert.equal((await p.sent('limit')).length, 1);
     }));
 
+  it('tabela dinâmica num cartão: resultado cortado pede para carregar tudo; com todas as linhas, soma, copia e fica onde estava ao atualizar', () =>
+    withPage(async (p) => {
+      const config = { id: 'g1', type: 'pivot', title: 'Resumo', fields: { rows: ['mes'], values: ['total'] }, measures: [{ column: 'total', scale: 'all' }] };
+      const cards = [card('a', 'chart', 'c1', [0, 0, 6, 5], { chart: 'g1', config })];
+      const cells = (truncated: boolean) => ({ [src('c1')]: { state: 'ok', has: true, at: 1766577600000, ms: 5, truncated } });
+      await p.send({ ...DATA, result: res(ROWS, COLS, true) });
+      await p.send(dash({ cards, cells: cells(true) }));
+      let a = cardOf(await p.state(), 'a');
+      assert.deepEqual([a.chart, a.empty], [false, 'The query has more rows than the 3 that were read, so the totals would be wrong.Load allShow anyway']);
+      await p.page.locator('.card[data-id="a"] #cempty button', { hasText: 'Load all' }).click();
+      assert.deepEqual((await p.sent('card')).at(-1), { type: 'card', id: 'a', message: { type: 'allRows', dirty: false } });
+      const many = Array.from({ length: 300 }, (_, i) => ['m' + String(i % 60).padStart(2, '0'), i]);
+      await p.send({ ...DATA, result: res(many), limit: { rows: 1e8, all: true } });
+      await p.send(dash({ cards, cells: cells(false) }));
+      a = cardOf(await p.state(), 'a');
+      assert.deepEqual([a.chart, a.pivot.length, a.pivot[0], a.pivot[1], a.pivot.at(-1)], [true, 62, ['mes', 'total'], ['m00', '600'], ['Total', '44,850']]);
+      assert.equal(p.requests.some((r) => r.includes('echarts')), false, 'não precisa da biblioteca de gráficos');
+      // a tabela rola dentro do cartão, com os títulos e os totais à vista
+      const scroller = p.page.locator('.card[data-id="a"] .ps');
+      await scroller.evaluate((e: S) => { e.scrollTop = 500; });
+      const at = () => scroller.evaluate((e: S) => { return [e.scrollTop, Math.round(e.querySelector('thead').getBoundingClientRect().top - e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().top + e.clientHeight - e.querySelector('tfoot').getBoundingClientRect().bottom)]; });
+      assert.deepEqual(await at(), [500, 0, 0]);
+      await p.page.locator('.card[data-id="a"] .pcopy').click();
+      const copied = (await p.sent('card')).at(-1)!.message as S;
+      assert.deepEqual([copied.type, (copied.text as string).split('\n').length], ['copy', 62]);
+      await p.send({ ...DATA, result: res(many.map(([m, n]) => [m, Number(n) + 1])), limit: { rows: 1e8, all: true } });
+      await p.send(dash({ cards, cells: cells(false) }));
+      a = cardOf(await p.state(), 'a');
+      assert.deepEqual([a.pivot.at(-1), (await at())[0]], [['Total', '45,150'], 500]);
+    }));
+
   it('o menu: ver os dados do gráfico, exportar, e (editando) trocar o gráfico', () =>
     withPage(async (p) => {
       await show(p);

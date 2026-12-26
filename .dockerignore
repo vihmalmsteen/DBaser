@@ -8,3 +8,5 @@ saidas
 *.vsix
 *.kanban.md
 dev-local
+demos
+.venv

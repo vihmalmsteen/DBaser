@@ -4,3 +4,8 @@ out/
 .vscode-test/
 *.rec.gif
 dev-local/*
+.venv
+__pycache__
+demos/data/scripts/outputs/*
+demos/data/dashboards/exports/*
+.vscode/settings.json

@@ -82,7 +82,7 @@ function piecesOf(cell: NotebookCell): Piece[] {
 }
 
 const CHART_NAMES = (): Record<string, string> => ({
-  bar: t('Bars'), line: t('Line'), scatter: t('Scatter'), kpi: t('KPI'), donut: t('Donut'), histogram: t('Histogram'), sankey: t('Sankey'), mapPoints: t('Point map'), mapRegions: t('Region map'),
+  bar: t('Bars'), line: t('Line'), scatter: t('Scatter'), kpi: t('KPI'), donut: t('Donut'), histogram: t('Histogram'), sankey: t('Sankey'), mapPoints: t('Point map'), mapRegions: t('Region map'), pivot: t('Pivot table'),
 });
 
 /** Como chamar um cartão numa lista: o título que ele tem na tela. */
@@ -1011,6 +1011,9 @@ export class DashboardPanel implements vscode.Disposable {
         return this.owner.deps.exporter.exportPanel(inner.view, typeof inner.format === 'string' ? (inner.format as FileFormat) : undefined, this.surface(card));
       case 'pref':
         setGridPref(inner as { key?: unknown; value?: unknown });
+        return;
+      case 'allRows':
+        this.run.loadAll(card.notebook, card.cell);
         return;
       case 'streets':
         if (await this.owner.deps.streets.ask()) reply({ type: 'map', ...mapPrefs() });

@@ -80,7 +80,7 @@ describe('o que vai no arquivo', () => {
 
   it('só as bibliotecas de que os cartões precisam; um mapa vai sem o fundo de ruas', () => {
     const of = (cities: boolean, ...types: string[]) => librariesFor(exportState(live(types.map((type, i) => card('c' + i, { show: 'chart', config: chart(type, { value: 'total' }) })))), cities);
-    assert.deepEqual(of(true, 'kpi'), []);
+    assert.deepEqual(of(true, 'kpi', 'pivot'), []);
     assert.deepEqual(librariesFor(exportState(live([card('a')])), true), []);
     assert.deepEqual(of(true, 'kpi', 'bar'), ['echarts']);
     assert.deepEqual(of(false, 'mapRegions'), ['leaflet', 'atlas']);

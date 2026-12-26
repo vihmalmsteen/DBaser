@@ -21,7 +21,7 @@ export interface WriteSpec {
   from?: { value: string; start: number; end: number };
   /** A tabela de destino: as partes sem aspas (`esquema`, `tabela`), como foi escrita e onde está o valor no texto. */
   table?: { parts: string[]; text: string; start: number; end: number };
-  /** Ou um arquivo (`file:`): o caminho como foi escrito (sem aspas), relativo à pasta do notebook, e onde está no texto. */
+  /** Ou um arquivo (`file:`): o caminho como foi escrito (sem aspas), relativo à pasta do notebook ou `${workspaceFolder}/...`, e onde está no texto. */
   file?: { text: string; start: number; end: number; format: FileFormat };
   /** Padrão: `append` numa tabela, `overwrite` num arquivo. */
   mode: WriteMode;

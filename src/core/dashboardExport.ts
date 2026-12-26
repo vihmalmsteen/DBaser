@@ -132,7 +132,7 @@ export function exportState(d: LiveDashboard): ExportState {
 export function librariesFor(state: ExportState, cities: boolean): string[] {
   const types = state.dashboard.cards.flatMap((c) => (c.config ? [c.config.type] : []));
   const map = types.some((type) => type.startsWith('map'));
-  return [...(types.some((type) => type !== 'kpi' && !type.startsWith('map')) ? ['echarts'] : []), ...(map ? ['leaflet', 'atlas', ...(cities ? ['cities'] : [])] : [])];
+  return [...(types.some((type) => type !== 'kpi' && type !== 'pivot' && !type.startsWith('map')) ? ['echarts'] : []), ...(map ? ['leaflet', 'atlas', ...(cities ? ['cities'] : [])] : [])];
 }
 
 /** As variáveis de cor e letra do VS Code que a página usa. */

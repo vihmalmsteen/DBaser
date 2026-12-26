@@ -5,12 +5,14 @@
 // A configuração de um gráfico (guardada na célula, dentro do .dbnb):
 //   { id, type, title?, fields: { x: 'mes', y: ['total'], series: 'uf' }, options?: { stacked: true, prefix: 'R$ ' } }
 // Os campos apontam para COLUNAS do resultado, pelo nome. Ordenar, agrupar e somar é da consulta: aqui nada é somado por conta própria
-// (as duas exceções são contar as faixas do histograma e juntar as fatias menores da rosca em "Outros").
+// (as exceções são contar as faixas do histograma, juntar as fatias menores da rosca em "Outros" e a tabela dinâmica, que existe para isso e
+// fica em media/pivotlogic.js).
 //
 // Carregado como <script> (window.ChartLogic) ou por require/bundler (module.exports), como gridlogic.js.
 (function (root) {
   const I18n = root.I18n || require('./i18n.js');
   const G = root.GridLogic || require('./gridlogic.js');
+  const Pivot = root.PivotLogic || require('./pivotlogic.js');
   const { t, tn, num } = I18n;
 
   // ---- cores -----------------------------------------------------------------------------------------------------------------
@@ -49,7 +51,7 @@
   const MAP_TALL = 440; // um mapa precisa de mais altura que um gráfico de eixos
 
   // ---- tipos e campos --------------------------------------------------------------------------------------------------------
-  const TYPES = ['bar', 'line', 'scatter', 'kpi', 'donut', 'histogram', 'sankey', 'mapPoints', 'mapRegions'];
+  const TYPES = ['bar', 'line', 'scatter', 'kpi', 'donut', 'histogram', 'sankey', 'mapPoints', 'mapRegions', 'pivot'];
 
   /**
    * O que cada tipo pede. `need`: obrigatório; `many`: aceita várias colunas; `number`: só coluna de números; `scale`: número ou data; `coord`: coordenada.
@@ -84,6 +86,11 @@
         label: t('Region map'),
         fields: [{ id: 'region', label: t('Region'), need: true }, { id: 'state', label: t('State (for cities)') }, { id: 'value', label: t('Value'), need: true, number: true }],
         options: ['level', 'quantiles', 'labels', 'streets'],
+      };
+      case 'pivot': return {
+        label: t('Pivot table'),
+        fields: [{ id: 'rows', label: t('Rows'), need: true, many: true }, { id: 'columns', label: t('Columns') }, { id: 'values', label: t('Values'), need: true, many: true }],
+        options: ['noRowTotals', 'noColumnTotals', 'order', 'allRows'],
       };
       default: return undefined;
     }
@@ -193,6 +200,15 @@
       put('region', region);
       if (city) put('state', state);
       put('value', measures.find((c) => c !== region && c !== state));
+    } else if (type === 'pivot') {
+      const periods = [...times, ...numbers.filter(isPeriod)];
+      const row = texts[0] || periods[0];
+      if (row) out.rows = [row.name];
+      // nas colunas, de preferência os períodos, e só o que cabe numa tabela que se lê
+      const few = (c) => { const i = columnIndex(result, c.name); return new Set(result.rows.map((r) => String(r[i]))).size <= 40; };
+      put('columns', [...periods, ...texts].find((c) => c !== row && few(c)));
+      const value = measures.find((c) => c !== row && c.name !== out.columns);
+      if (value) out.values = [value.name];
     }
     return out;
   }
@@ -220,7 +236,7 @@
   const ROLES = {
     bar: { dim: 'x', measure: 'y', split: 'series' }, line: { dim: 'x', measure: 'y', split: 'series' }, scatter: { dim: 'x', measure: 'y', split: 'series' },
     kpi: { measure: 'value' }, donut: { dim: 'category', measure: 'value' }, histogram: { measure: 'column' }, sankey: { dim: 'source', split: 'target', measure: 'value' },
-    mapPoints: { dim: 'label', split: 'series', measure: 'size' }, mapRegions: { dim: 'region', measure: 'value' },
+    mapPoints: { dim: 'label', split: 'series', measure: 'size' }, mapRegions: { dim: 'region', measure: 'value' }, pivot: { dim: 'rows', split: 'columns', measure: 'values' },
   };
   const FORMAT_KEYS = ['prefix', 'suffix', 'decimals'];
 
@@ -237,12 +253,17 @@
       let had = role && from[role] ? asList((config.fields || {})[from[role]]) : [];
       // só leva o que serve no campo novo (a dispersão não aceita texto no X)
       had = had.filter((n) => { const k = kinds.get(n); return !k || ((!f.number || k.numeric) && (!f.coord || k.coord) && (!f.scale || k.numeric || k.kind === 'time')); });
-      const value = had.length > 0 ? had : asList(guess[f.id]);
+      const value = had.length > 0 ? [...new Set(had)] : asList(guess[f.id]);
       if (value.length > 0) fields[f.id] = f.many ? value : value[0];
     }
-    const options = {};
-    for (const k of [...FORMAT_KEYS, ...spec.options]) if (config.options && config.options[k] !== undefined) options[k] = config.options[k];
-    return { id: config.id, type, ...(config.title ? { title: config.title } : {}), fields, ...(Object.keys(options).length > 0 ? { options } : {}) };
+    // o formato dos números vai junto; na tabela dinâmica ele é de cada valor
+    const format = {}, options = {};
+    const had = config.type === 'pivot' ? Pivot.measuresOf(config)[0] || {} : config.options || {};
+    for (const k of FORMAT_KEYS) if (had[k] !== undefined) format[k] = had[k];
+    if (type !== 'pivot') Object.assign(options, format);
+    for (const k of spec.options) if (config.options && config.options[k] !== undefined) options[k] = config.options[k];
+    const measures = type === 'pivot' && Object.keys(format).length > 0 ? asList(fields.values).map((column) => ({ column, ...format })) : [];
+    return { id: config.id, type, ...(config.title ? { title: config.title } : {}), fields, ...(Object.keys(options).length > 0 ? { options } : {}), ...(measures.length > 0 ? { measures } : {}) };
   }
 
   /** As colunas que um campo aceita, para a lista de escolha (o que já está escolhido continua na lista, mesmo que não sirva mais). */
@@ -368,9 +389,10 @@
 
   /**
    * Os dados do gráfico, prontos para desenhar: `{ ok: true, kind, notices, ... }`, ou `{ ok: false, message }` com o que falta.
-   * `result` = `{ columns: [{name, type}], rows, truncated }`, na ordem em que a consulta devolveu.
+   * `result` = `{ columns: [{name, type}], rows, truncated }`, na ordem em que a consulta devolveu. `partial: true` = uma tabela dinâmica de um
+   * resultado cortado, com os totais errados sem parecer: quem desenha oferece carregar tudo, ou mostrar assim mesmo (`env.anyway`).
    */
-  function prepare(config, result) {
+  function prepare(config, result, env) {
     const spec = specOf(config.type);
     if (!spec) return problem(t('This version of DBaser does not know the chart type "{0}".', config.type));
     const fields = config.fields || {};
@@ -380,16 +402,26 @@
     if (gone.length > 0) return problem(tn('The result no longer has the column {1}.', 'The result no longer has the columns {1}.', gone.length, gone.join(', ')));
     if (result.rows.length === 0) return problem(t('The query returned no rows.'));
 
+    const pivot = config.type === 'pivot';
+    if (pivot && result.truncated && !(env && env.anyway)) {
+      const count = num(result.rows.length);
+      return { ...problem(env && env.all
+        ? t('The query has more rows than the {0} that DBaser reads at most, so the totals would be wrong. Add them up in the query.', count)
+        : t('The query has more rows than the {0} that were read, so the totals would be wrong.', count)), partial: true };
+    }
     const notices = [];
-    if (result.truncated && config.type !== 'kpi') notices.push(t('Partial chart: only the first {0} rows were read. Raise the limit to read them all.', num(result.rows.length)));
+    if (result.truncated && pivot) notices.push(t('Partial table: only the first {0} rows were added up.', num(result.rows.length)));
+    else if (result.truncated && config.type !== 'kpi') notices.push(t('Partial chart: only the first {0} rows were read. Raise the limit to read them all.', num(result.rows.length)));
     const at = (id) => { const n = asList(fields[id])[0]; return n === undefined ? -1 : columnIndex(result, n); };
     const ctx = { config, result, rows: result.rows, notices, at, name: (i) => result.columns[i].name, many: (id) => asList(fields[id]).map((n) => columnIndex(result, n)) };
-    const model = { bar: xyModel, line: xyModel, scatter: scatterModel, kpi: kpiModel, donut: donutModel, histogram: histogramModel, sankey: sankeyModel, mapPoints: pointsModel, mapRegions: regionsModel }[config.type](ctx);
+    const model = { bar: xyModel, line: xyModel, scatter: scatterModel, kpi: kpiModel, donut: donutModel, histogram: histogramModel, sankey: sankeyModel, mapPoints: pointsModel, mapRegions: regionsModel, pivot: (c) => Pivot.pivotModel(c, tools) }[config.type](ctx);
     return model.ok === false ? { ...model, notices: [] } : { ok: true, type: config.type, notices, ...model };
   }
 
   const notNumbers = (n, name) => tn('{1} value of {2} is not a number and was left out.', '{1} values of {2} are not numbers and were left out.', n, num(n), name);
   const noNumbers = (name) => problem(t('Column {0} has no numbers.', name));
+  /** O que media/pivotlogic.js usa daqui. */
+  const tools = { columnIndex, numberOf, timeOf, fraction, labelsOf, formatOf, notNumbers, noNumbers, isNumericType: G.isNumericType };
 
   /** Barras e linha. No eixo de categorias, `series[i].data` acompanha `categories`; no de datas ou números, cada ponto leva o seu `x`. */
   function xyModel({ config, result, rows, notices, at, name, many }) {
@@ -927,6 +959,7 @@
 
   const api = {
     TYPES, specOf, asList, numberOf, coordOf, timeOf, describeColumns, columnIndex, suggest, suggestType, suggestFields, convert, choicesFor, labelOf, formatOf, prepare, histogramBins, findLoop, timeTicks, timeAxis, wheelZoom, buildOption, colorAt, inkOn, pointRadius, capRows, newId,
+    parseMeasures: Pivot.parseMeasures, measuresOf: Pivot.measuresOf, calcOf: (measure, result) => Pivot.calcOf(measure, result, tools),
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ChartLogic = api;

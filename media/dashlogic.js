@@ -10,7 +10,7 @@
   /** O menor tamanho em que cada tipo de cartão ainda se lê. */
   const MIN = { chart: [2, 3], table: [2, 3], text: [2, 1] };
   /** O tamanho com que um cartão entra no painel, pelo que ele mostra. */
-  const SIZES = { kpi: [3, 4], donut: [4, 8], table: [6, 8], text: [12, 2], sankey: [12, 11], mapPoints: [6, 11], mapRegions: [6, 11] };
+  const SIZES = { kpi: [3, 4], donut: [4, 8], table: [6, 8], text: [12, 2], sankey: [12, 11], mapPoints: [6, 11], mapRegions: [6, 11], pivot: [12, 10] };
 
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   const minOf = (show) => MIN[show] || MIN.chart;

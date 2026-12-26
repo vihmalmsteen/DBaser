@@ -1,6 +1,8 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { t } from './i18n';
 import { NODE_NAME } from './notebook';
+import { pythonBindings, pythonDefinitions } from './pythonSource';
+import { splitStatements } from './sql';
 import { tokenize, type Token } from './sqlContext';
 import { parseWriteCell } from './tableWrite';
 import type { QueryResult } from './types';
@@ -135,38 +137,20 @@ export function pythonReferences(code: string, names: Iterable<string>): string[
 }
 
 /**
- * Os nomes que uma célula Python define no nível de cima (atribuição, `def`, `class`, `import`, `for`, `with ... as`): outra célula
- * Python que os use depende desta (as variáveis vivem no mesmo processo). É uma leitura do texto, não do Python: serve ao grafo e a
- * "executar com o que vem antes".
+ * Os nomes (de `names`) que uma célula Python usa de fora. Um nome que ela mesma define antes de usar não conta: em
+ * `df = pd.read_csv(...)` seguido de `df`, o `df` é dela, mesmo que outra célula tenha um nó com esse nome; em `df = df.dropna()` conta.
  */
-export function pythonDefinitions(code: string): string[] {
-  const names = new Set<string>();
-  const add = (list: string) => {
-    for (const part of list.split(',')) {
-      const name = part.trim().replace(/^\*/, '').replace(/[()[\]]/g, '').trim();
-      if (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)) names.add(name);
-    }
+export function pythonReads(code: string, names: Iterable<string>): string[] {
+  const first = new Map<string, { start: number; end: number; targets: [number, number][] }>();
+  for (const b of pythonBindings(code)) for (const n of b.names) if (!first.has(n)) first.set(n, b);
+  const outside = (s: NameSpan): boolean => {
+    const own = first.get(s.name);
+    if (!own) return true;
+    // `dbaser.table("vendas")` pede o nó do pipeline, qualquer que seja a variável; outra string igual ao nome (`df["vendas"]`) é só texto
+    if (s.quoted) return /\btable\(\s*[rRuUbB]{0,2}["']{1,3}$/.test(code.slice(0, s.start));
+    return s.start < own.end && !own.targets.some(([a, z]) => s.start >= a && s.end <= z);
   };
-  let inString: string | undefined;
-  for (const line of code.split(/\r?\n/)) {
-    // linhas dentro de uma string de várias linhas não definem nada
-    const triples = line.match(/"""|'''/g) ?? [];
-    if (inString) {
-      if (triples.includes(inString as never)) inString = undefined;
-      continue;
-    }
-    if (triples.length % 2 === 1) inString = triples[0];
-    if (/^\s/.test(line) || line.startsWith('#')) continue; // só o nível de cima
-    let m: RegExpMatchArray | null;
-    if ((m = line.match(/^(?:async\s+)?(?:def|class)\s+([\p{L}_][\p{L}\p{N}_]*)/u))) names.add(m[1]!);
-    else if ((m = line.match(/^import\s+(.+)$/))) for (const part of m[1]!.split(',')) add(part.includes(' as ') ? part.split(' as ')[1]! : part.split('.')[0]!);
-    else if ((m = line.match(/^from\s+\S+\s+import\s+\(?(.+?)\)?\s*$/)))
-      for (const part of m[1]!.split(',')) add(part.includes(' as ') ? part.split(' as ')[1]! : part);
-    else if ((m = line.match(/^for\s+(.+?)\s+in\s/))) add(m[1]!);
-    else if ((m = line.match(/^with\s.*\sas\s+([\p{L}_][\p{L}\p{N}_]*)\s*:/u))) names.add(m[1]!);
-    else if ((m = line.match(/^([\p{L}_][\p{L}\p{N}_ ,()[\]*]*?)\s*(?::[^=]+)?(?:[-+*/%&|^@]|\/\/|\*\*|>>|<<)?=(?!=)/u))) add(m[1]!);
-  }
-  return [...names];
+  return [...new Set(pythonSpans(code, names).filter(outside).map((s) => s.name))];
 }
 
 const QUERY_START = new Set(['SELECT', 'WITH', 'FROM', 'VALUES', 'TABLE', 'PIVOT', 'UNPIVOT']);
@@ -187,6 +171,44 @@ export function isMaterializable(statement: string): boolean {
 /** `CREATE OR REPLACE TABLE "nó" AS <consulta>` (o `;` do fim, se houver, sai). */
 export function materializeSql(name: string, statement: string): string {
   return `CREATE OR REPLACE TABLE ${quoteIdent(name)} AS ${statement.trim().replace(/;\s*$/, '')}`;
+}
+
+/** A pasta do projeto no começo de um caminho, como nas configurações do VS Code. */
+export const WORKSPACE_FOLDER = '${workspaceFolder}';
+const FROM_WORKSPACE = /^\$\{workspaceFolder\}(?=$|[\\/])/;
+
+/**
+ * O arquivo de um caminho escrito numa célula: `${workspaceFolder}/...` parte da pasta do projeto; relativo, da pasta do notebook
+ * (`baseDir`). `undefined`: a pasta de que ele parte não existe (notebook não salvo, nenhuma pasta aberta).
+ */
+export function resolvePath(path: string, baseDir: string | undefined, workspace: string | undefined): string | undefined {
+  if (FROM_WORKSPACE.test(path)) return workspace && resolve(workspace, `.${path.slice(WORKSPACE_FOLDER.length)}`);
+  if (isAbsolute(path)) return path;
+  return baseDir && resolve(baseDir, path);
+}
+
+/** Como escrever um arquivo numa célula, para o notebook funcionar em outro computador: a partir do projeto, da pasta do notebook, ou inteiro. */
+export function portablePath(file: string, baseDir: string | undefined, workspace: string | undefined): string {
+  const inside = (dir: string | undefined): string | undefined => {
+    const rel = dir ? relative(dir, file) : '';
+    return rel && !/^\.\.(?:$|[\\/])/.test(rel) && !isAbsolute(rel) ? rel.replace(/\\/g, '/') : undefined;
+  };
+  const fromWorkspace = inside(workspace);
+  return fromWorkspace !== undefined ? `${WORKSPACE_FOLDER}/${fromWorkspace}` : (inside(baseDir) ?? file);
+}
+
+/** Os caminhos `'${workspaceFolder}/...'` de um comando SQL (ler ou gravar), com a pasta do projeto no lugar. */
+export function expandWorkspace(sql: string, workspace: string | undefined): string {
+  if (!sql.includes(WORKSPACE_FOLDER)) return sql;
+  const paths = tokenize(sql).filter((tk) => (tk.kind === 'string' || tk.kind === 'quoted') && !tk.open && FROM_WORKSPACE.test(tk.text.slice(1)));
+  if (paths.length > 0 && !workspace) throw new Error(t('Open the project folder in VS Code to use {0}.', WORKSPACE_FOLDER));
+  let out = sql;
+  for (const tk of paths.reverse()) {
+    const quote = tk.text[0]!;
+    const folder = workspace!.replace(/\\/g, '/').replace(/\/$/, '').replaceAll(quote, quote + quote);
+    out = out.slice(0, tk.start + 1) + folder + out.slice(tk.start + 1 + WORKSPACE_FOLDER.length);
+  }
+  return out;
 }
 
 /** Caminho que não é deste computador (s3://, https://...) ou que já é absoluto: fica como está. */
@@ -288,23 +310,83 @@ function writeSource(source: string): { name: string; start: number; end: number
   return spec.from ? { name: spec.from.value, start: spec.from.start, end: spec.from.end } : undefined;
 }
 
-/** Os nomes (nós e objetos de outras células) que uma célula usa (células numa conexão não enxergam os outros; ela mesma não conta). */
-export function dependenciesOf(cell: PipelineCell, all: readonly PipelineCell[]): string[] {
+const has = (list: readonly string[], name: string): boolean => list.some((n) => n.toLowerCase() === name.toLowerCase());
+
+/** As definições de um código Python, guardadas: o grafo e a barra de status perguntam de novo a cada mudança do notebook. */
+const definitions = new Map<string, string[]>();
+function definitionsOf(source: string): string[] {
+  let found = definitions.get(source);
+  if (!found) {
+    if (definitions.size >= 500) definitions.clear();
+    definitions.set(source, (found = pythonDefinitions(source)));
+  }
+  return found;
+}
+
+/**
+ * A célula deixa algo com este nome para `reader`: o nó, um objeto dela ou uma variável que o código Python define. Para o SQL e a
+ * gravação, a variável de uma célula que já rodou só conta se for uma tabela (um objeto).
+ */
+function gives(cell: PipelineCell, name: string, reader: PipelineCell): boolean {
+  if (has(namesOf(cell), name)) return true;
+  return cell.engine === 'python' && (reader.engine === 'python' || cell.objects === undefined) && has(definitionsOf(cell.source), name);
+}
+
+/**
+ * De que célula `reader` recebe o que tem este nome. O mesmo nome pode estar em várias (uma célula Python que lê o nó `vendas` e guarda o
+ * resultado em `vendas`): vale a mais recente antes de quem lê; sem nenhuma antes, a que tem o nó.
+ */
+export function producerOf<C extends PipelineCell>(name: string, reader: C, all: readonly C[]): C | undefined {
+  const at = all.indexOf(reader);
+  let before: C | undefined;
+  let after: C | undefined;
+  for (const [i, c] of all.entries()) {
+    if (c === reader || !gives(c, name, reader)) continue;
+    if (i < at) before = c;
+    else if (!after || (after.name?.toLowerCase() !== name.toLowerCase() && c.name?.toLowerCase() === name.toLowerCase())) after = c;
+  }
+  return before ?? after;
+}
+
+/** O que uma célula Local lê dos nomes que ela mesma cria: em `CREATE TABLE t AS SELECT * FROM t`, o `t` lido é o de outra célula. */
+function sqlReadsFirst(source: string, name: string): boolean {
+  for (const { text } of splitStatements(source)) {
+    const cited = sqlSpans(text, [name]).length;
+    if (cited === 0 || /^\s*drop\b/i.test(text)) continue;
+    return !has(createdTables([text]), name) || cited > 1;
+  }
+  return false;
+}
+
+/** O que uma célula usa das outras (células numa conexão não enxergam as outras) e de qual delas vem. */
+export function sourcesOf<C extends PipelineCell>(cell: C, all: readonly C[]): { name: string; from: C }[] {
   if (cell.engine === 'remote') return [];
-  const own = new Set(namesOf(cell).map((n) => n.toLowerCase()));
-  const seen = new Set<string>();
-  const names = all.flatMap((c) => (c === cell ? [] : namesOf(c))).filter((n) => {
-    const k = n.toLowerCase();
-    if (own.has(k) || seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
+  // um nome que a célula também cria só vem de fora se há uma célula antes que o deixou
+  const own = [...namesOf(cell), ...(cell.engine === 'python' ? definitionsOf(cell.source) : [])];
+  const at = all.indexOf(cell);
+  const names = new Map<string, string>();
+  for (const c of all) if (c !== cell) for (const n of namesOf(c)) if (!names.has(n.toLowerCase())) names.set(n.toLowerCase(), n);
+  for (const [key, n] of names) if (has(own, n) && !all.some((c, i) => i < at && gives(c, n, cell))) names.delete(key);
+  const list = [...names.values()];
+  let read: string[];
   if (cell.engine === 'write') {
     const from = writeSource(cell.source)?.name.toLowerCase();
-    return names.filter((n) => n.toLowerCase() === from);
-  }
-  return cell.engine === 'python' ? pythonReferences(cell.source, names) : sqlReferences(cell.source, names);
+    read = list.filter((n) => n.toLowerCase() === from);
+  } else if (cell.engine === 'python') read = pythonReads(cell.source, list);
+  else read = sqlReferences(cell.source, list).filter((n) => !has(own, n) || sqlReadsFirst(cell.source, n));
+  return read.map((name) => ({ name, from: producerOf(name, cell, all)! }));
 }
+
+/** Os nomes (nós e objetos de outras células) que uma célula usa. */
+export const dependenciesOf = (cell: PipelineCell, all: readonly PipelineCell[]): string[] => sourcesOf(cell, all).map((s) => s.name);
+
+/** A célula muda ou refaz, com o mesmo nome, algo que lê de outra: tem que partir sempre do original, e não do que ela deixou da outra vez. */
+export function remakes(cell: PipelineCell, name: string): boolean {
+  return has(cell.objects ?? [], name) || (cell.engine === 'python' && has(definitionsOf(cell.source), name));
+}
+
+/** A célula Python cria este nome sem ler o que ele tinha antes. */
+export const onlyMakes = (cell: PipelineCell, name: string): boolean => has(definitionsOf(cell.source), name) && pythonReads(cell.source, [name]).length === 0;
 
 /** Alguma outra célula usa o nó `name`? (decide se uma consulta numa conexão já traz tudo para o pipeline ao executar) */
 export function isUsedDownstream(name: string, all: readonly PipelineCell[]): boolean {

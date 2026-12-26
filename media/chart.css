@@ -10,7 +10,7 @@
 #ctabs button:hover { opacity: 1; background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .2)); }
 #ctabs button[aria-selected="true"] { opacity: 1; border-bottom-color: var(--vscode-focusBorder, #0078d4); }
 #ctabs button.add { padding: 4px 8px 3px; }
-#ctabs button:focus-visible, #cpanel button:focus-visible, #cbox:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#ctabs button:focus-visible, #cpanel button:focus-visible, #cbox:focus-visible, #cpivot :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 
 /* ---- com um gráfico na tela, a grade e os botões que são dela saem de cena ---- */
 .dbgrid.charting #main, .dbgrid.charting #selbar, .dbgrid.charting #note, .dbgrid.charting #cmd, .dbgrid.charting #pager, .dbgrid.charting #findbtn,
@@ -90,12 +90,12 @@
 #clegend .li[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
 #clegend .li:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 #clegend .lt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#clegend .lk { flex: none; width: 10px; height: 10px; border-radius: 50%; }
-#clegend .lk.sq { border-radius: 2px; }
-#clegend .ln { color: var(--vscode-descriptionForeground); }
-#clegend .lc { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
-#clegend .ramp { position: relative; width: 140px; height: 10px; border-radius: 2px; }
-#clegend .zero { position: absolute; top: -3px; font-size: 10px; line-height: 16px; transform: translateX(-50%); }
+:is(#clegend, .pl) .lk { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+:is(#clegend, .pl) .lk.sq { border-radius: 2px; }
+:is(#clegend, .pl) .ln { color: var(--vscode-descriptionForeground); }
+:is(#clegend, .pl) .lc { display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+:is(#clegend, .pl) .ramp { position: relative; width: 140px; height: 10px; border-radius: 2px; }
+:is(#clegend, .pl) .zero { position: absolute; top: -3px; font-size: 10px; line-height: 16px; transform: translateX(-50%); }
 #cmap { position: absolute; inset: 0; overflow: hidden; outline: none; }
 #cmap[hidden] { display: none; }
 #cmap:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
@@ -117,3 +117,48 @@
 #cmap.streets:not(.night) #cmapin { background: #eeebe4; }
 /* o mapa de ruas é claro: no tema escuro as cores dele são invertidas (só no servidor padrão, que se sabe como é) */
 #cmap.night .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.85); }
+
+/* ---- tabela dinâmica (renderer/pivotview.mjs) ---- */
+#cempty .cbad { color: var(--vscode-errorForeground); }
+#cempty .cacts { display: flex; gap: 8px; }
+#cempty .primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+#cempty .primary:hover { background: var(--vscode-button-hoverBackground); }
+#cpivot { position: absolute; inset: 0; display: flex; flex-direction: column; }
+#cpivot[hidden] { display: none; }
+#cpivot .pb { flex: none; display: flex; align-items: center; gap: 12px; padding: 4px 12px; }
+#cpivot .pl { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 3px 18px; max-height: 44px; overflow: auto; }
+#cpivot .lg { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-variant-numeric: tabular-nums; }
+#cpivot .pcopy { flex: none; }
+#cpivot .ps { flex: 1; min-height: 0; overflow: auto; }
+/* `separate`: com as bordas unidas, as das partes presas na rolagem ficam para trás */
+#cpivot table { --line: var(--vscode-panel-border, rgba(128, 128, 128, .35)); --base: var(--vscode-editor-background); --head: color-mix(in srgb, var(--vscode-foreground) 6%, var(--base)); border-collapse: separate; border-spacing: 0; user-select: text; }
+#cpivot thead { position: sticky; top: 0; z-index: 3; }
+#cpivot tfoot { position: sticky; bottom: 0; z-index: 3; }
+#cpivot :is(th, td) { height: 24px; box-sizing: border-box; padding: 0 10px; white-space: nowrap; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); background: var(--base); font-weight: 400; }
+#cpivot td { text-align: right; font-variant-numeric: tabular-nums; }
+#cpivot :is(thead th, tfoot th, tfoot td, .tot) { background: var(--head); font-weight: 600; }
+#cpivot tfoot :is(th, td) { border-top: 1px solid var(--line); border-bottom: none; }
+#cpivot thead th { padding: 0; text-align: center; }
+#cpivot thead th.cn { padding: 0 10px; text-align: left; font-weight: 400; color: var(--vscode-descriptionForeground); }
+#cpivot thead th.cn span { position: sticky; left: calc(var(--frozen, 0px) + 10px); }
+#cpivot thead th[colspan] { padding: 0 10px; }
+#cpivot .rl { position: sticky; z-index: 1; max-width: 260px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+#cpivot .rep { color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
+#cpivot .g { border-left: 1px solid var(--line); }
+#cpivot thead button { display: flex; align-items: center; justify-content: flex-end; gap: 4px; width: 100%; height: 100%; min-height: 23px; padding: 0 10px; border-radius: 0; background: transparent; color: inherit; font: inherit; font-weight: inherit; }
+#cpivot thead .rl { vertical-align: bottom; }
+#cpivot thead .rl button { justify-content: flex-start; height: 23px; }
+#cpivot thead button span { overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+#cpivot thead button i { flex: none; font-size: 9px; font-style: normal; }
+#cpivot thead button:hover { background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, .2)); }
+#cpivot tbody tr:hover > * { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--vscode-foreground) 5%, transparent); }
+/* cada valor no painel de configuração, com tudo o que é dele */
+.cvalue { display: flex; flex-direction: column; gap: 7px; padding: 7px 0 9px 8px; border-left: 2px solid var(--vscode-panel-border); }
+.cvalue + .cvalue { margin-top: 4px; }
+.rule { display: grid; grid-template-columns: 1fr auto; gap: 4px; padding: 5px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; }
+.rule > button { padding: 2px 7px; background: transparent; color: var(--vscode-foreground); }
+.rule > button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, .25)); }
+.rule .ruleto { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+#cform .ruleto input { flex: 1 1 60px; width: 0; }
+#cform .ruleto select { flex: 1 1 100px; width: 0; }
+.addrule { align-self: flex-start; }

@@ -5,8 +5,9 @@
 <h1 align="center">DBaser</h1>
 
 <p align="center">
-  <b>A database client for VS Code.</b><br>
-  Browse, query, edit and export data from PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks and plain files, without leaving the editor.
+  <b>Databases, data pipelines and dashboards, inside VS Code.</b><br>
+  Query and edit your databases, combine data from many sources with SQL and Python, and turn the results into dashboards.<br>
+  Works with PostgreSQL, MySQL, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks and plain files.
 </p>
 
 <p align="center">
@@ -27,24 +28,46 @@
 
 ## What is DBaser
 
-DBaser is a data client that lives inside VS Code. You get a connection tree for every database you use, query editors that know your schema, a fast results grid you can **edit in place**, table tabs with transactional editing, notebooks, an ER diagram, SQL dump and data comparison, all through one interface and one set of shortcuts.
+DBaser is a data workspace that lives inside VS Code. It follows the data from the database to the report, in three parts that work together:
 
-- **Built for the way you already work.** Everything runs inside VS Code: no external app, no `pg_dump`, `mysqldump` or `redis-cli` to install. DBaser talks to each database over its own network protocol.
+- **Database client**, to work on your databases. A connection tree, query editors that know your schema, a results grid you can **edit in place**, an ER diagram, SQL dump and data comparison.
+- **Data pipelines**, to prepare data from many sources. In a notebook, each cell reads from a database or a file, or uses the result of other cells, in SQL or in Python. A graph shows the whole path, and the result goes to a table or a file.
+- **Dashboards**, to explore, monitor and report. Charts, pivot tables and maps from your notebooks on one screen, with filters and automatic refresh, and an HTML file to send to anyone.
+
+Each part also works on its own: if you only need a database client, use only that.
+
+What to expect from all of them:
+
+- **Built for the way you already work.** Everything runs on your computer, inside VS Code, with no external app and no `pg_dump`, `mysqldump` or `redis-cli` to install. DBaser talks to each database over its own network protocol. Only Python cells need something else: a Python of yours.
 - **Careful with your data.** Edits are applied in a single transaction (all or nothing), rows are identified by primary key, and a write that does not hit exactly one row is rolled back. Passwords and connection strings go to VS Code's secret storage, never to settings files.
-- **Focused on data.** There are no AI features built in, on purpose, and DBaser sends no telemetry: it only connects to the databases you configure (and to a map server, only if you turn on the street background of maps). If you use an AI agent, an optional MCP server (off by default) lets it query the connections you choose, on your machine.
+- **AI through MCP.** An MCP server, off by default, opens the connections you choose to the agent you already use, such as Claude Code or GitHub Copilot.
+- **No telemetry.** DBaser only connects to the databases you configure, and to a map server if you turn on the street background of maps.
 
 ## Highlights
+
+**Database client**
 
 - **One client, many sources.** PostgreSQL, MySQL / MariaDB, SQL Server, SQLite, DuckDB, Redis, MongoDB, Databricks, and CSV, Excel, Parquet and JSON files (through an embedded DuckDB, so you can join files with plain SQL). **Open with DBaser** in the Explorer shows a data file in the grid, without creating a connection, and takes a SQLite or DuckDB file to its connection (creating it the first time).
 - **A tree that tells you what is where.** Folders by object type (tables, views, functions, types, triggers…) with counts, sizes and estimated rows, a green dot and the server version when connected, and a one-click connect/disconnect.
 - **Query editors per language.** SQL, a `mongosh`-style shell for MongoDB and `redis-cli`-style commands for Redis; `Ctrl+Enter` runs the statement under the cursor; autocomplete reads your live schema; `EXPLAIN` opens the plan beside the editor; history and unsaved queries survive a restart.
 - **A results grid that gets out of the way.** Virtualized (tens of thousands of rows are fine), resizable and reorderable columns, sorting, `Ctrl+F` search, a value panel for long text and JSON, exact sums over selections, copy as 12 formats and export to CSV, Excel, Parquet, JSON, Markdown, HTML, XML and SQL.
 - **Edit data where you see it.** In a table tab (including MongoDB documents and Redis keys) and straight in a query result when it is a plain read of one table with its primary key. Peek at the row a foreign key points to without leaving the grid.
-- **Notebooks.** `.dbnb` files with SQL cells: the result opens as the same interactive grid right below the cell, editable, with a live timer and a Cancel button for long queries. Turn a result into a **chart** or a **map** and switch between it and the table.
-- **Dashboards.** Charts, tables and text from your notebooks on one screen, with filters fed by queries and automatic refresh, in a file you can version.
 - **ER diagram.** Automatic layout, hover that lights up both ends of a relation, neighborhood focus, and export to Mermaid, full DDL, SVG or PNG.
 - **Move data around.** SQL dump and restore without external tools, and a cross-database data comparison that produces a script to make one side match the other.
 - **Connect your way.** Paste a connection string, discover connections from `.env` files, go through an SSH tunnel.
+
+**Data pipelines**
+
+- **Notebooks.** `.dbnb` files with SQL cells: the result opens as the same interactive grid right below the cell, editable, with a live timer and a Cancel button for long queries. Turn a result into a **chart**, a **pivot table** or a **map** and switch between it and the table.
+- **Pipelines.** In a notebook, a cell can use the result of another one, in SQL or in Python (pandas). Read from several databases and files, join everything with SQL, write the result to a table or a file, and follow it all in a graph.
+
+**Dashboards**
+
+- **Everything on one screen.** Charts, tables and text from your notebooks, with filters fed by queries and automatic refresh, in a file you can version.
+- **One file to share.** Export a dashboard to HTML: it opens in any browser, offline, with the charts still interactive.
+
+**In all of them**
+
 - **AI agents on your terms.** An optional MCP server lets Claude Code and Copilot explore and query the connections you share; reads run, anything that may write shows you the command and waits for your approval.
 - **English and Portuguese (pt-BR)** interface, following VS Code's display language.
 
@@ -57,6 +80,20 @@ DBaser is a data client that lives inside VS Code. You get a connection tree for
 **Notebooks** — the grid opens right below the cell you ran; commands that return no table show the message and the command that was executed:
 
 ![A notebook: a SQL cell with its interactive grid below it, and an UPDATE with its result message and the executed command](assets/dbaser_notebook_grid.png)
+
+**Charts** — turn the result of a cell into a chart, a pivot table or a map, and go back to the table whenever you want:
+
+![Results of notebook cells as a bar chart, a pivot table with highlighted values and a map of cities](assets/dbaser_charts_demo.gif)
+
+**Pipelines** — run a notebook and follow it in the graph; after a change, run again only the cells that depend on it:
+
+![Running a notebook with the pipeline graph open, then changing a filter and updating only the cells that depend on it](assets/dbaser_pipeline_demo.gif)
+
+**Dashboards** — the charts of a notebook on one screen, with filters:
+
+![Choosing a seller in the filter of a dashboard, and the charts updating](assets/dbaser_dashboard_demo.gif)
+
+The notebooks and the dashboard of these three are in the [`demos`](demos/README.md) folder: clone the repository and open it in VS Code to try them.
 
 **ER diagram** — automatic layout, a details panel with indexes and neighborhood focus:
 
@@ -102,7 +139,8 @@ Open the folder in VS Code and press **F5**: a second window opens with DBaser l
 1. **Add a connection.** Open the **DBaser** view in the activity bar and click **+**. Pick the database type, or paste a connection string (`postgresql://user:pass@host/db`, `mongodb+srv://…`, `redis://…`) and press Enter. **Test** checks it without saving anything. DBaser can also find connections in your project's `.env` files (**Discover Connections**).
 2. **Explore.** Expand the connection to see schemas, tables, views, functions and more. A table's button opens **Open Data**: an editable tab with filter, sort and paging. Right-click a schema for **ER Diagram** or **Dump Database…**.
 3. **Query.** Use the new-query button on the connection, type some SQL and press **Ctrl+Enter** (it runs the selection, or the statement under the cursor). Results appear in the **DBaser** panel. If the query reads one table and includes its primary key, you can edit the cells right there.
-4. **Notebook.** Use the **New Notebook** button on the connection, write a query in a cell and run it: the grid opens below the cell.
+4. **Notebook.** Use the **New Notebook** button on the connection, write a query in a cell and run it: the grid opens below the cell. **Create chart**, in the bar of the result, draws it.
+5. **Pipeline and dashboard.** In a cell that runs on **Local** (choose it in the cell's status bar), use the name of another cell as a table to continue from its result. The **Pipeline** tab shows the graph. **Add Cell to a Dashboard…**, in the toolbar of a cell, puts its chart or table on a dashboard.
 
 ![Opening a table from the tree and editing a cell](assets/dbaser_edit_data_demo.gif)
 
@@ -152,13 +190,28 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - **Query results:** a plain `SELECT` of one table that includes its whole primary key is editable (see [Known limitations](#known-limitations)).
 - See [Table data tab](docs/user-guide.md#table-data-tab) and [Editing a query result](docs/user-guide.md#editing-a-query-result).
 
+### Analyze and move data
+
+- **ER diagram** for PostgreSQL, MySQL, SQL Server, SQLite and DuckDB: layout, hover, details with indexes, neighborhood focus, group by schema, and export to Mermaid, **full DDL** (including triggers, partitions and permissions), SVG and PNG.
+- **Dump Database…** writes a SQL script (structure and data) without external tools, in pages, so tables larger than memory are fine; sequences and identities are fixed up for restoring.
+- **Compare data** between any two tables, even across databases, and get a script to make one side match the other (nothing runs on its own).
+- See [ER diagram](docs/user-guide.md#er-diagram), [Database dump](docs/user-guide.md#database-dump) and [Compare data](docs/user-guide.md#compare-data).
+
 ### Notebooks
 
-- `.dbnb` files with SQL (or Mongo JavaScript / Redis command) cells and Markdown cells. Each **connection is a kernel**, remembered in the file.
+- `.dbnb` files with SQL (or Mongo JavaScript / Redis command), Python and Markdown cells. Each **connection is a kernel**, remembered in the file.
 - Each statement's output is the **same grid** as the results panel, opened **right below the cell**: resize, sort, search, copy, export and edit.
 - Several statements in a cell give one output each, and the finished outputs stay on screen while the next one runs.
-- **Charts** from a cell's result: bars, line, scatter, KPI, donut, histogram, Sankey and **maps** (points by latitude and longitude, or countries, Brazilian states and cities colored by a value, with outlines that work offline). Choose the columns and switch between table and chart; the configuration is saved in the notebook file.
+- **Charts** from a cell's result: bars, line, scatter, KPI, donut, histogram, Sankey, **pivot tables** (with color scales and rules to highlight values) and **maps** (points by latitude and longitude, or countries, Brazilian states and cities colored by a value, with outlines that work offline). Choose the columns and switch between table and chart; the configuration is saved in the notebook file.
 - See [Notebooks](docs/user-guide.md#notebooks).
+
+### Pipelines
+
+- Each code cell has a **name**, and the cells below use its result by that name: as a table in SQL, as a **pandas** DataFrame in Python.
+- Each cell runs **where you choose**: on any of your connections, on **Local** (a DuckDB inside the notebook, which joins the results of the others and reads CSV, JSON and Parquet files) or in **Python**, with the interpreter of your project.
+- The **graph** shows what depends on what, how many rows each cell returned and what is **outdated**. Run one cell, everything before it or everything after it. A run stops at the first cell that fails.
+- **Write cells** save a result to a table, in one transaction, or to a CSV, Parquet, Excel or JSON file.
+- See [Notebooks as pipelines](docs/user-guide.md#notebooks-as-pipelines).
 
 ### Dashboards
 
@@ -167,13 +220,6 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 - **Automatic refresh** from every 5 seconds. A dashboard only runs what reads; Python and other code runs after you allow it.
 - **Export to HTML**: one file that opens in any browser, offline, with the look of your theme and the charts still interactive.
 - See [Dashboards](docs/user-guide.md#dashboards).
-
-### Analyze and move data
-
-- **ER diagram** for PostgreSQL, MySQL, SQL Server, SQLite and DuckDB: layout, hover, details with indexes, neighborhood focus, group by schema, and export to Mermaid, **full DDL** (including triggers, partitions and permissions), SVG and PNG.
-- **Dump Database…** writes a SQL script (structure and data) without external tools, in pages, so tables larger than memory are fine; sequences and identities are fixed up for restoring.
-- **Compare data** between any two tables, even across databases, and get a script to make one side match the other (nothing runs on its own).
-- See [ER diagram](docs/user-guide.md#er-diagram), [Database dump](docs/user-guide.md#database-dump) and [Compare data](docs/user-guide.md#compare-data).
 
 ### AI agents (MCP)
 
@@ -202,7 +248,8 @@ These are the things worth knowing before you rely on it; the complete list, by 
 **Scope**
 - Developed on **Windows** with VS Code 1.149. **Linux** x64 runs the same unit tests and the integration, pipeline and folder suites in a real VS Code, in a container (no desktop session); macOS has not been tried. The interface was checked visually with dark themes, on Windows.
 - Packages are built for **Windows x64** and **Linux x64** (glibc) only (DuckDB ships a native binary per platform); macOS, ARM and Alpine (musl) packages have to be built and tested on those systems (see [Installation](#installation)).
-- No AI features built in, by design. The optional MCP server decides what an agent may run without asking by reading the command (plus the database's read-only mode in PostgreSQL, MySQL and SQLite); only Claude Code and Copilot are set up for you.
+- Pipelines and dashboards run on your computer, while VS Code is open: there is no server, cluster or scheduler.
+- AI comes only through the MCP server: DBaser has no chat of its own and does not write SQL for you. The server decides what an agent may run without asking by reading the command (plus the database's read-only mode in PostgreSQL, MySQL and SQLite); only Claude Code and Copilot are set up for you.
 
 **Editing**
 - Data tabs need a **primary key**: tables without one, views and files are read-only.
@@ -224,18 +271,9 @@ These are the things worth knowing before you rely on it; the complete list, by 
 - **Compare data** reads both sides into memory (200,000 rows each by default) and works on SQL databases and files only.
 - **ER diagram** shows declared foreign keys only and builds DDL for the **same engine** (it does not translate types between databases).
 
-## Roadmap
-
-Ideas that have not been done yet, in no particular order:
-
-- Cell-by-cell undo and a warning when closing a tab with pending changes.
-- Editing joins (and foreign-key peek on their results).
-- Export/import between databases.
-- ER diagram: save the layout to a file, hide schemas or tables, compare two diagrams, DDL for routines, types and events.
-- macOS and ARM packages (each needs its own DuckDB binary).
-- MCP: set up Gemini and OpenAI (Codex, ChatGPT) clients too.
-
 ## Contributing
+
+Ideas and problems are welcome as [issues](https://github.com/vihmalmsteen/DBaser/issues).
 
 Run `npm run typecheck`, `npm test` and `npm run i18n` before sending a change; `npm run test:db` (Docker) and `npm run test:integration` cover the real databases and a real VS Code. [Development](docs/development.md) explains how to build and test, how the code is organized, and why some things are the way they are; adding a database means implementing a `Driver` and a `DriverFactory`. Translations live in `l10n/` (see [`l10n/README.md`](l10n/README.md)).
 

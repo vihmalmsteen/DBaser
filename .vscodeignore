@@ -10,6 +10,7 @@ scripts/**
 renderer/**
 docs/**
 assets/**
+demos/**
 l10n/fragments/**
 l10n/README.md
 out/test/**

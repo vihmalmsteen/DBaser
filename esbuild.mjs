@@ -94,7 +94,7 @@ const shipped = [
   },
 ];
 const tests = withTests
-  ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js'), node('test/integration/connectionsSuite.ts', 'out/test/connectionsSuite.js'), node('test/integration/filesSuite.ts', 'out/test/filesSuite.js'), node('test/integration/dashboardSuite.ts', 'out/test/dashboardSuite.js')]
+  ? [node('test/integration/suite.ts', 'out/test/suite.js'), node('test/integration/localeSuite.ts', 'out/test/localeSuite.js'), node('test/integration/pipelineSuite.ts', 'out/test/pipelineSuite.js'), node('test/integration/pipelineDataSuite.ts', 'out/test/pipelineDataSuite.js'), node('test/integration/foldersSuite.ts', 'out/test/foldersSuite.js'), node('test/integration/connectionsSuite.ts', 'out/test/connectionsSuite.js'), node('test/integration/filesSuite.ts', 'out/test/filesSuite.js'), node('test/integration/dashboardSuite.ts', 'out/test/dashboardSuite.js')]
   : [];
 
 /** Os avisos de licença de cada pacote que o esbuild embutiu nestes arquivos: `nome@versão` → texto. */

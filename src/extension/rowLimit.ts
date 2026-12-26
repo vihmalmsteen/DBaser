@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { wantsAllRows, type ChartConfig } from '../core/charts';
 import { num, t } from '../core/i18n';
 import { allRowsCeiling, MAX_TYPED_ROWS, needsRerun, parseRowLimit, resolveRowLimit, type RowLimit } from '../core/rowLimit';
 import type { QueryRunner } from './runner';
@@ -14,6 +15,9 @@ export function limitOf(key: LimitKey): RowLimit {
   const cfg = config();
   return resolveRowLimit(cfg.get(key), cfg.get('allRowsLimit'));
 }
+
+/** O limite de uma célula de notebook: o da configuração ou, se um gráfico dela pede, todas as linhas (até o teto). */
+export const cellLimit = (charts: readonly ChartConfig[] | undefined): RowLimit => (wantsAllRows(charts) ? resolveRowLimit(0, config().get('allRowsLimit')) : limitOf('maxRows'));
 
 export const allRowsLimit = (): number => allRowsCeiling(config().get('allRowsLimit'));
 
@@ -115,7 +119,7 @@ export class QueryLimit {
   }
 
   /** Há alterações pendentes e a tela vai ser trocada: pergunta antes de descartá-las. `false` = a pessoa quer mantê-las. */
-  private async confirmDiscard(target: LimitTarget): Promise<boolean> {
+  async confirmDiscard(target: LimitTarget): Promise<boolean> {
     const discard = t('Discard');
     const ok = await vscode.window.showWarningMessage(t('There are unsaved changes. Discard them?'), { modal: true }, discard);
     if (ok === discard) return true;

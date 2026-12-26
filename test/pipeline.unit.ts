@@ -10,6 +10,7 @@ import {
   applyChanges,
   createdTables,
   dependenciesOf,
+  expandWorkspace,
   firstRows,
   isMaterializable,
   isUsedDownstream,
@@ -17,13 +18,20 @@ import {
   namesOf,
   nextNodeName,
   nodeNameProblem,
-  pythonDefinitions,
+  onlyMakes,
+  portablePath,
+  producerOf,
+  pythonReads,
   pythonReferences,
+  remakes,
   renameChanges,
   resolveCopyTargets,
+  resolvePath,
+  sourcesOf,
   sqlReferences,
   type PipelineCell,
 } from '../src/core/pipeline';
+import { pythonDefinitions, pythonPathAt } from '../src/core/pythonSource';
 import type { ConnectionConfig, QueryResult } from '../src/core/types';
 import { duckdbFactory, isPipelineEngine } from '../src/drivers/duckdb';
 
@@ -55,6 +63,30 @@ describe('quem usa quem', () => {
     assert.deepEqual(pythonReferences("print(f'{len(users)} rows')\nr'orders'", names).sort(), ['orders', 'users']);
     assert.deepEqual(pythonReferences('"""users\n orders"""\nb"Clean"', names), ['Clean']);
     assert.deepEqual(pythonReferences("s = 'it\\'s users'", names), []);
+  });
+  it('Python: um nome que a célula define antes de usar é dela, e não o nó de outra célula com o mesmo nome', () => {
+    const reads = (code: string) => pythonReads(code, ['vendas', 'pd', 'x']);
+    assert.deepEqual(reads("vendas = pd.read_parquet('../vendas.parquet')\r\nvendas"), ['pd'], 'o caso do usuário: o nó se chama como a variável que esta célula cria');
+    assert.deepEqual(reads('vendas = vendas.dropna()\nvendas'), ['vendas'], 'lê antes de reatribuir');
+    assert.deepEqual(reads('vendas.head()\nvendas = 1'), ['vendas']);
+    assert.deepEqual(reads('vendas["total"] = 1'), ['vendas'], 'mudar no lugar é usar');
+    assert.deepEqual(reads('vendas += 1'), ['vendas']);
+    assert.deepEqual(reads('if True:\n    vendas = 1\nvendas'), ['vendas'], 'pode não ter sido definido');
+    assert.deepEqual(reads('vendas: pd.DataFrame = 1; vendas'), ['pd']);
+    assert.deepEqual(reads('x = vendas = 1\nx + vendas'), []);
+    assert.deepEqual(reads('import pandas as pd\npd.DataFrame()'), []);
+    assert.deepEqual(reads('from a import (\n    x,  # um\n    y as vendas,\n)\nx(vendas)'), []);
+    assert.deepEqual(reads('def x(a=pd):\n    return a\nx()'), ['pd']);
+    assert.deepEqual(reads('for x in vendas:\n    print(x)'), ['vendas']);
+    assert.deepEqual(reads('vendas = dbaser.table("vendas")\nvendas'), ['vendas'], 'o texto pede o nó');
+    assert.deepEqual(reads('vendas = 1\nvendas["vendas"]'), [], 'e uma coluna com o mesmo nome não');
+    assert.deepEqual(reads('vendas = (\n    pd\n    .read()\n)\nvendas'), ['pd']);
+  });
+  it('Python: o que está sendo escrito, para o autocomplete', () => {
+    const at = (text: string) => pythonPathAt(text.replace('|', ''), text.indexOf('|'));
+    assert.deepEqual([at('pd.|'), at('x = pd.read|'), at('f(pd.io.js|on)'), at('pr|'), at('|'), at('x = |')], [['pd'], ['pd'], ['pd', 'io'], [], [], []]);
+    for (const none of ['"pd.|"', '# pd.|', 'f().|', 'a[0].x|', '"a".|', '1.|', '12|', 'import pan|', 'from pd.|', 'def no|', "'''\npd.|\n'''"]) assert.equal(at(none), undefined, none);
+    assert.deepEqual(at("s = 'a'\npd.|"), ['pd']);
   });
   it('dependências: só células Local e Python enxergam os nós; a própria célula não conta; quem é usado adiante', () => {
     const cells: PipelineCell[] = [
@@ -93,6 +125,39 @@ describe('SQL do motor local', () => {
     assert.equal(resolveCopyTargets("COPY a FROM 'x.csv'", base).sql, "COPY a FROM 'x.csv'");
     // aspas no nome do arquivo continuam escapadas
     assert.match(resolveCopyTargets("COPY a TO 'd''agua.csv'", base).sql, /d''agua\.csv'$/);
+  });
+  it('caminhos: ${workspaceFolder} parte da pasta do projeto, relativo da do notebook; sem a pasta, não há arquivo', () => {
+    const [project, base] = [resolve('/projeto'), resolve('/projeto/notebooks')];
+    assert.equal(resolvePath('${workspaceFolder}/saida/x.csv', base, project), join(project, 'saida', 'x.csv'));
+    if (process.platform === 'win32') assert.equal(resolvePath('${workspaceFolder}\\saida\\x.csv', base, project), join(project, 'saida', 'x.csv'));
+    assert.equal(resolvePath('${workspaceFolder}', base, project), project);
+    assert.equal(resolvePath('saida/x.csv', base, project), join(base, 'saida', 'x.csv'));
+    assert.equal(resolvePath('${workspaceFolder}x/y.csv', base, project), join(base, '${workspaceFolder}x', 'y.csv'), 'só no começo e inteiro');
+    assert.equal(resolvePath(resolve('/tmp/x.csv'), undefined, undefined), resolve('/tmp/x.csv'));
+    assert.equal(resolvePath('${workspaceFolder}/x.csv', base, undefined), undefined);
+    assert.equal(resolvePath('x.csv', undefined, project), undefined);
+  });
+  it('como escrever um arquivo numa célula: pelo projeto; sem projeto, pela pasta do notebook; fora dos dois, inteiro', () => {
+    const [project, base] = [resolve('/projeto'), resolve('/projeto/notebooks')];
+    assert.equal(portablePath(join(base, 'saida', 'x.csv'), base, project), '${workspaceFolder}/notebooks/saida/x.csv');
+    assert.equal(portablePath(join(project, '..dados', 'x.csv'), base, project), '${workspaceFolder}/..dados/x.csv');
+    assert.equal(portablePath(join(base, 'saida', 'x.csv'), base, undefined), 'saida/x.csv');
+    assert.equal(portablePath(resolve('/outro/x.csv'), base, project), resolve('/outro/x.csv'));
+    assert.equal(portablePath(resolve('/projeto2/x.csv'), base, project), resolve('/projeto2/x.csv'), 'o nome da pasta só começa igual');
+    for (const file of [join(base, 'x.csv'), join(project, 'a b', 'x.csv')]) assert.equal(resolvePath(portablePath(file, base, project), base, project), file, 'ida e volta');
+  });
+  it('${workspaceFolder} num comando SQL: no começo de um texto entre aspas; o resto do comando não muda', () => {
+    const win = 'C:\\Meus projetos\\d\'agua';
+    assert.equal(expandWorkspace("COPY a TO '${workspaceFolder}/x.csv' (HEADER)", win), "COPY a TO 'C:/Meus projetos/d''agua/x.csv' (HEADER)");
+    assert.equal(expandWorkspace("SELECT * FROM '${workspaceFolder}/a.csv' JOIN \"${workspaceFolder}/b.csv\" USING (id)", '/p/'), "SELECT * FROM '/p/a.csv' JOIN \"/p/b.csv\" USING (id)");
+    const untouched = "SELECT 'veja ${workspaceFolder}/x' -- '${workspaceFolder}/y'";
+    assert.equal(expandWorkspace(untouched, '/p'), untouched);
+    assert.equal(expandWorkspace(untouched, undefined), untouched, 'sem projeto só reclama de quem o usa');
+    assert.throws(() => expandWorkspace("SELECT * FROM '${workspaceFolder}/a.csv'", undefined), /Open the project folder in VS Code to use \$\{workspaceFolder\}/);
+    const base = resolve('/projeto');
+    const full = join(base, 'x.csv');
+    assert.deepEqual(resolveCopyTargets(expandWorkspace("COPY a TO '${workspaceFolder}/x.csv'", base), resolve('/outra')).targets.map((f) => resolve(f)), [full]);
+    assert.deepEqual(parseWriteCell('from: a\nfile: ${workspaceFolder}/saida/x.csv  # comentário').file?.text, '${workspaceFolder}/saida/x.csv');
   });
   it('firstRows: só as primeiras linhas para a grade, marcando que há mais', () => {
     const r: QueryResult = { columns: [{ name: 'n', type: 'int' }], rows: [[1], [2], [3]], rowCount: 3, truncated: false, durationMs: 1 };
@@ -170,6 +235,20 @@ describe('renomear um nó nas células que o usam', () => {
   });
 });
 
+describe('células Python separadas (o caso do import numa célula e o uso na outra)', () => {
+  it('a célula que cria a variável não depende da que só tem o nome dela; depende da que importa', () => {
+    const cells: PipelineCell[] = [
+      { name: 'vendas', engine: 'python', source: 'import pandas as pd' },
+      { name: 'df_3', engine: 'python', source: "vendas = pd.read_parquet('v.parquet')\nvendas" },
+      { name: 'soma', engine: 'local', source: 'SELECT count(*) FROM vendas' },
+    ];
+    assert.deepEqual(dependenciesOf(cells[1]!, cells), []);
+    assert.deepEqual(dependenciesOf(cells[2]!, cells), ['vendas']);
+    const graph = buildGraph(cells.map((c, i) => ({ ...c, id: `c${i}`, index: i, where: '', state: 'idle' as const })));
+    assert.ok(graph.edges.some((e) => e.from === 'c0' && e.to === 'c1' && e.via === 'variable'));
+  });
+});
+
 describe('definições de uma célula Python (arestas de variável no grafo)', () => {
   it('atribuição, anotação, tupla, def/class, import, from-import, for, with; ignora indentado e string longa', () => {
     const code = [
@@ -195,6 +274,8 @@ describe('definições de uma célula Python (arestas de variável no grafo)', (
       pythonDefinitions(code).sort(),
       ['DataFrame', 'Modelo', 'a', 'arq', 'b', 'c', 'calcula', 'd', 'linha', 'numpy', 'os', 'pd', 's', 'total'].sort(),
     );
+    assert.deepEqual(pythonDefinitions('from sqlalchemy import (\r\n    create_engine,\r\n    text as sql,  # nota\r\n)\r\nimport os; import re\r\nx = {\r\n  "a": 1,\r\n}').sort(), ['create_engine', 'os', 're', 'sql', 'x']);
+    assert.deepEqual(pythonDefinitions('a == 1\nb <= 2\nf(c=1)\nd["x"] = 1\ne.g = 2\nh: int\n(w := 3)\nfrom m import *\ni[0], j = 1, 2\nk = lambda q=1: q'), ['k'], 'o que não dá nome a nada no nível de cima');
   });
 });
 
@@ -358,5 +439,53 @@ describe('objetos de uma célula (o nó é um deles)', () => {
     assert.ok(edges.includes('c2>c3:node'), 'quem usa clientes depois da célula 3 depende dela, não da 1');
     assert.ok(!edges.includes('c0>c3:node'), edges.join(' '));
     assert.ok(edges.includes('c0>c2:variable'), 'a célula 3 usa o clientes da 1 (variável Python)');
+  });
+});
+
+describe('o mesmo nome em várias células: de qual delas vem o dado', () => {
+  const relatado = (ran: boolean): PipelineCell[] => [
+    { name: 'pessoas', engine: 'remote', source: 'select * from pessoas' },
+    { name: 'antes', engine: 'local', source: 'SELECT count(*) FROM pessoas' },
+    { name: 'acrescenta', engine: 'python', source: 'pessoas = pd.concat([pessoas, novas])\npessoas', ...(ran ? { objects: ['pessoas', 'acrescenta'] } : {}) },
+    { name: 'depois', engine: 'local', source: 'SELECT count(*) FROM pessoas' },
+    { name: 'py', engine: 'python', source: 'len(pessoas)', ...(ran ? { objects: [] } : {}) },
+    { name: 'exporta', engine: 'write', source: 'from: pessoas\nfile: x.csv' },
+  ];
+  const edgesOf = (cells: PipelineCell[]) =>
+    buildGraph(cells.map((c, i) => ({ ...c, id: `${i}`, index: i, where: '', state: 'idle' as const }))).edges.map((e) => `${e.from}>${e.to}`).sort();
+
+  it('célula que lê um nó e guarda com o mesmo nome: ligada a ele; as seguintes, a ela — antes e depois de executar', () => {
+    for (const ran of [false, true]) {
+      const cells = relatado(ran);
+      assert.deepEqual(edgesOf(cells), ['0>1', '0>2', '2>3', '2>4', '2>5'], ran ? 'depois' : 'antes');
+      assert.deepEqual(sourcesOf(cells[2]!, cells), [{ name: 'pessoas', from: cells[0] }]);
+      assert.equal(producerOf('PESSOAS', cells[1]!, cells), cells[0], 'sem diferenciar maiúsculas; quem vem depois não conta');
+      assert.ok(isUsedDownstream('pessoas', cells));
+    }
+  });
+  it('o que ela muda tem que vir de novo; o que ela só cria, não', () => {
+    const cell = (source: string, objects?: string[]): PipelineCell => ({ name: 'c', engine: 'python', source, ...(objects ? { objects } : {}) });
+    assert.deepEqual([remakes(cell('v = v.dropna()'), 'v'), onlyMakes(cell('v = v.dropna()'), 'v')], [true, false]);
+    assert.deepEqual([remakes(cell('v = ler()\nv.head()'), 'v'), onlyMakes(cell('v = ler()\nv.head()'), 'v')], [true, true]);
+    assert.deepEqual([remakes(cell('v["x"] = 1', ['v']), 'v'), remakes(cell('len(v)', []), 'v')], [true, false], 'alterado no lugar: a execução é que diz');
+  });
+  it('sem nenhuma célula antes, um nome que a célula mesma cria é dela: nada aponta para trás', () => {
+    const cells: PipelineCell[] = [
+      { name: 'df_1', engine: 'python', source: 'x = ler()\nx = x.dropna()', objects: ['x'] },
+      { name: 'df_2', engine: 'python', source: 'x = x.head()', objects: ['x'] },
+    ];
+    assert.deepEqual(edgesOf(cells), ['0>1']);
+    assert.deepEqual(sourcesOf(cells[0]!, cells), []);
+  });
+  it('célula Local que recria uma tabela a partir dela mesma lê a da célula anterior; se só cria, não', () => {
+    const before: PipelineCell = { name: 't', engine: 'local', source: 'SELECT 1 AS a' };
+    const again = (source: string): PipelineCell => ({ name: 'c', engine: 'local', source, objects: ['t'] });
+    for (const [source, expected] of [
+      ['CREATE OR REPLACE TABLE t AS SELECT * FROM t WHERE a > 0', ['t']],
+      ['DROP TABLE IF EXISTS t; CREATE TABLE t AS SELECT 2 AS a; SELECT * FROM t', []],
+    ] as const) {
+      const me = again(source);
+      assert.deepEqual(dependenciesOf(me, [before, me]), expected, source);
+    }
   });
 });

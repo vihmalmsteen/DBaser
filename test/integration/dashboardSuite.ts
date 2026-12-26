@@ -259,6 +259,43 @@ export async function run(): Promise<void> {
     assert.deepEqual([cellOf(p, 'py').message, rows(p, 'py')?.map((r) => r.map(Number))], [undefined, [[42]]]);
     step('o que grava não roda num painel; Python roda depois que a pessoa autoriza');
 
+    // ---- uma célula Python que lê um nó e guarda com o mesmo nome parte sempre do nó; os caminhos da pasta do projeto ----
+    {
+      const file = join(vscode.workspace.workspaceFolders![0]!.uri.fsPath, 'painel.csv');
+      writeFileSync(file, 'n\n1\n2\n3\n');
+      const cells = [
+        { type: 'code', id: 'pessoas', language: 'sql', connection: 'local', name: 'pessoas', source: 'SELECT i AS id FROM range(4) t(i)' },
+        { type: 'code', id: 'antes', language: 'sql', connection: 'local', name: 'antes', source: 'SELECT count(*) AS n FROM pessoas' },
+        { type: 'code', id: 'muda', language: 'python', name: 'muda', source: 'pessoas = [{"id": int(p)} for p in pessoas["id"]] + [{"id": 5}, {"id": 6}]' },
+        { type: 'code', id: 'depois', language: 'sql', connection: 'local', name: 'depois', source: 'SELECT count(*) AS n FROM pessoas' },
+        { type: 'code', id: 'conta', language: 'python', name: 'conta', source: 'conta = [{"n": len(dbaser.table("pessoas"))}]\nconta' },
+        { type: 'code', id: 'arquivo', language: 'sql', connection: 'local', name: 'arquivo', source: "SELECT count(*) AS n FROM '${workspaceFolder}/painel.csv'" },
+      ];
+      writeFileSync(join(dir, 'nomes.dbnb'), JSON.stringify({ dbaser: 3, cells }));
+      const shown = ['antes', 'depois', 'conta', 'arquivo'];
+      const namesUri = vscode.Uri.file(join(dir, 'nomes.dbdash'));
+      writeFileSync(namesUri.fsPath, JSON.stringify({ dashboard: 1, cards: shown.map((cell, i) => ({ id: cell, show: 'table', notebook: 'nomes.dbnb', cell, x: i * 3, y: 0, w: 3, h: 6 })) }));
+      const q = await open(namesUri);
+      const at = (id: string) => q.run.cell('nomes.dbnb', id);
+      const values = () => shown.map((id) => (at(id).state === 'ok' ? Number(at(id).shown!.result.rows[0]![0]) : `${at(id).state} ${at(id).message ?? ''}`));
+      q.onAsk = (_detail, all) => all.find((b) => b === 'Allow All') ?? 'Allow';
+      await waitFor('pedir permissão', () => !q.run.busy && shown.some((id) => at(id).state === 'ask'));
+      for (let i = 0; i < shown.length && shown.some((id) => at(id).state === 'ask'); i++) {
+        await q.receive({ type: 'allow', id: shown.find((id) => at(id).state === 'ask') });
+        await q.run.settled();
+      }
+      assert.deepEqual(values(), [4, 6, 6, 3]);
+      for (const time of [1, 2]) {
+        await q.receive({ type: 'refresh' });
+        await q.run.settled();
+        assert.deepEqual(values(), [4, 6, 6, 3], `atualização ${time}`);
+      }
+      q.panel.dispose();
+      await waitFor('fechar o painel', () => !panelOf(namesUri));
+      rmSync(file);
+      step('célula Python que lê um nó e guarda com o mesmo nome: atualizar o painel não acumula; ${workspaceFolder} numa leitura');
+    }
+
     // ---- muitas células esperando: todas de uma vez, ou nunca mais perguntar ----
     const csv = join(dir, 'extra.csv').replaceAll('\\', '/');
     writeFileSync(csv, 'n\n1\n2\n');
@@ -682,6 +719,66 @@ export async function run(): Promise<void> {
       q.panel.dispose();
       step('PostgreSQL: três consultas ao mesmo tempo em sessões só de leitura; Parar interrompe; o esquema não vaza');
     } else console.log('  ↷ PostgreSQL do test:db fora do ar: sessões paralelas não conferidas');
+
+    // ---- tabela dinâmica: só soma com todas as linhas; "Carregar tudo" traz as que faltam ----
+    {
+      const pivot = (options?: S) => ({ id: 'g1', type: 'pivot', title: 'Resumo', fields: { rows: ['produto'], columns: 'mes', values: ['total'] }, ...(options ? { options } : {}), measures: [{ column: 'total', scale: 'all' }] });
+      const source = "SELECT CASE WHEN i % 2 = 0 THEN 'café' ELSE 'pão' END AS produto, i % 3 + 1 AS mes, i AS total FROM range(500) t(i) ORDER BY i";
+      const pivotNb = join(dir, 'pivo.dbnb');
+      const pivotUri = vscode.Uri.file(join(dir, 'pivo.dbdash'));
+      const cells = (options?: S) => [
+        { type: 'code', id: 'muitas', language: 'sql', name: 'muitas', source, charts: [pivot(options)] },
+        { type: 'code', id: 'poucas', language: 'sql', name: 'poucas', source: `${source} LIMIT 10`, charts: [pivot()] },
+      ];
+      writeFileSync(pivotNb, JSON.stringify({ dbaser: 3, connection: 'local', cells: cells() }));
+      writeFileSync(pivotUri.fsPath, JSON.stringify({ dashboard: 1, cards: ['muitas', 'poucas'].map((cell, i) => ({ id: cell, show: 'chart', notebook: 'pivo.dbnb', cell, chart: 'g1', x: i * 6, y: 0, w: 6, h: 8 })) }));
+      const table = (n: number): string[][] => {
+        const sum = (ok: (i: number) => boolean) => Array.from({ length: n }, (_, i) => i).filter(ok).reduce((a, b) => a + b, 0).toLocaleString('en-US');
+        const line = (label: string, ok: (i: number) => boolean) => [label, ...[0, 1, 2].map((m) => sum((i) => ok(i) && i % 3 === m)), sum(ok)];
+        return [line('café', (i) => i % 2 === 0), line('pão', (i) => i % 2 === 1), line('Total', () => true)];
+      };
+      const body = (x: S, id: string): string[][] => (card(x, id).pivot as string[][] ?? []).slice(-3);
+      const run = (q: DashboardPanel, id = 'muitas') => q.run.cell('pivo.dbnb', id);
+
+      let q = await open(pivotUri);
+      s = await until(q, 'a tabela pequena e o aviso da cortada', (x) => card(x, 'poucas').pivot?.length > 0 && card(x, 'muitas').empty);
+      assert.deepEqual(body(s, 'poucas'), table(10));
+      assert.match(card(s, 'muitas').empty, /Load all.*Show anyway/);
+      assert.deepEqual([card(s, 'muitas').pivot, run(q).shown!.result.rows.length, run(q).shown!.result.truncated], [[], 200, true]);
+      const small = run(q, 'poucas').at;
+      await q.receive({ type: 'card', id: 'muitas', message: { type: 'allRows' } });
+      s = await until(q, 'a tabela com todas as linhas', (x) => card(x, 'muitas').pivot?.length > 0);
+      assert.deepEqual(body(s, 'muitas'), table(500));
+      assert.deepEqual([run(q).shown!.result.rows.length, run(q).shown!.result.truncated, run(q, 'poucas').at], [500, false, small], 'só a célula dela roda de novo');
+      await q.receive({ type: 'refresh' });
+      await q.run.settled();
+      assert.equal(run(q).shown!.result.rows.length, 500, 'atualizar continua trazendo todas');
+      assert.equal(q.document.isDirty, false, 'nada muda no arquivo do painel');
+      q.panel.dispose();
+      await waitFor('fechar o painel', () => !panelOf(pivotUri));
+
+      // aberto de novo, volta ao limite; se o gráfico guarda "todas as linhas" no notebook, o painel aberto as busca quando ele é salvo
+      q = await open(pivotUri);
+      await until(q, 'o aviso de novo', (x) => card(x, 'muitas').empty);
+      const pnb = await vscode.workspace.openNotebookDocument(vscode.Uri.file(pivotNb));
+      const keep = new vscode.WorkspaceEdit();
+      keep.set(pnb.uri, [vscode.NotebookEdit.updateCellMetadata(0, { ...pnb.cellAt(0).metadata, charts: [pivot({ allRows: true })] })]);
+      assert.ok(await vscode.workspace.applyEdit(keep));
+      await new Promise((r) => setTimeout(r, 300));
+      assert.deepEqual([q.run.busy, run(q).shown!.result.rows.length], [false, 200], 'como qualquer consulta do painel, espera o notebook ser salvo');
+      assert.ok(await pnb.save());
+      s = await until(q, 'a tabela inteira pela escolha guardada', (x) => card(x, 'muitas').pivot?.length > 0);
+      assert.deepEqual(body(s, 'muitas'), table(500));
+      assert.deepEqual((JSON.parse(readFileSync(pivotNb, 'utf8')) as S).cells[0].charts, [pivot({ allRows: true })]);
+      await q.run.settled();
+      q.panel.dispose();
+      await waitFor('fechar o painel', () => !panelOf(pivotUri));
+      q = await open(pivotUri);
+      s = await until(q, 'a tabela inteira logo ao abrir', (x) => card(x, 'muitas').pivot?.length > 0);
+      assert.deepEqual([body(s, 'muitas'), run(q).shown!.result.truncated], [table(500), false]);
+      q.panel.dispose();
+      step('tabela dinâmica: não soma um resultado cortado; Carregar tudo traz as linhas que faltam, só naquela célula, e a escolha guardada no notebook vale ao abrir');
+    }
 
     // ---- outra versão do arquivo (Git) ----
     const provider = vscode.workspace.registerFileSystemProvider('outro', {

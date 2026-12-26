@@ -1,0 +1,174 @@
+{
+  "dbaser": 3,
+  "connection": "local",
+  "cells": [
+    {
+      "type": "markdown",
+      "source": "# **Employees pipeline**\n\nThis notebook is a pipeline: it reads people data from five files, combines it, checks it and exports the result.\n\nEach code cell is one step, and each step has a **name** (in the cell's status bar). The result of a cell becomes a table, and any cell below can use it by that name, in SQL or in Python.\n\n| Type of cell | Where it runs | What it is for |\n| --- | --- | --- |\n| **SQL on a connection** | In that database or file | Reading from the source |\n| **SQL on Local** | In a DuckDB inside the notebook | Joining the results of other cells |\n| **Python** | In the notebook's Python | Changing the data with pandas |\n| **DBaser Write** | From the notebook to a file or a table | Saving a result |\n\n**To see it work:** click **Run All**, then open the **Pipeline** tab in the bottom panel. It draws this notebook as a graph, with an arrow from each cell to the ones that use its result."
+    },
+    {
+      "type": "markdown",
+      "source": "**Before the first run**\n\n1. Open the root folder of the repository in VS Code. `${workspaceFolder}` in the paths below is that folder.\n2. Create a **Files** connection named `employees.csv` that points to `demos/data/connections/employees.csv`.\n3. Choose a Python that has pandas with **Select Python Interpreter**. Running `uv sync` in `demos` creates one.\n\nThe people and the numbers are made up."
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 1. Read the sources\n\nThe first cell runs on a **connection**, shown in its status bar. It could be PostgreSQL, MySQL or any other database, and each cell can use a different one.\n\nThe other four run on **Local**, which reads CSV, JSON and Parquet files directly, with no connection."
+    },
+    {
+      "type": "code",
+      "language": "sql",
+      "name": "employees_sql",
+      "connection": {
+        "id": "cfe3563d-9698-4bb2-8595-08157dcb39fb",
+        "name": "employees.csv"
+      },
+      "source": "SELECT * FROM employees"
+    },
+    {
+      "type": "code",
+      "language": "sql",
+      "name": "departments_sql",
+      "source": "-- Which department each role belongs to.\nSELECT * FROM read_csv('${workspaceFolder}/demos/data/connections/employees/departments.csv')"
+    },
+    {
+      "type": "code",
+      "language": "sql",
+      "name": "contractors_sql",
+      "source": "-- Same columns as the employees, plus the agency.\nSELECT * FROM read_csv('${workspaceFolder}/demos/data/connections/employees/contractors.csv')"
+    },
+    {
+      "type": "code",
+      "language": "sql",
+      "name": "salaries_sql",
+      "source": "-- The file keeps every raise. QUALIFY keeps only the latest salary of each person.\nSELECT ID, Salary, EffectiveDate\nFROM read_json('${workspaceFolder}/demos/data/connections/employees/salaries.json')\nQUALIFY row_number() OVER (PARTITION BY ID ORDER BY EffectiveDate DESC) = 1\nORDER BY ID"
+    },
+    {
+      "type": "code",
+      "language": "sql",
+      "name": "benefits_sql",
+      "source": "-- Contractors are not in this file.\nSELECT * FROM read_csv('${workspaceFolder}/demos/data/connections/employees/benefits.csv')"
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 2. Change and unite\n\nIn Python, `employees_sql` is already there as a pandas DataFrame, with nothing to import or load. The variable with the same name as the cell becomes its result.\n\nThen SQL reads the DataFrame that Python made, as if it were a table. This is how the two languages take turns in the same pipeline."
+    },
+    {
+      "type": "code",
+      "language": "python",
+      "name": "employees_insert_py",
+      "source": "import pandas as pd\n\n# Two people have just been hired.\nnew_hires = pd.DataFrame([\n    {\"ID\": 5, \"FirstName\": \"Maria\", \"Country\": \"Brazil\", \"Role\": \"Data Engineer\"},\n    {\"ID\": 6, \"FirstName\": \"Aiden\", \"Country\": \"Australia\", \"Role\": \"Data Analyst\"},\n])\n\nemployees_insert_py = pd.concat([employees_sql, new_hires], ignore_index=True)\nemployees_insert_py"
+    },
+    {
+      "type": "code",
+      "language": "python",
+      "name": "employees_update_py",
+      "source": "# Kristi was promoted and moved to Canada.\n# The copy leaves the result of the previous cell as it was.\nemployees_update_py = employees_insert_py.copy()\nemployees_update_py.loc[\n    employees_update_py[\"FirstName\"] == \"Kristi\", [\"Role\", \"Country\"]\n] = [\"Senior Data Analyst\", \"Canada\"]\nemployees_update_py"
+    },
+    {
+      "type": "code",
+      "language": "sql",
+      "name": "employees_union_sql",
+      "source": "-- UNION ALL BY NAME matches the columns by name, not by position.\n-- Agency only exists for contractors, so it is NULL for the employees.\nSELECT 'Employee' AS Contract, * FROM employees_update_py\nUNION ALL BY NAME\nSELECT 'Contractor' AS Contract, * FROM contractors_sql\nORDER BY ID"
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 3. Join\n\nThe same operation in both languages: `JOIN` in SQL and `merge` in pandas. Use the one that suits each step.\n\nBoth keep everyone from the left side, even when there is no match. That is why the contractors stay, although they have no benefits."
+    },
+    {
+      "type": "code",
+      "language": "sql",
+      "name": "employees_join_sql",
+      "source": "-- One table made from Python and SQL, one from a CSV file and one from a JSON file.\nSELECT\n    people.ID,\n    people.FirstName,\n    people.Country,\n    people.Role,\n    departments_sql.Department,\n    people.Contract,\n    people.Agency,\n    salaries_sql.Salary\nFROM employees_union_sql AS people\nLEFT JOIN departments_sql ON departments_sql.Role = people.Role\nLEFT JOIN salaries_sql ON salaries_sql.ID = people.ID\nORDER BY people.ID"
+    },
+    {
+      "type": "code",
+      "language": "python",
+      "name": "employees_merge_py",
+      "source": "# validate=\"one_to_one\" fails if a person appears twice on either side.\nemployees_merge_py = employees_join_sql.merge(\n    benefits_sql[[\"ID\", \"Benefits\"]], on=\"ID\", how=\"left\", validate=\"one_to_one\"\n)\nemployees_merge_py[\"Benefits\"] = employees_merge_py[\"Benefits\"].fillna(0).astype(int)\nemployees_merge_py[\"TotalCost\"] = employees_merge_py[\"Salary\"] + employees_merge_py[\"Benefits\"]\nemployees_merge_py"
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 4. Filter and summarize\n\nThese two results also have charts: switch between the table and the chart with the tabs above the result.\n\nTry it: change the filter below and look at the graph. The cells that depend on it are now marked **outdated**. Select that cell in the graph and click **With downstream** to update only those."
+    },
+    {
+      "type": "code",
+      "id": "empfilter",
+      "language": "sql",
+      "name": "employees_filter_sql",
+      "source": "-- Sophia left the company.\nSELECT *\nFROM employees_merge_py\nWHERE FirstName <> 'Sophia'\nORDER BY Department, FirstName",
+      "charts": [
+        {
+          "id": "costpivot",
+          "type": "pivot",
+          "title": "Cost by contract",
+          "fields": {
+            "rows": [
+              "Department"
+            ],
+            "columns": "Contract",
+            "values": [
+              "TotalCost"
+            ]
+          },
+          "measures": [
+            {
+              "column": "TotalCost",
+              "prefix": "$",
+              "scale": "all"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "depsummary",
+      "language": "sql",
+      "name": "departments_cost_sql",
+      "source": "SELECT\n    Department,\n    count(*) AS People,\n    sum(TotalCost)::BIGINT AS TotalCost,\n    round(avg(TotalCost))::BIGINT AS AverageCost,\n    round(100 * sum(TotalCost) / sum(sum(TotalCost)) OVER (), 1) AS CostShare\nFROM employees_filter_sql\nGROUP BY Department\nORDER BY TotalCost DESC",
+      "charts": [
+        {
+          "id": "costbar",
+          "type": "bar",
+          "title": "Cost by department",
+          "fields": {
+            "x": "Department",
+            "y": [
+              "TotalCost"
+            ]
+          },
+          "options": {
+            "labels": true,
+            "prefix": "$"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 5. Check before exporting\n\n**Run All** stops at the first cell that fails. A cell that checks the data therefore protects everything below it: if a check fails here, no file is written.\n\nTo see it, delete a line from `departments.csv` and run everything again."
+    },
+    {
+      "type": "code",
+      "language": "python",
+      "name": "employees_check_py",
+      "source": "checks = {\n    \"Each person appears once\": employees_filter_sql[\"ID\"].is_unique,\n    \"Every role has a department\": employees_filter_sql[\"Department\"].notna().all(),\n    \"Everyone has a salary\": employees_filter_sql[\"Salary\"].notna().all(),\n    \"No cost is negative\": (employees_filter_sql[\"TotalCost\"] >= 0).all(),\n}\nfor check, passed in checks.items():\n    print(\"OK  \" if passed else \"FAIL\", check)\n\nassert all(checks.values()), \"The data has a problem, so nothing was exported.\""
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 6. Export\n\nA **DBaser Write** cell says what to write and where. The extension of the file sets the format: CSV, Parquet, Excel or JSON. With `table:` instead of `file:`, it writes to a table of a database.\n\nThe same result can go to more than one place. The output shows the full path of each file."
+    },
+    {
+      "type": "code",
+      "language": "dbaser-write",
+      "name": "employees_to_csv",
+      "source": "# Writes a node into a file (${workspaceFolder} is the project folder).\nfrom: employees_filter_sql\nfile: ${workspaceFolder}/demos/data/notebooks/exports/employees_pipeline_export.csv\nmode: overwrite  # overwrite | append | create"
+    },
+    {
+      "type": "code",
+      "language": "dbaser-write",
+      "name": "employees_to_parquet",
+      "source": "from: employees_filter_sql\nfile: ${workspaceFolder}/demos/data/notebooks/exports/employees_pipeline_export.parquet\nmode: overwrite"
+    }
+  ]
+}

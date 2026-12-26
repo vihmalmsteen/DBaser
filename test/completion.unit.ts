@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { SchemaCatalog } from '../src/core/catalog';
+import { notebookSource, SchemaCatalog, type PendingTable } from '../src/core/catalog';
 import { flavorFor, identifier, suggestSql, tokenOptionsFor, type Flavor } from '../src/core/completion';
 import { REDIS_COMMAND_LIST, analyzeMongo, suggestMongo, suggestRedis } from '../src/core/completionNosql';
 import { analyzeSql, extractTables, tokenize } from '../src/core/sqlContext';
@@ -293,6 +293,33 @@ async function sugg(tree: Fake[], flavor: Flavor, sqlWithCursor: string, hints: 
     assert.deepEqual(await flaky.list(), []); // ainda lembrando a falha
     t += 11_000;
     assert.equal((await flaky.list()).length, 1);
+  });
+
+  check('catálogo do notebook: as tabelas do Python entram junto das do DuckDB (e no lugar da cópia antiga); as de trabalho não', async () => {
+    const duck = fakeSource([
+      {
+        kind: 'schema',
+        name: 'main',
+        children: [
+          { kind: 'table', name: '__dbaser_view_1', children: [col('x', 'INTEGER')] },
+          { kind: 'table', name: 'itens', children: [col('item_id', 'BIGINT')] },
+          { kind: 'table', name: 'Vendas', children: [col('antiga', 'DATE')] },
+        ],
+      },
+      { kind: 'schema', name: 'outro', children: [{ kind: 'table', name: '__dbaser_da_pessoa', children: [] }] },
+    ]);
+    let pending: PendingTable[] = [{ name: 'vendas', columns: [{ name: 'item_id', type: 'BIGINT' }, { name: 'valor' }] }, { name: 'df', columns: [] }];
+    const cat = new SchemaCatalog(notebookSource(duck, () => pending));
+    assert.deepEqual(labels((await cat.relations()).relations), ['df', 'itens', 'vendas']);
+    const columns = async (name: string) => (await cat.columns((await cat.resolve([name]))!.ref)).map((c) => [c.label, c.description]);
+    assert.deepEqual(await columns('VENDAS'), [['item_id', 'BIGINT'], ['valor', undefined]]);
+    assert.deepEqual(await columns('itens'), [['item_id', 'BIGINT']]);
+    assert.ok(!duck.calls.includes('main/vendas'), 'as colunas dela não são perguntadas ao DuckDB');
+    assert.deepEqual(labels((await cat.members(['outro'])).children), ['__dbaser_da_pessoa'], 'outro esquema fica como está');
+    pending = []; // copiadas: vale o que o DuckDB diz
+    cat.invalidate();
+    assert.deepEqual(labels((await cat.relations()).relations), ['itens', 'Vendas']);
+    assert.deepEqual(await columns('vendas'), [['antiga', 'DATE']]);
   });
 
   check('sugestões: FROM → tabelas e views do esquema padrão + outros esquemas', async () => {

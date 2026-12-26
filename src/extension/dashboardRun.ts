@@ -8,7 +8,7 @@ import { accessOf, approvalOf, choosesSchema, neutralText, NotebookPlan, type Ac
 import { databricksLiteral } from '../core/dialects';
 import { t } from '../core/i18n';
 import { NODE_NAME, parseNotebook, type NotebookCell, type NotebookFile } from '../core/notebook';
-import { createdTables, firstRows, isMaterializable, materializeSql } from '../core/pipeline';
+import { createdTables, expandWorkspace, firstRows, isMaterializable, materializeSql, producerOf, sourcesOf } from '../core/pipeline';
 import type { PythonKernel, TablePayload } from '../core/pythonKernel';
 import { filtersIn, renderTemplate, type FilterValue, type FilterValues } from '../core/queryTemplate';
 import type { RowLimit } from '../core/rowLimit';
@@ -17,7 +17,7 @@ import type { Driver, JsonValue, QueryResult } from '../core/types';
 import { quoteIdent } from '../core/values';
 import type { NotebookSupport } from './notebook';
 import { PipelineSession, pipelineMaxRows, toPayload } from './pipeline';
-import { limitOf } from './rowLimit';
+import { cellLimit } from './rowLimit';
 import type { QueryRunner } from './runner';
 
 /** Sessões paralelas por conexão: as consultas de um painel não esperam umas às outras, nem ocupam a sessão que a pessoa usa. */
@@ -167,6 +167,8 @@ export class DashboardRun implements vscode.Disposable {
   /** Células que rodam só para o formulário de filtros saber as colunas delas, e quem espera por cada uma. */
   private readonly probing = new Set<string>();
   private readonly probes = new Map<string, () => void>();
+  /** Células de que alguém pediu todas as linhas num cartão (tabela dinâmica): vale enquanto o painel está aberto. */
+  private readonly whole = new Set<string>();
   /** As células autorizadas que rodam fora do modo só leitura (`approvalOf`). */
   private readonly writable = new Set<string>();
   private disposed = false;
@@ -402,10 +404,26 @@ export class DashboardRun implements vscode.Disposable {
   missing(): void {
     const lacks = (b: Book, k: string) => {
       const run = b.cells.get(k);
-      return !run || run.state === 'idle' || (run.state === 'ok' && this.givesOptions(b, k) && !optionRows(run));
+      const cut = run?.shown?.result.truncated && !run.shown.limit.all; // um gráfico passou a pedir todas as linhas
+      return !run || run.state === 'idle' || (run.state === 'ok' && cut && this.limitFor(b, k).all) || (run.state === 'ok' && this.givesOptions(b, k) && !optionRows(run));
     };
     for (const b of this.books.values()) this.request(b, this.needed(b).filter((k) => lacks(b, k)));
     this.pump();
+  }
+
+  /** Traz todas as linhas de uma célula, para uma tabela dinâmica somar todas. */
+  loadAll(notebook: string, cell: string): void {
+    this.whole.add(cellId(notebook, cell));
+    const book = this.books.get(notebook);
+    if (book) this.request(book, [cell]);
+    this.pump();
+  }
+
+  /** O limite de linhas de uma célula: todas, se alguém pediu ou se um gráfico que está no painel pede. */
+  private limitFor(book: Book, key: string): RowLimit {
+    const shown = new Set(this.dash.cards.filter((c) => c.show === 'chart' && c.notebook === book.path && c.cell === key).map((c) => c.chart));
+    const charts = book.live?.cells.find((c) => c.id === key)?.charts?.filter((c) => shown.has(c.id));
+    return cellLimit(this.whole.has(cellId(book.path, key)) ? [{ id: '', type: 'pivot', fields: {}, options: { allRows: true } }] : charts);
   }
 
   /** Tenta de novo o que não rodou (a pessoa autorizou uma célula, por exemplo). */
@@ -541,7 +559,7 @@ export class DashboardRun implements vscode.Disposable {
         this.fail(book, key, shown.level === 'ask' ? 'ask' : 'refused', shown.why);
         return;
       }
-      const limit = limitOf('maxRows');
+      const limit = this.limitFor(book, key);
       const result = firstRows(shown.result, limit.rows);
       const digest = createHash('sha1').update(JSON.stringify([result.columns, result.rows, result.truncated])).digest('hex');
       this.set(book, key, {
@@ -631,7 +649,7 @@ export class DashboardRun implements vscode.Disposable {
       if (readOnly && ready.asked) return 'writable';
       let stopping: Promise<unknown> | undefined;
       task.cancel = () => (stopping = driver.cancel?.().catch(() => undefined));
-      const rows = used ? pipelineMaxRows() : Math.max(limitOf('maxRows').rows, forFilter ? MAX_OPTIONS : 0);
+      const rows = used ? pipelineMaxRows() : Math.max(this.limitFor(book, cell.key).rows, forFilter ? MAX_OPTIONS : 0);
       let result: QueryResult | undefined;
       let sql = '';
       try {
@@ -663,23 +681,25 @@ export class DashboardRun implements vscode.Disposable {
     this.set(book, cell.key, { state: 'running' });
     const session = this.session(book);
     // as tabelas que moram no Python vêm para o DuckDB antes
-    for (const name of book.plan!.names(cell.key)) if (session.pythonObject(name)) await session.pull(name);
-    const limit = Math.max(limitOf('maxRows').rows, this.givesOptions(book, cell.key) ? MAX_OPTIONS : 0);
+    const used = sourcesOf(cell, book.plan!.cells);
+    for (const { name, from } of used) await (from.engine === 'python' ? session.pull(name) : session.restore(name));
+    const limit = Math.max(this.limitFor(book, cell.key).rows, this.givesOptions(book, cell.key) ? MAX_OPTIONS : 0);
     const made: string[] = [];
     const out = await session.withEngine(async (engine): Promise<Outcome> => {
       const ready = this.statements(cell, engine, filters);
       if ('level' in ready) return ready;
-      const created = createdTables(ready.list);
+      const list = ready.list.map((text) => expandWorkspace(text, session.workspaceDir));
+      const created = createdTables(list);
       // a cada atualização a célula começa do zero: o que ela criou da outra vez sai antes (este DuckDB é só do painel)
-      for (const name of created) await engine.dropTable(name).catch(() => engine.execute(`DROP VIEW IF EXISTS ${quoteIdent(name)}`));
+      for (const name of created) if (!used.some((u) => u.name.toLowerCase() === name.toLowerCase())) await engine.dropTable(name).catch(() => engine.execute(`DROP VIEW IF EXISTS ${quoteIdent(name)}`));
       made.push(...created);
       task.cancel = () => void engine.cancel?.();
       let result: QueryResult | undefined;
       let sql = '';
       try {
-        for (const [i, text] of ready.list.entries()) {
+        for (const [i, text] of list.entries()) {
           if (task.cancelled) throw new Error(t('Stopped.'));
-          const last = i === ready.list.length - 1;
+          const last = i === list.length - 1;
           sql = text;
           if (last && cell.name && !created.some((c) => c.toLowerCase() === cell.name!.toLowerCase()) && isMaterializable(text)) {
             await engine.execute(materializeSql(cell.name, text));
@@ -693,7 +713,7 @@ export class DashboardRun implements vscode.Disposable {
       }
       return { result: result!, source: { connectionId: session.localId, sql } };
     });
-    for (const name of new Set(made)) session.markStored(name, await session.count(name));
+    for (const name of new Set(made)) await session.markStored(name, await session.count(name));
     return out;
   }
 
@@ -705,13 +725,15 @@ export class DashboardRun implements vscode.Disposable {
     const session = this.session(book);
     const kernel = await session.kernel();
     task.cancel = () => void kernel.interrupt();
-    const limit = limitOf('maxRows').rows;
+    const limit = this.limitFor(book, cell.key).rows;
     const name = cell.name ?? `cell_${cell.index + 1}`;
     try {
       const done = await kernel.execute(
-        { code: cell.source, name, auto: false, preview: limit, taken: [], nodes: session.versions(name) },
-        { stream: () => undefined, display: () => undefined, rpc: (method, params) => this.pythonRequest(session, kernel, method, params) },
+        { code: cell.source, name, auto: false, preview: limit, taken: [], ...session.inputs(cell, book.plan!.cells, (c) => c.key) },
+        { stream: () => undefined, display: () => undefined, rpc: (method, params) => this.pythonRequest(session, kernel, method, params, (n) => producerOf(n, cell, book.plan!.cells)) },
       );
+      session.markRan(cell.key, done.ok);
+      session.injected(done.injected ?? []);
       if (!done.ok) throw new Error(done.error ? `${done.error.name}: ${done.error.message}` : t('The cell failed.'));
       if (done.objects) session.setPythonObjects(cell.key, done.objects);
       if (!done.preview) return { result: { columns: [], rows: [], rowCount: 0, truncated: false, durationMs: 0 }, source: { connectionId: session.localId, sql: '' } };
@@ -726,20 +748,28 @@ export class DashboardRun implements vscode.Disposable {
   }
 
   /** O que o Python de um painel pode pedir à extensão: ler. Gravar numa conexão ou num arquivo por ela, não. */
-  private async pythonRequest(session: PipelineSession, kernel: PythonKernel, method: string, params: Record<string, unknown>): Promise<unknown> {
+  private async pythonRequest(session: PipelineSession, kernel: PythonKernel, method: string, params: Record<string, unknown>, producer: (name: string) => PlanCell | undefined): Promise<unknown> {
     const { manager, lanes } = this.deps;
     switch (method) {
       case 'table': {
         const name = String(params.name ?? '');
-        if (!NODE_NAME.test(name) || !session.has(name)) throw new Error(t('There is no result named "{0}" in the pipeline: run that cell first.', name));
-        return session.tablePayload(name, kernel.info.pandas && kernel.info.pyarrow);
+        const missing = t('There is no result named "{0}" in the pipeline: run that cell first.', name);
+        const where = session.sourceFor(name, producer(name));
+        if (where === 'variable') return { format: 'variable', missing };
+        if (!NODE_NAME.test(name) || !session.has(name)) throw new Error(missing);
+        return session.tablePayload(name, kernel.info.pandas && kernel.info.pyarrow, where === 'own');
       }
       case 'sql': {
         const query = String(params.query ?? '');
         const tables = params.tables && typeof params.tables === 'object' ? (params.tables as Record<string, TablePayload>) : {};
-        for (const [table, payload] of Object.entries(tables)) if (NODE_NAME.test(table) && !session.has(table)) await session.storePayload(table, payload);
+        for (const [table, payload] of Object.entries(tables)) {
+          if (!NODE_NAME.test(table)) continue;
+          const from = producer(table);
+          if (from && from.engine !== 'python') await session.restore(table);
+          else await session.storeCopy(table, payload);
+        }
         const wanted = params.connection;
-        if (wanted === null || wanted === undefined || wanted === 'local') return toPayload(await session.withEngine((e) => e.execute(query, { maxRows: pipelineMaxRows() })));
+        if (wanted === null || wanted === undefined || wanted === 'local') return toPayload(await session.withEngine((e) => e.execute(expandWorkspace(query, session.workspaceDir), { maxRows: pipelineMaxRows() })));
         const key = String(wanted);
         const config = manager.get(key) ?? manager.list().find((c) => c.name.toLowerCase() === key.toLowerCase());
         if (!config) throw new Error(t('Connection not found: {0}', key));

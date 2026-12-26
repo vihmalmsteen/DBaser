@@ -7,7 +7,7 @@ stdout/stderr vira saída da célula, sem nunca misturar com o protocolo.
 Só usa a biblioteca padrão. Com pandas instalado, as tabelas viram DataFrame; com pyarrow também, trafegam em Parquet (rápido,
 com os tipos certos). Sem pandas, viram `dbaser.Table` (colunas + linhas).
 
-Mensagens da extensão:  execute {id, code, name, nodes: {nó: versão}} · reply {id, result | error} · interrupt · shutdown
+Mensagens da extensão:  execute {id, code, name, nodes: {nó: versão}, fresh: [nó]} · reply {id, result | error} · interrupt · shutdown
 Mensagens para ela:     hello · stream {id, name, text} · display {id, data: {mime: texto}} · rpc {id, method, params}
                         done {id, ok, table?, error?: {name, message, traceback}}
 """
@@ -18,6 +18,7 @@ import builtins
 import datetime
 import decimal
 import importlib.util
+import inspect
 import io
 import itertools
 import json
@@ -387,14 +388,49 @@ def _tabular(value):
     return None
 
 
+def _flat(df):
+    """O DataFrame como o pipeline o vê: o índice com significado (groupby, set_index) vira coluna, e os nomes não se repetem."""
+    if not isinstance(df.index, sys.modules["pandas"].RangeIndex) or df.index.name is not None:
+        df = df.reset_index()
+    df = df.copy(deep=False)
+    df.columns = _unique([str(c) for c in df.columns])
+    return df
+
+
+_SIZED = {"i1": "TINYINT", "i2": "SMALLINT", "i4": "INTEGER", "u1": "UTINYINT", "u2": "USMALLINT", "u4": "UINTEGER", "f4": "FLOAT"}
+
+
+def _column_type(col):
+    """O tipo que uma coluna do pandas terá no DuckDB: em JSON, o de `_pandas_type`; em Parquet, o tamanho e os objetos contam."""
+    dtype = col.dtype
+    if not _CAPS["pyarrow"]:
+        return _pandas_type(dtype)
+    kind = getattr(dtype, "kind", "O")
+    if kind == "O":
+        return _plain_type(col.dropna().tolist()).split("(")[0]
+    if kind == "M" and getattr(dtype, "tz", None) is None and "[ns]" in str(dtype):
+        return "TIMESTAMP_NS"
+    return _SIZED.get("%s%s" % (kind, getattr(dtype, "itemsize", "")), _pandas_type(dtype))
+
+
+def _schema(value):
+    """As colunas (nome e tipo) que a tabela terá quando uma célula SQL a usar, para o autocomplete. Só olha as primeiras linhas."""
+    try:
+        tab = _tabular(value[:200] if isinstance(value, list) else value)
+        if isinstance(tab, Table):
+            cols = [(n, _plain_type([r[i] for r in tab.rows[:200]])) for i, n in enumerate(_unique(tab.columns))]
+        else:
+            df = _flat(tab.head(200))
+            cols = [(n, _column_type(df[n])) for n in df.columns]
+        return [{"name": n, "type": t} for n, t in cols[:1000]]
+    except Exception:
+        return None  # não vale derrubar a célula: ficam os nomes das colunas, sem o tipo
+
+
 def _to_payload(tab):
     pd = sys.modules.get("pandas")
     if pd is not None and isinstance(tab, pd.DataFrame):
-        df = tab
-        if not isinstance(df.index, pd.RangeIndex) or df.index.name is not None:
-            df = df.reset_index()  # o índice com significado (groupby, set_index) vira coluna
-        df = df.copy(deep=False)
-        df.columns = _unique([str(c) for c in df.columns])
+        df = _flat(tab)
         if _CAPS["pyarrow"]:
             path = os.path.join(_TMP, uuid.uuid4().hex + ".parquet")
             try:
@@ -454,9 +490,18 @@ def display(*objs):
 
 
 # --- O módulo `dbaser` que as células enxergam ------------------------------------------------------------------------------
+def _variable(name, reply):
+    """A extensão respondeu que o nome é de uma variável daqui (com a célula rodando, só este processo consegue lê-la): a tabela dela."""
+    tab = _tabular(_ns[name]) if name in _ns else None
+    if tab is None:
+        raise DbaserError(reply["missing"])
+    return _to_payload(tab)
+
+
 def _table(name):
     """O resultado de um nó (ou de `dbaser.save`) como DataFrame/Table."""
-    return _from_payload(_rpc("table", name=name))
+    reply = _rpc("table", name=name)
+    return _from_payload(_variable(name, reply) if reply.get("format") == "variable" else reply)
 
 
 def _sql(query, connection=None):
@@ -492,7 +537,8 @@ def _write(data, table=None, connection=None, mode=None, file=None):
     """Grava uma tabela (DataFrame, Table, lista de dicts) ou um nó (pelo nome) numa tabela de uma conexão do DBaser, ou num arquivo.
 
     Tabela: `table` e `connection`; mode "append" (padrão; cria se não existe), "overwrite" ou "create"; numa transação.
-    Arquivo: `file` (.csv, .tsv, .parquet, .xlsx, .json, .jsonl; relativo à pasta do notebook); mode "overwrite" (padrão), "append", "create".
+    Arquivo: `file` (.csv, .tsv, .parquet, .xlsx, .json, .jsonl; relativo à pasta do notebook, ou
+    "${workspaceFolder}/..." a partir da pasta do projeto); mode "overwrite" (padrão), "append", "create".
     """
     if (file is None) == (table is None):
         raise TypeError("dbaser.write() needs either table= (with connection=) or file=")
@@ -502,7 +548,8 @@ def _write(data, table=None, connection=None, mode=None, file=None):
     else:
         params.update(target=table, connection=connection)
     if isinstance(data, str):
-        return _rpc("write", node=data, **params)
+        reply = _rpc("write", node=data, **params)
+        return _rpc("write", node=data, table=_variable(data, reply), **params) if reply.get("format") == "variable" else reply
     tab = _tabular(data)
     if tab is None:
         raise TypeError("dbaser.write() expects a table (pandas DataFrame, dbaser.Table, a list of dicts) or a node name")
@@ -526,13 +573,18 @@ _injected = {}  # nó -> versão já posta como variável
 
 
 # --- Execução ---------------------------------------------------------------------------------------------------------------
-def _inject(nodes, tree):
-    """Os nós citados pelo código viram variáveis (de novo só quando o nó foi executado outra vez desde a última vez)."""
+def _inject(nodes, tree, fresh):
+    """Os nós citados pelo código viram variáveis: de novo só quando o nó foi executado outra vez desde a última vez.
+
+    `fresh`: os que esta célula muda ou refaz com o mesmo nome (`vendas = vendas.dropna()`). Esses vêm sempre, senão repetir a célula
+    partiria do que ela mesma deixou. Os que vieram agora ficam em `_last_injected`: a variável que havia com esse nome foi trocada.
+    """
     used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     for name, version in nodes.items():
-        if name in used and _injected.get(name) != version:
+        if name in used and (name in fresh or _injected.get(name) != version):
             _ns[name] = _table(name)
             _injected[name] = version
+            _last_injected.append(name)
 
 
 # --- Objetos de uma célula: as tabelas que ela criou ou alterou (o nó é um deles) -----------------------------------------------
@@ -588,11 +640,11 @@ def _head(tab, n):
     return Table(tab.columns, tab.rows[:n], tab.types)
 
 
-def _run_cell(code, name, nodes):
+def _run_cell(code, name, nodes, fresh=()):
     filename = "<%s>" % name
     linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
     tree = ast.parse(code, filename, "exec")
-    _inject(nodes, tree)
+    _inject(nodes, tree, fresh)
     _last_tree[0] = tree
     _last_before[0] = _identities()  # depois de injetar os nós vindos do SQL: eles não são objetos desta célula
     # exec/eval de propósito: este processo É o kernel que roda o código que a pessoa escreveu na célula (como o ipykernel).
@@ -618,6 +670,7 @@ def _error(e):
 
 _last_tree = [None]
 _last_before = [{}]
+_last_injected = []
 
 
 def _execute(req):
@@ -627,6 +680,7 @@ def _execute(req):
     pipeline — a variável com o nome do nó; se o nome é automático (`auto`) e a célula criou uma tabela só, ela (o nó adota o nome);
     senão a última expressão, se for tabela (fica numa variável com o nome do nó). `taken`: nomes que já são nós de outras células (não são
     adotados: a célula que só altera um nó alheio não vira dona dele). `preview`: as primeiras linhas do que a célula mostra.
+    `injected` (também quando a célula falha): os nós que viraram variáveis agora, por cima do que havia com esses nomes.
     """
     global _current
     _current = req["id"]
@@ -634,10 +688,11 @@ def _execute(req):
     name = req.get("name") or "cell"
     _last_tree[0] = None
     _last_before[0] = _identities()
+    _last_injected.clear()
     try:
         _executing.set()
         try:
-            value = _run_cell(req.get("code", ""), name, req.get("nodes") or {})
+            value = _run_cell(req.get("code", ""), name, req.get("nodes") or {}, req.get("fresh") or ())
         finally:
             _executing.clear()
         mutated = _mutated(_last_tree[0]) if _last_tree[0] is not None else set()
@@ -663,6 +718,8 @@ def _execute(req):
         if node:
             info = next((o for o in objects if o["name"] == node["name"]), None) or _table_info(node["name"], _ns.get(node["name"]))
             node.update({"rows": info["rows"] if info else 0, "columns": info["columns"] if info else []})
+        for o in objects:
+            o["schema"] = _schema(_ns.get(o["name"]))
         reply["objects"] = objects
         reply["node"] = node
         if tab is not None:
@@ -673,6 +730,7 @@ def _execute(req):
     except BaseException as e:  # noqa: B902 — SystemExit e KeyboardInterrupt também viram erro da célula
         _executing.clear()
         reply = {"type": "done", "id": req["id"], "ok": False, "error": _error(e)}
+    reply["injected"] = list(_last_injected)
     while True:  # um "interromper" atrasado não pode impedir a resposta
         try:
             _flush_streams()
@@ -731,8 +789,42 @@ def main():
             continue
 
 
+# --- Autocomplete: os nomes que existem agora ---------------------------------------------------------------------------------
+_MISSING = object()
+
+
+def _peek(value, name):
+    """O atributo `name`, sem executar código de ninguém: uma propriedade (que poderia calcular ou consultar algo) não é lida."""
+    if isinstance(value, types.ModuleType):
+        return vars(value).get(name, _MISSING)
+    raw = inspect.getattr_static(value, name, _MISSING)
+    if isinstance(raw, (staticmethod, classmethod)):
+        return raw.__func__
+    return raw if inspect.isroutine(raw) or isinstance(raw, type) or not hasattr(type(raw), "__get__") else _MISSING
+
+
+def _describe(name, value):
+    if value is _MISSING:
+        return {"name": name, "kind": "property"}
+    kind = "module" if isinstance(value, types.ModuleType) else "class" if isinstance(value, type) else "function" if callable(value) else "variable"
+    return {"name": name, "kind": kind, **({} if kind != "variable" else {"type": type(value).__name__})}
+
+
+def _complete(path):
+    """O que pode vir depois de `path.` (vazio: as variáveis que as células deixaram)."""
+    if not path:
+        return [_describe(k, v) for k, v in list(_ns.items()) if not k.startswith("_")]
+    first, *rest = path.split(".")
+    value = _ns.get(first, _MISSING)
+    for name in rest:
+        value = _MISSING if value is _MISSING else _peek(value, name)
+    if value is _MISSING:
+        return []
+    return [_describe(n, _peek(value, n)) for n in dir(value) if isinstance(n, str) and n.isidentifier()][:5000]
+
+
 def _op(req):
-    """Pedidos da extensão entre execuções: `export` (uma tabela do Python), `del` (apaga a variável), `rename` (renomeia)."""
+    """Pedidos da extensão entre execuções: `export` (uma tabela do Python), `del` (apaga a variável), `rename` (renomeia), `complete`."""
     reply = {"type": "opdone", "id": req.get("id")}
     try:
         kind, name = req.get("op"), req.get("name")
@@ -749,6 +841,8 @@ def _op(req):
                 raise KeyError("%s does not exist in the Python process" % name)
             _ns[req.get("to")] = _ns.pop(name)
             reply["result"] = None
+        elif kind == "complete":
+            reply["result"] = _complete(name)
         else:
             raise ValueError("unknown request %s" % kind)
     except Exception as e:

@@ -13,6 +13,12 @@ export interface CatalogSource {
   routines?(): Promise<RoutineInfo[]>;
 }
 
+/** Uma tabela que a consulta vai encontrar, mas que o banco ainda não tem (ou tem numa versão antiga). */
+export interface PendingTable {
+  name: string;
+  columns: { name: string; type?: string }[];
+}
+
 export interface CatalogOptions {
   /** Tempo de validade do que foi lido. */
   ttlMs?: number;
@@ -40,6 +46,32 @@ export function hintsFor(config: ConnectionConfig): string[] {
     if (m?.[1]) out.push(decodeURIComponent(m[1]));
   }
   return out;
+}
+
+/** O esquema do DuckDB em que ficam as tabelas de um notebook. */
+const NOTEBOOK_SCHEMA = 'main';
+
+/**
+ * O DuckDB de um notebook como as células Local o enxergam: as tabelas dele, menos as de trabalho (`__dbaser...`), mais as `pending`, que
+ * moram no Python e só são copiadas quando uma célula que as cita executa. Um nome nos dois é da `pending`: a cópia ficou para trás.
+ */
+export function notebookSource(source: CatalogSource, pending: () => readonly PendingTable[]): CatalogSource {
+  return {
+    routines: async () => (await source.routines?.()) ?? [],
+    async children(parent) {
+      const [schema, table] = parent?.path ?? [];
+      if (schema !== NOTEBOOK_SCHEMA) return source.children(parent);
+      const added = pending(); // antes de perguntar ao DuckDB: a que for copiada enquanto ele responde continua na lista
+      if (table !== undefined) {
+        const own = added.find((p) => same(p.name, table));
+        if (!own) return source.children(parent);
+        return own.columns.map((c) => ({ ref: { kind: 'column', path: [schema, own.name, c.name] }, label: c.name, ...(c.type ? { description: c.type } : {}), hasChildren: false }));
+      }
+      const stored = (await source.children(parent)).filter((n) => !n.label.startsWith('__dbaser') && !added.some((p) => same(p.name, n.label)));
+      const extra = added.map((p): TreeNode => ({ ref: { kind: 'table', path: [schema, p.name] }, label: p.name, hasChildren: true }));
+      return [...stored, ...extra].sort((a, b) => a.label.localeCompare(b.label));
+    },
+  };
 }
 
 export class SchemaCatalog {

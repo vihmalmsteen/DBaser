@@ -106,5 +106,6 @@
   "A dashboard finds each cell by an id that is kept when the notebook is moved, renamed or copied. A notebook written separately does not have them.": "O painel acha cada célula por um id, que continua o mesmo quando o notebook é movido, renomeado ou copiado. Um notebook escrito à parte não tem esses ids.",
   "{0} does not have the cells of these items, which would stop working:": "{0} não tem as células destes itens, que deixariam de funcionar:",
   "The dashboard now uses {0}.": "O painel agora usa {0}.",
-  "The query with the options of {0} also uses {0}: as a required filter, it would wait for itself. Choose another cell for the options, or turn off \"Required\".": "A consulta que traz as opções de {0} também usa {0}: como filtro obrigatório, ela esperaria por si mesma. Escolha outra célula para as opções, ou desligue \"Obrigatório\"."
+  "The query with the options of {0} also uses {0}: as a required filter, it would wait for itself. Choose another cell for the options, or turn off \"Required\".": "A consulta que traz as opções de {0} também usa {0}: como filtro obrigatório, ela esperaria por si mesma. Escolha outra célula para as opções, ou desligue \"Obrigatório\".",
+  "Pivot table": "Tabela dinâmica"
 }

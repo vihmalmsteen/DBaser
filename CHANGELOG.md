@@ -24,16 +24,21 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - **Copied cells light up for a moment** when a copy is done: `Ctrl+C`, Copy all, Copy as and the value panel. `Ctrl+C` with rows chosen by their number now copies the whole rows, not only the active cell.
 - **Resizable details panel in the ER diagram**: drag its left edge (double-click: default width). The width is kept for the next diagrams.
 - **Charts in notebooks**: **Create chart** in a cell's result draws it as bars, line, scatter, KPI, donut, histogram or Sankey. You choose the columns, a cell can have several charts, and tabs switch between the table and each chart. A line chart can have a **secondary Y axis**, with its own scale, prefix, suffix and decimals. The configuration is saved in the `.dbnb` file with the query; notebooks with charts use version 3 of the format, which older DBaser versions refuse to open.
+- **Pivot tables**, one more chart type, in notebooks, dashboards and exported files: choose the rows, the columns and one or more values (sum, average, count, minimum or maximum), with totals, sorting by a click and copying to a spreadsheet. Each value can be **highlighted** with a color scale (over the whole table, each row or each column) or with rules (greater than, less than, between, N largest, N smallest). It only adds up complete results: when the limit cuts the query, **Load all** fetches the rest for that cell alone.
 - **Maps in notebooks**, two more chart types. **Point map**: one point per row by latitude and longitude, with size, legend and label. **Region map**: countries, Brazilian states or Brazilian cities colored by a value, recognized by name, abbreviation or code (ISO, IBGE). The outlines come with the extension and work offline. A street background is optional and off by default: it asks before downloading anything (`dbaser.map.streets`), and the server can be changed (`dbaser.map.tileServer`, `dbaser.map.tileAttribution`).
 - **Dashboards** (`.dbdash` files): charts, tables and text from notebook cells on one screen. Add them with the button on each cell or with **New Dashboard…**, then drag and resize the cards. The dashboard runs the queries by itself, without opening the notebook, and can refresh every few seconds. It only runs what reads: Python and cells that read files directly ask once, one by one or all together, and commands that write never run. `dbaser.dashboard.refreshOnOpen` chooses whether it runs when opened, and `dbaser.dashboard.allowWithoutAsking` (off by default) stops the questions. When a notebook is moved or renamed, **Change notebook path…** points all its cards and filters to the new file.
 - **Export a dashboard to HTML**: one file that opens in any browser, without VS Code or an internet connection, with the layout and colors of your theme. Tooltips, legends, map zoom and table sorting still work. The filters show what was chosen, and the file carries only the data that the cards show.
 - **Dashboard filters**: a list with values returned by a query, text, number or date. In the cell, write `[[AND product IN ({{product}})]]`: DBaser puts the chosen values there, quoted for the database, and leaves out the part between `[[ ]]` when nothing is chosen, as when the cell runs in the notebook. A **required** filter makes the queries that use it wait until a value is chosen, so a dashboard never loads everything by accident. A **default value** is already chosen when the dashboard opens, so the first run is filtered.
+- **Select Python Interpreter** at the top of the notebook, and with a click on *Python* in a cell's status bar: lists the project's virtual environments and the Pythons of the computer, with their version and whether they have pandas and pyarrow. The choice is kept in the project's settings (`dbaser.python.path`).
+- **Autocomplete between Python cells**: what the other cells imported and defined, such as `pd.` after another cell ran `import pandas as pd`, plus variables, functions, objects' attributes and node names.
+- **Paths from the project folder** in notebooks: `${workspaceFolder}/output/x.csv` works in the `file:` of a write cell, in `COPY ... TO`, in the files that Local cells read and in `dbaser.write()`. New write cells use it when the file is inside the project, `file:` has autocomplete for folders and files, and the output tells the full path of the file that was written.
 
 ### Changed
 
 - Striped rows are now the standard look of every grid; the Striped button and the `dbaser.zebraRows` setting are gone.
 - The Wrap button of the value panel is gone: long text always wraps, and the panel can be made wider.
 - Exported CSV files are marked as UTF-8 (`dbaser.csv.bom` is now on by default), so Excel shows accented characters correctly.
+- The language list of a notebook cell only shows JavaScript and Redis in notebooks that use a MongoDB or Redis connection, the ones those languages are for.
 
 ### Fixed
 
@@ -41,6 +46,7 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - Long table, column and type names were cut off in the details panel of the ER diagram; they now continue on the next line.
 - The connections shared with the MCP server could be forgotten when they were chosen right after running queries. The same could happen to the tables arranged by hand in the ER diagram.
 - Autocomplete in notebook cells only worked when there was a single SQL connection; it now uses the connection of each cell.
+- Autocomplete in the Local cells of a notebook did not show the tables created in Python cells until a query used them, and could take up to 5 minutes to show the result of another cell or a changed column. They now show up as soon as the cell runs, with columns and types.
 - Autocomplete wrote `CURRENT_DATE()` and `CURRENT_TIMESTAMP()`, with parentheses that PostgreSQL refuses.
 - Scripts were split in the wrong place at a `;` after an escaped quote in a MySQL or Databricks `"text"` or a PostgreSQL or DuckDB `E'text'`, and after a quote or a `;` in a MySQL `#` comment.
 - A notebook cell edited and then put back as it was is no longer marked as outdated in the pipeline.
@@ -48,6 +54,10 @@ All notable changes to DBaser are listed here. The format follows [Keep a Change
 - Queries that use `replace()` or `truncate()`, or that start with `FROM`, `PIVOT` or `SUMMARIZE` in DuckDB, were taken for writes: the MCP server asked before running them and EXPLAIN ANALYZE refused them.
 - On DuckDB and Files connections, the MCP server asked before running a query just because a column name or a text had a `/`, as in `"Ticket/Product"` or `'%m/%Y'`. It now asks only when a path is in the place of a table.
 - A Files connection reread after a notebook writes one of its files now also shows the new columns of tables that were already expanded.
+- A Python cell could refuse to run, saying that another cell "has no result yet", when it created the variable itself or when that cell had already run and left something other than a table, such as an import or a number.
+- A Python cell that read the result of another cell and kept it under the same name (`sales = pd.concat([sales, new])`) added the same rows again on every run, also in dashboards. It now always starts from the original result, and the pipeline graph shows the arrow that was missing.
+- `dbaser.table()` and `dbaser.write()` with the name of a table that was only in Python failed, and so did using a table from a Local cell that creates more than one.
+- The basedpyright extension flagged as undefined the names that a Python cell got from another cell of a `.dbnb` notebook. Its problems are now off in these notebooks (`basedpyright.analysis.ignore`).
 
 ## [0.1.8] - 2026-12-23
 

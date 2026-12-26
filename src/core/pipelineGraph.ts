@@ -1,4 +1,5 @@
-import { copyTargets, dependenciesOf, namesOf, pythonDefinitions, pythonReferences, type Engine, type PipelineCell } from './pipeline';
+import { copyTargets, pythonReads, sourcesOf, type Engine, type PipelineCell } from './pipeline';
+import { pythonDefinitions } from './pythonSource';
 import { splitStatements } from './sql';
 import { parseWriteCell } from './tableWrite';
 
@@ -67,15 +68,6 @@ function outputsOf(cell: GraphCell): string[] {
 
 export function buildGraph(cells: readonly GraphCell[]): PipelineGraph {
   const sorted = [...cells].sort((a, b) => a.index - b.index);
-  // quem produz cada nome (o nó ou um objeto da célula); o mesmo nome em várias células (`df` reatribuído): vale a mais recente antes de quem usa
-  const producers = new Map<string, GraphCell[]>();
-  for (const c of sorted) for (const n of namesOf(c)) producers.set(n.toLowerCase(), [...(producers.get(n.toLowerCase()) ?? []), c]);
-  const producerOf = (name: string, consumer: GraphCell): GraphCell | undefined => {
-    const list = producers.get(name.toLowerCase()) ?? [];
-    const named = list.find((c) => c.name?.toLowerCase() === name.toLowerCase());
-    if (named) return named;
-    return [...list].reverse().find((c) => c.index < consumer.index) ?? list[list.length - 1];
-  };
   const edges: GraphEdge[] = [];
   const has = new Set<string>();
   const add = (from: GraphCell, to: GraphCell, via: GraphEdge['via']) => {
@@ -84,17 +76,18 @@ export function buildGraph(cells: readonly GraphCell[]): PipelineGraph {
     has.add(key);
     edges.push({ from: from.id, to: to.id, via });
   };
+  // o que está no pipeline (nós e tabelas) já tem de quem vem; o resto do Python (um import, um número), só as variáveis sabem
+  const known = new Map<GraphCell, Set<string>>();
   for (const cell of sorted) {
-    for (const dep of dependenciesOf(cell, sorted)) {
-      const from = producerOf(dep, cell);
-      if (from) add(from, cell, from.engine === 'python' && cell.engine === 'python' ? 'variable' : 'node');
-    }
+    const sources = sourcesOf(cell, sorted);
+    known.set(cell, new Set(sources.map((s) => s.name.toLowerCase())));
+    for (const { from } of sources) add(from, cell, from.engine === 'python' && cell.engine === 'python' ? 'variable' : 'node');
   }
   // variáveis Python: a célula que usa um nome definido numa célula Python anterior depende da mais recente que o definiu
   const defined = new Map<string, GraphCell>();
   for (const cell of sorted) {
     if (cell.engine !== 'python') continue;
-    for (const name of pythonReferences(cell.source, defined.keys())) add(defined.get(name)!, cell, 'variable');
+    for (const name of pythonReads(cell.source, defined.keys())) if (!known.get(cell)!.has(name.toLowerCase())) add(defined.get(name)!, cell, 'variable');
     for (const name of pythonDefinitions(cell.source)) defined.set(name, cell);
   }
   // desatualizado: editado depois de rodar, ou algo antes dele rodou depois (ou está desatualizado)

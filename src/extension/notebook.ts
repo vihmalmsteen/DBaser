@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, relative as relativePath, resolve as resolvePath } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import * as vscode from 'vscode';
+import type { PendingTable } from '../core/catalog';
 import type { ChartConfig } from '../core/charts';
 import type { ConnectionManager } from '../core/connections';
 import { fileFormatOf, writeFileFromDuck } from '../core/fileWrite';
@@ -10,33 +11,43 @@ import { num, t, tn } from '../core/i18n';
 import { NODE_NAME, parseNotebook, resultToHtml, resultToText, serializeNotebook, type CellConnection, type NotebookCell, type NotebookFile } from '../core/notebook';
 import {
   createdTables,
-  dependenciesOf,
+  expandWorkspace,
   firstRows,
   isMaterializable,
   isUsedDownstream,
   materializeSql,
+  namesOf,
   nextNodeName,
   nodeNameProblem,
+  portablePath,
+  producerOf,
   renameChanges,
   resolveCopyTargets,
+  resolvePath,
+  sourcesOf,
+  WORKSPACE_FOLDER,
   type Engine,
   type PipelineCell,
 } from '../core/pipeline';
 import { buildGraph, type GraphCell, type PipelineGraph, type RunState } from '../core/pipelineGraph';
+import { samePython } from '../core/pythonEnvs';
+import { pythonBindings, pythonDefinitions, pythonPathAt } from '../core/pythonSource';
 import { parseTableName, parseWriteCell, renamedTableText, type WriteSpec, WRITE_KEYS, WRITE_MODES, writeTable, type WriteMode, type WriteOutcome as WriteOutcomeOf, type WriteRequest as WriteRequestOf } from '../core/tableWrite';
 
 type WriteHooks = Parameters<typeof writeTable>[3];
-import type { CellHandlers, PythonKernel, TablePayload } from '../core/pythonKernel';
+import type { CellHandlers, PyName, PythonKernel, TablePayload } from '../core/pythonKernel';
 import { filtersIn, renderTemplate } from '../core/queryTemplate';
 import { splitStatements } from '../core/sql';
 import type { Driver, QueryResult } from '../core/types';
 import { quoteIdent } from '../core/values';
 import { isPipelineEngine } from '../drivers/duckdb';
+import { featureOn } from './completion';
 import type { NotebookOutputs } from './notebookOutputs';
-import { PipelineSession, pipelineMaxRows, toPayload, writtenKey, type LocalTable, type PythonHeld, type WrittenTable } from './pipeline';
+import { choosePython, configuredPython, hasPythonAnalyzer, pythonItem, pythonLabel } from './notebookPython';
+import { baseDirOf, PipelineSession, pipelineMaxRows, toPayload, workspaceDirOf, writtenKey, type LocalTable, type PythonHeld, type WrittenTable } from './pipeline';
 import { describeEdit } from './resultEdit';
 import type { QueryRunner } from './runner';
-import { limitOf } from './rowLimit';
+import { cellLimit } from './rowLimit';
 
 export const NOTEBOOK_TYPE = 'dbaser-notebook';
 const CONTROLLER_PREFIX = 'dbaser-nb-';
@@ -46,8 +57,8 @@ const LOCAL_CONTROLLER = 'dbaser-nb-local';
 export const WRITE_LANGUAGE = 'dbaser-write';
 /** O "id de conexão" das gravações em arquivo (o arquivo vai em `parts`, caminho absoluto). */
 export const FILE_TARGET = 'file';
-/** Linguagens que uma célula pode ter (a do kernel vem primeiro: é a das células novas). */
-const ALL_LANGUAGES = ['sql', 'python', WRITE_LANGUAGE, 'javascript', 'dbaser-redis'];
+/** Linguagens que uma célula sempre pode ter. A do MongoDB (JavaScript) e a do Redis só aparecem num notebook que usa uma conexão dessas. */
+const BASE_LANGUAGES = ['sql', 'python', WRITE_LANGUAGE];
 
 interface Meta {
   connection?: CellConnection;
@@ -232,15 +243,29 @@ export class NotebookSupport implements vscode.Disposable {
     this.disposables.push(
       vscode.workspace.registerNotebookSerializer(NOTEBOOK_TYPE, new DbnbSerializer(), { transientOutputs: true }),
       manager.onDidChange(() => this.sync()),
-      vscode.workspace.onDidOpenNotebookDocument((nb) => this.prefer(nb)),
-      vscode.workspace.onDidCloseNotebookDocument((nb) => void this.closeSession(nb.uri.toString())),
+      vscode.workspace.onDidOpenNotebookDocument((nb) => {
+        this.prefer(nb);
+        this.syncLanguages();
+      }),
+      vscode.workspace.onDidCloseNotebookDocument((nb) => {
+        void this.closeSession(nb.uri.toString());
+        this.syncLanguages();
+      }),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('dbaser.python.path')) this.statusChanged.fire();
+      }),
       // o VS Code só fecha o documento uns minutos depois da aba: o Python e o DuckDB do notebook vão embora junto com a última aba
       vscode.window.tabGroups.onDidChangeTabs((e) => this.closedTabs(e.closed)),
       vscode.workspace.onDidChangeNotebookDocument((e) => {
         void this.dropCopiedNames(e);
         // gráfico criado, mudado, desfeito...: a saída da célula acompanha
         if (e.notebook.notebookType === NOTEBOOK_TYPE) for (const c of e.cellChanges) if (c.metadata) outputs.sendCharts(c.cell.document.uri.toString(), cellMeta(c.cell).charts ?? []);
-        if (e.notebook.notebookType === NOTEBOOK_TYPE) this.graphChanged.fire(e.notebook);
+        if (e.notebook.notebookType !== NOTEBOOK_TYPE) return;
+        // célula apagada (ou de volta): as tabelas que ela criou no Python saem do autocomplete (ou voltam)
+        const session = e.contentChanges.length > 0 ? this.sessions.get(e.notebook.uri.toString()) : undefined;
+        if (session) this.onSchemaChange(session.localId);
+        this.graphChanged.fire(e.notebook);
+        this.syncLanguages();
       }),
       vscode.window.onDidChangeActiveNotebookEditor((editor) => void this.autoSelect(editor)),
       vscode.notebooks.registerNotebookCellStatusBarItemProvider(NOTEBOOK_TYPE, {
@@ -249,18 +274,30 @@ export class NotebookSupport implements vscode.Disposable {
       }),
       this.statusChanged,
       this.graphChanged,
-      vscode.languages.registerCompletionItemProvider({ language: WRITE_LANGUAGE }, { provideCompletionItems: (doc, pos) => this.writeCompletions(doc, pos) }, ':', ' '),
+      vscode.languages.registerCompletionItemProvider({ language: WRITE_LANGUAGE }, { provideCompletionItems: (doc, pos) => this.writeCompletions(doc, pos) }, ':', ' ', '/', '$'),
+      vscode.languages.registerCompletionItemProvider(
+        { language: 'python', notebookType: NOTEBOOK_TYPE },
+        { provideCompletionItems: (doc, pos, token) => this.pythonCompletions(doc, pos, token) },
+        '.',
+      ),
       vscode.commands.registerCommand('dbaser.notebook.addWriteCell', (arg?: vscode.Uri | vscode.NotebookCell) => this.addWriteCell(arg)),
       vscode.commands.registerCommand('dbaser.notebook.renameNode', (arg?: vscode.Uri | vscode.NotebookCell) => this.renameNode(arg)),
       vscode.commands.registerCommand('dbaser.notebook.pickNode', (arg?: vscode.Uri | vscode.NotebookCell) => this.pickNode(arg)),
       vscode.commands.registerCommand('dbaser.notebook.setCellConnection', (uri?: vscode.Uri) => this.setCellConnection(uri)),
       vscode.commands.registerCommand('dbaser.notebook.restartPython', (arg?: unknown) => this.restartPython(arg)),
+      vscode.commands.registerCommand('dbaser.notebook.selectPython', (arg?: unknown) => this.selectPython(arg)),
     );
     outputs.onCharts = (cellUri, charts, applying) => this.saveCharts(cellUri, charts, applying);
     outputs.onSave = async (cellUri) => {
       await this.savingCharts.catch(() => undefined);
       await this.cellByUri(cellUri)?.notebook.save();
     };
+    outputs.onLimit = async (cellUri) => {
+      await this.savingCharts.catch(() => undefined);
+      const cell = this.cellByUri(cellUri);
+      return cellLimit(cell && cellMeta(cell).charts);
+    };
+    outputs.onRunAgain = (cellUri) => this.askToRun(cellUri);
     this.sync();
     vscode.workspace.notebookDocuments.forEach((nb) => this.prefer(nb));
     void this.autoSelect(vscode.window.activeNotebookEditor);
@@ -287,12 +324,14 @@ export class NotebookSupport implements vscode.Disposable {
     const key = nb.uri.toString();
     let s = this.sessions.get(key);
     if (!s) {
-      s = new PipelineSession(nb, this.manager, this.runner, this.extensionPath);
-      s.onDidChange = () => {
+      const created = new PipelineSession(nb, this.manager, this.runner, this.extensionPath);
+      created.onDidChange = () => {
+        this.onSchemaChange(created.localId); // as células Local passam a enxergar outras tabelas
         this.statusChanged.fire();
         this.graphChanged.fire(nb);
       };
-      this.sessions.set(key, s);
+      this.sessions.set(key, created);
+      s = created;
     }
     return s;
   }
@@ -323,6 +362,22 @@ export class NotebookSupport implements vscode.Disposable {
     const target = this.targetOf(cell, this.defaultOf(nb));
     if (target.engine === 'local') return this.session(nb).localId;
     return target.engine === 'remote' ? target.connectionId : undefined;
+  }
+
+  /**
+   * As tabelas do Python que uma célula Local pode citar e que ainda não estão no DuckDB do notebook (para o autocomplete): ao executar,
+   * `loadDependencies` as copia. `undefined`: a conexão não é o DuckDB de um notebook aberto.
+   */
+  pendingTables(connectionId: string): PendingTable[] | undefined {
+    const [key, session] = [...this.sessions].find(([, s]) => s.localId === connectionId) ?? [];
+    if (!session) return undefined;
+    const nb = vscode.workspace.notebookDocuments.find((n) => n.uri.toString() === key);
+    // só as que têm célula: o que sobrou no Python de uma célula apagada não é copiado, e a consulta não o acharia
+    const names = new Set(nb ? this.nodes(nb, this.defaultOf(nb)).flatMap(namesOf).map((n) => n.toLowerCase()) : []);
+    return session
+      .pendingTables()
+      .filter((o) => names.has(o.name.toLowerCase()))
+      .map((o) => ({ name: o.name, columns: o.schema ?? o.columns.map((name) => ({ name })) }));
   }
 
   /** A tabela de trabalho onde fica o que a célula Python mostra (uma por célula, substituída a cada execução). */
@@ -403,7 +458,13 @@ export class NotebookSupport implements vscode.Disposable {
       .map((cell) => {
         const target = this.targetOf(cell, fallback);
         const engine: Engine = target.engine === 'python' || target.engine === 'local' || target.engine === 'write' ? target.engine : 'remote';
-        return { cell, target, name: cellMeta(cell).name, source: cell.document.getText(), engine, objects: this.objectsOfCell(cell) };
+        const session = this.sessions.get(nb.uri.toString());
+        // o que voltou a ser o nó original (`wasUndone`) continua sendo da célula que o muda: ela só precisa rodar de novo
+        const undone = engine === 'python' ? (this.cellObjects.get(cell.document.uri.toString()) ?? []).filter((o) => session?.wasUndone(o)) : [];
+        const objects = [...this.objectsOfCell(cell), ...undone];
+        // uma célula Python que ainda não rodou (neste Python): só o texto dela diz o que ela vai deixar
+        const known = engine !== 'python' || objects.length > 0 || session?.hasRun(cell.document.uri.toString());
+        return { cell, target, name: cellMeta(cell).name, source: cell.document.getText(), engine, ...(known ? { objects } : {}) };
       });
   }
 
@@ -417,25 +478,54 @@ export class NotebookSupport implements vscode.Disposable {
       }
     }
     if (!this.controllers.has('local')) {
-      const local = this.createController('local', t('Local (pipeline)'), ALL_LANGUAGES);
+      const local = this.createController('local', t('Local (pipeline)'));
       local.description = t('DuckDB in the notebook: joins the results of the other cells');
       local.detail = 'DBaser';
     }
     for (const config of live.values()) {
       const factory = this.manager.factoryFor(config.kind);
-      const language = factory?.language ?? 'sql';
-      const controller = this.controllers.get(config.id) ?? this.createController(config.id, config.name, [language, ...ALL_LANGUAGES.filter((l) => l !== language)]);
+      const controller = this.controllers.get(config.id) ?? this.createController(config.id, config.name);
       controller.label = config.name;
       controller.description = factory?.label.replace(/\s*\(.*\)$/, '') ?? config.kind;
       controller.detail = 'DBaser';
     }
     vscode.workspace.notebookDocuments.forEach((nb) => this.prefer(nb));
+    this.syncLanguages();
     this.statusChanged.fire();
   }
 
-  private createController(id: string, label: string, languages: string[]): vscode.NotebookController {
+  /** A linguagem de uma conexão (MongoDB: JavaScript; Redis: comandos; as outras, SQL). */
+  private languageOf(connectionId: string): string {
+    const config = this.manager.get(connectionId);
+    return (config && this.manager.factoryFor(config.kind)?.language) ?? 'sql';
+  }
+
+  /** As linguagens além das de sempre que as células do notebook usam (as que elas já têm e as das conexões delas). */
+  private extraLanguages(nb: vscode.NotebookDocument): string[] {
+    return nb.getCells().flatMap((c) => {
+      if (c.kind !== vscode.NotebookCellKind.Code) return [];
+      const own = cellMeta(c).connection;
+      const id = own && own !== 'local' ? this.resolveSaved(own) : undefined;
+      return [c.document.languageId, ...(id ? [this.languageOf(id)] : [])].filter((l) => l === 'javascript' || l === 'dbaser-redis');
+    });
+  }
+
+  /**
+   * As linguagens que cada kernel oferece no seletor da célula: a da conexão dele (primeiro: é a das células novas), as de sempre e as
+   * que algum notebook aberto com esse kernel usa. O VS Code só executa células de uma linguagem que o kernel oferece.
+   */
+  private syncLanguages(): void {
+    const open = vscode.workspace.notebookDocuments.filter((nb) => nb.notebookType === NOTEBOOK_TYPE && !nb.isClosed).map((nb) => ({ kernel: this.defaultOf(nb), extra: this.extraLanguages(nb) }));
+    for (const [id, controller] of this.controllers) {
+      const used = open.flatMap((nb) => (nb.kernel === undefined || nb.kernel === id ? nb.extra : []));
+      const languages = [...new Set([this.languageOf(id), ...BASE_LANGUAGES, ...used.sort()])];
+      if (languages.join() !== controller.supportedLanguages?.join()) controller.supportedLanguages = languages;
+    }
+  }
+
+  private createController(id: string, label: string): vscode.NotebookController {
     const controller = vscode.notebooks.createNotebookController(this.controllerId(id), NOTEBOOK_TYPE, label);
-    controller.supportedLanguages = languages;
+    controller.supportedLanguages = [this.languageOf(id), ...BASE_LANGUAGES.filter((l) => l !== this.languageOf(id))];
     controller.supportsExecutionOrder = true;
     controller.executeHandler = (cells, _nb, ctl) => this.execute(id, cells, ctl);
     controller.interruptHandler = (nb) => {
@@ -448,6 +538,7 @@ export class NotebookSupport implements vscode.Disposable {
         this.selected.set(notebook.uri.toString(), id);
         void this.remember(notebook, id);
       } else if (this.selected.get(notebook.uri.toString()) === id) this.selected.delete(notebook.uri.toString());
+      this.syncLanguages();
       this.statusChanged.fire();
     });
     this.controllers.set(id, controller);
@@ -528,6 +619,14 @@ export class NotebookSupport implements vscode.Disposable {
       await this.setCellMeta(cell, charts.length > 0 ? { charts, id: meta.id ?? newCellId(cell.notebook) } : { charts: undefined });
     };
     return (this.savingCharts = this.savingCharts.then(save, save));
+  }
+
+  /** Repetir só a consulta não traz o que falta (Python, ou um comando que pode gravar): oferece executar a célula. */
+  private async askToRun(cellUri: string): Promise<void> {
+    const run = t('Run Cell');
+    const chosen = await vscode.window.showInformationMessage(t('To load all its rows, this cell needs to run again.'), run);
+    const cell = chosen === run ? this.cellByUri(cellUri) : undefined;
+    if (cell) await vscode.commands.executeCommand('notebook.cell.execute', { ranges: [{ start: cell.index, end: cell.index + 1 }], document: cell.notebook.uri });
   }
 
   /** O id da célula, para um painel apontar para ela (ganha um se ainda não tem). */
@@ -721,7 +820,14 @@ export class NotebookSupport implements vscode.Disposable {
     const session = this.sessions.get(cell.notebook.uri.toString());
     // o dado vai junto: a variável do Python (e a cópia no DuckDB) ou a tabela do DuckDB
     if (current && session?.pythonObject(current)) await session.renamePython(current, next);
-    else if (current) await session?.rename(current, next);
+    if (current) {
+      await session?.rename(current, next);
+      // outra célula pode ter guardado algo com o mesmo nome (`vendas = vendas.dropna()`): também passa a se chamar assim
+      for (const c of cell.notebook.getCells()) {
+        const objects = this.cellObjects.get(c.document.uri.toString());
+        if (objects?.includes(current)) this.cellObjects.set(c.document.uri.toString(), objects.map((o) => (o === current ? next : o)));
+      }
+    }
     await this.renameReferences(cell, next);
   }
 
@@ -737,7 +843,7 @@ export class NotebookSupport implements vscode.Disposable {
     // um objeto de célula Local já está no DuckDB: passa a contar como nó guardado
     if (session && !session.pythonObject(next) && !session.has(next)) {
       const rows = await session.count(next);
-      if (rows !== undefined) session.markStored(next, rows);
+      if (rows !== undefined) await session.markStored(next, rows);
     }
     await this.renameReferences(cell, next);
     this.nodeless.delete(cell.document.uri.toString());
@@ -787,15 +893,43 @@ export class NotebookSupport implements vscode.Disposable {
     if (cell.document.languageId === WRITE_LANGUAGE) return;
     const target = this.targetOf(cell, fallback);
     const config = target.engine === 'remote' ? this.manager.get(target.connectionId) : undefined;
-    const language = target.engine === 'local' ? 'sql' : config ? (this.manager.factoryFor(config.kind)?.language ?? 'sql') : undefined;
+    const language = target.engine === 'local' ? 'sql' : config ? this.languageOf(config.id) : undefined;
+    this.syncLanguages(); // o kernel passa a oferecer a linguagem antes de a célula tê-la
     if (language && language !== cell.document.languageId) await vscode.languages.setTextDocumentLanguage(cell.document, language);
   }
 
+  /** O notebook de um comando: o da barra de cima, o da célula (barra de status) ou o que está à frente. */
+  private notebookFrom(arg: unknown): vscode.Uri | undefined {
+    if (arg instanceof vscode.Uri) return this.cellByUri(arg.toString())?.notebook.uri;
+    if (arg && typeof arg === 'object' && 'notebookEditor' in arg) return (arg as { notebookEditor: { notebookUri: vscode.Uri } }).notebookEditor.notebookUri;
+    const active = vscode.window.activeNotebookEditor?.notebook;
+    return active?.notebookType === NOTEBOOK_TYPE ? active.uri : undefined;
+  }
+
+  /** Escolhe o Python das células. Se o notebook já tem outro rodando, ele é trocado (e as variáveis vão embora com o processo). */
+  private async selectPython(arg?: unknown): Promise<void> {
+    const uri = this.notebookFrom(arg);
+    const had = configuredPython(uri);
+    const chosen = await choosePython(uri);
+    if (!chosen) return;
+    this.statusChanged.fire();
+    const session = uri ? this.sessions.get(uri.toString()) : undefined;
+    const running = await session?.startedKernel();
+    const same = chosen === 'auto' ? had === undefined : running !== undefined && samePython(chosen.executable, running.info.executable);
+    if (!session || !running || same) {
+      if (chosen !== 'auto') vscode.window.setStatusBarMessage(t('The Python cells run with {0}.', pythonLabel(chosen.version, chosen.executable)), 5000);
+      return;
+    }
+    await session.restartPython();
+    void vscode.window.showInformationMessage(
+      chosen === 'auto'
+        ? t('Python was changed and restarted: run the cells with the imports and the variables again.')
+        : t('The notebook now uses {0}, and Python was restarted: run the cells with the imports and the variables again.', pythonLabel(chosen.version, chosen.executable)),
+    );
+  }
+
   private async restartPython(arg?: unknown): Promise<void> {
-    const nb =
-      arg && typeof arg === 'object' && 'notebookEditor' in arg
-        ? (arg as { notebookEditor: { notebookUri: vscode.Uri } }).notebookEditor.notebookUri
-        : vscode.window.activeNotebookEditor?.notebook.uri;
+    const nb = this.notebookFrom(arg);
     const session = nb ? this.sessions.get(nb.toString()) : undefined;
     await session?.restartPython();
     void vscode.window.showInformationMessage(t('Python restarted: the variables were cleared (the results of the nodes are kept).'));
@@ -843,8 +977,13 @@ export class NotebookSupport implements vscode.Disposable {
     let where: vscode.NotebookCellStatusBarItem;
     if (target.engine === 'python') {
       const kernel = await session?.startedKernel();
-      where = new vscode.NotebookCellStatusBarItem(`$(symbol-namespace) ${kernel ? `Python ${kernel.info.python}` : 'Python'}`, vscode.NotebookCellStatusBarAlignment.Left);
-      where.tooltip = kernel ? `${kernel.info.executable}${kernel.info.pandas ? ' · pandas' : ''}${kernel.info.pyarrow ? ' · pyarrow' : ''}` : t('Python starts when the first Python cell runs (setting dbaser.python.path).');
+      const executable = kernel?.info.executable ?? configuredPython(nb.uri);
+      where = new vscode.NotebookCellStatusBarItem(`$(symbol-namespace) ${pythonLabel(kernel?.info.python ?? '', executable)}`, vscode.NotebookCellStatusBarAlignment.Left);
+      where.command = { command: 'dbaser.notebook.selectPython', title: t('Python for the notebook cells'), arguments: [cell.document.uri] };
+      where.tooltip = [
+        kernel ? `${kernel.info.executable}${kernel.info.pandas ? ' · pandas' : ''}${kernel.info.pyarrow ? ' · pyarrow' : ''}` : [executable, t('Python starts when the first Python cell runs.')].filter(Boolean).join('\n'),
+        t('Click to choose the interpreter.'),
+      ].join('\n');
     } else {
       const own = meta.connection !== undefined;
       const label =
@@ -862,13 +1001,15 @@ export class NotebookSupport implements vscode.Disposable {
       where.tooltip =
         target.engine === 'missing'
           ? t('Connection not found: click to choose where this cell runs.')
-          : `${own ? t('Connection of this cell.') : t('Notebook default connection (the kernel).')} ${t('Click to change.')}`;
+          : target.engine === 'write' && target.file
+            ? (this.filePathOf(nb.uri, target.file) ?? target.file)
+            : `${own ? t('Connection of this cell.') : t('Notebook default connection (the kernel).')} ${t('Click to change.')}`;
     }
     items.push(where);
 
     const all = this.nodes(nb, fallback);
     const me = all.find((n) => n.cell === cell);
-    const deps = me ? dependenciesOf(me, all) : [];
+    const deps = me ? sourcesOf(me, all).map((s) => s.name) : [];
     if (deps.length > 0) {
       const item = new vscode.NotebookCellStatusBarItem(`$(arrow-left) ${deps.join(', ')}`, vscode.NotebookCellStatusBarAlignment.Left);
       item.tooltip = t('Uses the results of: {0}', deps.join(', '));
@@ -949,15 +1090,30 @@ export class NotebookSupport implements vscode.Disposable {
     const me = all.find((n) => n.cell === cell);
     if (!me) return [];
     const notes: vscode.NotebookCellOutput[] = [];
-    for (const dep of dependenciesOf(me, all)) {
-      // uma tabela que mora no Python: a célula Python já a enxerga; a Local e a de gravação recebem uma cópia no DuckDB (se mudou)
-      if (session.pythonObject(dep)) {
-        if (me.engine !== 'python') await session.pull(dep);
+    for (const { name: dep, from } of sourcesOf(me, all)) {
+      let up: NotebookNode | undefined = from;
+      let skipped: NotebookNode | undefined;
+      const runFirst = () => new Error(t('This cell uses {0}, which has no result yet: run that cell first (or Run All).', dep));
+      if (from.engine === 'python') {
+        // uma tabela que mora no Python: a célula Python já a enxerga; a Local e a de gravação recebem uma cópia no DuckDB (se mudou)
+        if (session.pythonObject(dep)) {
+          if (me.engine !== 'python') await session.pull(dep);
+          continue;
+        }
+        const ran = session.hasRun(from.cell.document.uri.toString()) && !session.wasUndone(dep);
+        // a célula já rodou e o que ela deixou (um número, um módulo, uma função) não é tabela: outra célula Python o enxerga assim mesmo
+        if (ran && me.engine === 'python') continue;
+        if (session.hasCopy(dep)) continue; // o Python foi reiniciado, e a cópia ficou
+        // ela muda um nó de outra célula, mas ainda não rodou: vale o nó como está, e a saída diz isso
+        up = all.find((n) => n.engine !== 'python' && n.name?.toLowerCase() === dep.toLowerCase());
+        if (!up && !session.hasOwn(dep)) throw ran ? new Error(t('This cell uses {0}, but the Python cell with that name did not leave a table with it.', dep)) : runFirst();
+        if (!ran) skipped = from;
+      }
+      if (skipped) notes.push(textOutput(t('{0} is used without the changes of cell {1}: run that cell first to include them.', dep, skipped.cell.index + 1)));
+      if (session.hasOwn(dep)) {
+        if (me.engine !== 'python') await session.restore(dep); // no lugar dele pode estar a cópia que uma célula Python fez
         continue;
       }
-      if (session.has(dep)) continue;
-      const up = all.find((n) => n.name?.toLowerCase() === dep.toLowerCase());
-      const runFirst = () => new Error(t('This cell uses {0}, which has no result yet: run that cell first (or Run All).', dep));
       if (!up || up.target.engine !== 'remote') throw runFirst();
       const connectionId = up.target.connectionId;
       // os filtros de painel que ela citar ficam de fora, como ao executá-la no notebook
@@ -970,8 +1126,8 @@ export class NotebookSupport implements vscode.Disposable {
       });
       if (!result || result.columns.length === 0) throw runFirst();
       await session.storeResult(up.name!, result);
-      const from = this.manager.get(connectionId)?.name ?? connectionId;
-      notes.push(textOutput(t('{0} loaded from {1}: {2}.', up.name!, from, tn('{1} row', '{1} rows', result.rowCount, num(result.rowCount))) + truncatedNote(result)));
+      const where = this.manager.get(connectionId)?.name ?? connectionId;
+      notes.push(textOutput(t('{0} loaded from {1}: {2}.', up.name!, where, tn('{1} row', '{1} rows', result.rowCount, num(result.rowCount))) + truncatedNote(result)));
     }
     return notes;
   }
@@ -986,7 +1142,7 @@ export class NotebookSupport implements vscode.Disposable {
     const connectionId = local ? session!.localId : (target as { connectionId: string }).connectionId;
     const outputs: vscode.NotebookCellOutput[] = [];
     const maxRows = vscode.workspace.getConfiguration('dbaser').get<number>('notebookRows', 200);
-    const limit = limitOf('maxRows');
+    const limit = cellLimit(cellMeta(cell).charts);
     const config = this.manager.get(connectionId);
     const title = local ? `${t('Local')} · ${name ?? ''}` : (config?.name ?? t('Result'));
     // O placeholder de "executando" fica na saída enquanto roda (consulta longa): o que já terminou + o que está rodando agora.
@@ -1025,15 +1181,15 @@ export class NotebookSupport implements vscode.Disposable {
             const last = i === statements.length - 1;
             let text = statement.text;
             if (local) {
-              // COPY nó TO 'saida.csv': relativo à pasta do notebook, com as pastas criadas
-              const copy = resolveCopyTargets(text, session!.baseDir);
+              // COPY nó TO 'saida.csv': relativo à pasta do notebook (ou à do projeto: `${workspaceFolder}/...`), com as pastas criadas
+              const copy = resolveCopyTargets(expandWorkspace(text, session!.workspaceDir), session!.baseDir);
               text = copy.sql;
               for (const file of copy.targets) mkdirSync(dirname(file), { recursive: true });
             }
             const started = Date.now();
             await showRunning({ startedAt: started, sql: statement.text, step: i + 1, of: statements.length });
             let result: QueryResult;
-            let shownSql = statement.text;
+            let shownSql = text; // a grade repete este comando (páginas, ordenar), e o COPY diz para onde o arquivo foi
             try {
               if (local && name && !nodeTable && last && isMaterializable(text)) {
                 // a última consulta de uma célula Local vira o nó: tabela no DuckDB, e a grade mostra as primeiras linhas dela
@@ -1070,15 +1226,20 @@ export class NotebookSupport implements vscode.Disposable {
           cancelling.dispose();
         }
       });
+      // as tabelas que a célula criou, além do nó, também são usadas pelo nome nas outras células
+      for (const other of created) {
+        const rows = other === nodeTable ? undefined : await session!.count(other);
+        if (rows !== undefined) await session!.markStored(other, rows);
+      }
       if (kept && name) {
         await session!.storeResult(name, kept);
         if (kept.truncated) outputs.push(textOutput(truncatedNote(kept).trim()));
       } else if (materialized && name) {
-        session!.markStored(name, await session!.count(name));
+        await session!.markStored(name, await session!.count(name));
       } else if (nodeTable) {
-        session!.markStored(nodeTable, await session!.count(nodeTable));
-      } else if (name && session?.has(name)) {
-        await session.drop(name); // a célula não devolveu tabela desta vez (ou não é mais usada): o resultado antigo não vale
+        await session!.markStored(nodeTable, await session!.count(nodeTable));
+      } else if (name && session?.hasOwn(name)) {
+        await session.dropOwn(name); // a célula não devolveu tabela desta vez (ou não é mais usada): o resultado antigo não vale
       }
     } catch (e) {
       ok = false;
@@ -1099,11 +1260,69 @@ export class NotebookSupport implements vscode.Disposable {
     return stored !== undefined ? { ok, rows: stored } : { ok, rows: lastShown.rowCount, more: lastShown.truncated };
   }
 
+  /**
+   * Nomes de nó que ficaram para trás: o código que criava a variável saiu daquela célula (ela rodou assim como está e não a deixou) e
+   * agora é esta que a cria. O nome pode vir para cá; a outra ganha um automático.
+   */
+  private leftNames(cell: vscode.NotebookCell, code: string, session: PipelineSession): Map<string, vscode.NotebookCell> {
+    const mine = new Set(pythonDefinitions(code));
+    const out = new Map<string, vscode.NotebookCell>();
+    for (const other of cell.notebook.getCells()) {
+      const name = cellMeta(other).name;
+      if (other === cell || !name || !mine.has(name) || other.document.languageId !== 'python') continue;
+      const uri = other.document.uri.toString();
+      const source = other.document.getText();
+      const settled = session.hasRun(uri) && this.runs.get(uri)?.source === source;
+      if (settled && session.pythonObject(name)?.cell !== uri && !pythonDefinitions(source).includes(name)) out.set(name, other);
+    }
+    return out;
+  }
+
+  /**
+   * Autocomplete de uma célula Python com o que as outras células deixaram: o que há dentro de um módulo ou objeto (`pd.`), as variáveis
+   * do processo, as que as outras células definem e os nós. O que a própria célula define fica com o analisador de Python, se há um.
+   */
+  private async pythonCompletions(doc: vscode.TextDocument, pos: vscode.Position, token: vscode.CancellationToken): Promise<vscode.CompletionItem[]> {
+    const cell = this.cellByUri(doc.uri.toString());
+    if (!cell || !featureOn('autocomplete')) return [];
+    const at = doc.offsetAt(pos);
+    const path = pythonPathAt(doc.getText(), at);
+    if (!path) return [];
+    // o comando que está sendo escrito não conta: em `df = df.`, o `df` da direita é o de outra célula
+    const own = new Set(pythonBindings(doc.getText()).flatMap((b) => (at >= b.start && at <= b.end ? [] : b.names)));
+    if (path.length > 0 && own.has(path[0]!) && hasPythonAnalyzer()) return [];
+    const kernel = await this.sessions.get(cell.notebook.uri.toString())?.startedKernel();
+    let live: PyName[] = [];
+    if (kernel?.alive && !kernel.busy) {
+      const late = new Promise<PyName[]>((resolve) => {
+        setTimeout(() => resolve([]), 1500);
+        token.onCancellationRequested(() => resolve([]));
+      });
+      live = await Promise.race([kernel.op('complete', path.join('.')).then((r) => (Array.isArray(r) ? (r as PyName[]) : []), () => []), late]);
+    }
+    if (path.length > 0) return live.map((n) => pythonItem(n, n.type));
+    const names = new Map<string, vscode.CompletionItem>();
+    const add = (n: PyName, detail?: string) => {
+      if (!names.has(n.name) && !own.has(n.name)) names.set(n.name, pythonItem(n, detail));
+    };
+    for (const n of live) add(n, n.type);
+    for (const other of cell.notebook.getCells()) {
+      if (other === cell || other.kind !== vscode.NotebookCellKind.Code) continue;
+      const node = cellMeta(other).name;
+      if (node) add({ name: node, kind: 'variable' }, t('node'));
+      if (other.document.languageId === 'python') for (const b of pythonBindings(other.document.getText())) for (const name of b.names) add({ name, kind: 'variable' }, t('another cell'));
+    }
+    add({ name: 'dbaser', kind: 'module' });
+    return [...names.values()];
+  }
+
   private async runPython(cell: vscode.NotebookCell, name: string, fallback: string, exec: vscode.NotebookCellExecution): Promise<CellOutcome> {
     const nb = cell.notebook;
     const session = this.session(nb);
     await exec.clearOutput();
-    for (const note of await this.loadDependencies(cell, this.nodes(nb, fallback), session)) await exec.appendOutput(note);
+    const all = this.nodes(nb, fallback);
+    const me = all.find((n) => n.cell === cell)!;
+    for (const note of await this.loadDependencies(cell, all, session)) await exec.appendOutput(note);
     let kernel: PythonKernel;
     try {
       kernel = await session.kernel();
@@ -1132,18 +1351,23 @@ export class NotebookSupport implements vscode.Disposable {
         const items = mimeItems(data);
         if (items.length > 0) later(() => exec.appendOutput(new vscode.NotebookCellOutput(items)));
       },
-      rpc: (method, params) => this.pythonRequest(session, kernel, method, params),
+      rpc: (method, params) => this.pythonRequest(session, kernel, method, params, (n) => producerOf(n, me, all)),
     };
     const interrupt = exec.token.onCancellationRequested(() => void kernel.interrupt());
-    const limit = limitOf('maxRows');
+    const limit = cellLimit(cellMeta(cell).charts);
     const key = cell.document.uri.toString();
+    const code = cell.document.getText();
+    const left = this.leftNames(cell, code, session);
+    const taken = this.otherNames(cell).filter((n) => !left.has(n));
     let result;
     try {
-      result = await kernel.execute({ code: cell.document.getText(), name, auto: isAutoName(cell), preview: limit.rows, taken: this.otherNames(cell), nodes: session.versions(name) }, handlers);
+      result = await kernel.execute({ code, name, auto: isAutoName(cell), preview: limit.rows, taken, ...session.inputs(me, all, (n) => n.cell.document.uri.toString()) }, handlers);
     } finally {
       interrupt.dispose();
     }
     await queue;
+    session.markRan(key, result.ok);
+    session.injected(result.injected ?? []);
     // os objetos da célula (tabelas que ela criou ou alterou) moram no Python: só vão para o DuckDB quando outra célula precisar
     if (result.objects) {
       session.setPythonObjects(key, result.objects);
@@ -1151,7 +1375,11 @@ export class NotebookSupport implements vscode.Disposable {
     }
     const node = result.node?.name;
     // nome automático e uma tabela só: o nó passa a se chamar como ela (e as citações do nome antigo nas outras células também)
-    if (result.node?.adopted && node && node !== name && !nodeNameProblem(node, this.otherNames(cell))) await this.adoptNode(cell, node);
+    if (result.node?.adopted && node && node !== name && !nodeNameProblem(node, taken)) {
+      const before = left.get(node);
+      if (before) await this.setCellMeta(before, { name: nextNodeName([...this.otherNames(before), node, ...(await this.localTableNames(nb)), ...session.pythonObjects().map((o) => o.name)]), auto: true });
+      await this.adoptNode(cell, node);
+    }
     // a célula não produziu o nó desta vez: uma cópia antiga dele no DuckDB não pode ser lida como se fosse atual
     if (!node && session.has(name) && !session.pythonObject(name)) await session.drop(name);
     this.nodeless.set(key, !node && (result.objects?.length ?? 0) > 1);
@@ -1165,7 +1393,7 @@ export class NotebookSupport implements vscode.Disposable {
         const shown: QueryResult = { ...read, truncated: total > read.rowCount };
         const sql = `SELECT * FROM ${quoteIdent(view)}`;
         const maxRows = vscode.workspace.getConfiguration('dbaser').get<number>('notebookRows', 200);
-        const grid = this.outputs.create({ cell, connectionId: session.localId, title: `Python · ${node ?? name}`, sql, result: shown, limit, charts: cellMeta(cell).charts ?? [] });
+        const grid = this.outputs.create({ cell, connectionId: session.localId, title: `Python · ${node ?? name}`, sql, result: shown, limit, charts: cellMeta(cell).charts ?? [], total });
         await exec.appendOutput(
           new vscode.NotebookCellOutput([
             grid,
@@ -1270,12 +1498,20 @@ export class NotebookSupport implements vscode.Disposable {
     }
   }
 
-  /** Caminho do arquivo de uma célula de gravação: relativo à pasta do notebook (sem pasta — notebook não salvo — só absoluto). */
+  /** O arquivo de um caminho escrito numa célula (`${workspaceFolder}/...`, relativo à pasta do notebook ou inteiro), se dá para saber. */
+  private filePathOf(notebook: vscode.Uri, text: string): string | undefined {
+    return resolvePath(text, baseDirOf(notebook), workspaceDirOf(notebook));
+  }
+
+  /** O arquivo de um caminho escrito numa célula; sem a pasta de que ele parte (notebook não salvo, nenhuma pasta aberta), o erro diz qual. */
   private filePath(session: PipelineSession, text: string): string {
-    if (isAbsolute(text)) return text;
-    const base = session.baseDir;
-    if (!base) throw new Error(t('Save the notebook first, or use an absolute path: a relative path is relative to the notebook folder ({0}).', text));
-    return resolvePath(base, text);
+    const path = resolvePath(text, session.baseDir, session.workspaceDir);
+    if (path !== undefined) return path;
+    throw new Error(
+      text.startsWith(WORKSPACE_FOLDER)
+        ? t('Open the project folder in VS Code to use {0}.', WORKSPACE_FOLDER)
+        : t('Save the notebook first, or use an absolute path: a relative path is relative to the notebook folder ({0}).', text),
+    );
   }
 
   /** O nó vai para um arquivo (CSV, Parquet, Excel, JSON), saindo do DuckDB do notebook. */
@@ -1302,13 +1538,17 @@ export class NotebookSupport implements vscode.Disposable {
     this.outputs.stopRunning(cell);
     const rows = tn('{1} row', '{1} rows', out.rows, num(out.rows));
     const action = out.action === 'created' ? t('file created') : out.action === 'overwritten' ? t('file overwritten') : t('rows appended');
-    await exec.replaceOutput([...notes, textOutput(t('{0} written to {1}: {2} ({3}, {4} ms).', from, text, rows, action, Date.now() - started))]);
+    const done = t('{0} written to {1}: {2} ({3}, {4} ms).', from, text, rows, action, Date.now() - started);
+    // onde o arquivo ficou de verdade: o caminho escrito pode ser relativo
+    await exec.replaceOutput([...notes, textOutput(text === path ? done : `${done}\n${path}`)]);
     return { ok: true, rows: out.rows };
   }
 
-  /** Autocomplete da célula de gravação: as chaves, os nós do notebook depois de `from:` e os modos depois de `mode:`. */
-  private writeCompletions(doc: vscode.TextDocument, pos: vscode.Position): vscode.CompletionItem[] {
+  /** Autocomplete da célula de gravação: as chaves, os nós depois de `from:`, as pastas e os arquivos depois de `file:` e os modos. */
+  private async writeCompletions(doc: vscode.TextDocument, pos: vscode.Position): Promise<vscode.CompletionItem[]> {
     const before = doc.lineAt(pos.line).text.slice(0, pos.character);
+    const file = /^\s*file\s*:\s*["']?([^"'#]*)$/i.exec(before);
+    if (file) return this.fileCompletions(doc, pos, file[1]!);
     if (/^\s*[a-z]*$/i.test(before)) {
       return WRITE_KEYS.map((k) => Object.assign(new vscode.CompletionItem(k, vscode.CompletionItemKind.Keyword), { insertText: `${k}: ` }));
     }
@@ -1318,6 +1558,28 @@ export class NotebookSupport implements vscode.Disposable {
     const cell = this.cellByUri(doc.uri.toString());
     if (!cell) return [];
     return this.otherNames(cell).map((n) => new vscode.CompletionItem(n, vscode.CompletionItemKind.Variable));
+  }
+
+  /** O que cabe depois do que já foi escrito em `file:`: a pasta do projeto, as pastas e os arquivos que dá para gravar. */
+  private async fileCompletions(doc: vscode.TextDocument, pos: vscode.Position, typed: string): Promise<vscode.CompletionItem[]> {
+    const notebook = this.cellByUri(doc.uri.toString())?.notebook.uri;
+    if (!notebook) return [];
+    const folder = typed.slice(0, Math.max(typed.lastIndexOf('/'), typed.lastIndexOf('\\')) + 1);
+    const range = new vscode.Range(pos.translate(0, folder.length - typed.length), pos);
+    const more = { command: 'editor.action.triggerSuggest', title: '' };
+    const items: vscode.CompletionItem[] = [];
+    if (folder === '' && workspaceDirOf(notebook)) {
+      const root = new vscode.CompletionItem(`${WORKSPACE_FOLDER}/`, vscode.CompletionItemKind.Folder);
+      items.push(Object.assign(root, { detail: t('project folder'), range, sortText: '0', command: more }));
+    }
+    const dir = this.filePathOf(notebook, folder || '.');
+    const entries = dir ? await vscode.workspace.fs.readDirectory(vscode.Uri.file(dir)).then((r) => r, () => []) : [];
+    for (const [name, type] of entries) {
+      if (name.startsWith('.') || name === 'node_modules') continue;
+      if (type & vscode.FileType.Directory) items.push(Object.assign(new vscode.CompletionItem(`${name}/`, vscode.CompletionItemKind.Folder), { range, sortText: `1${name}`, command: more }));
+      else if (fileFormatOf(name)) items.push(Object.assign(new vscode.CompletionItem(name, vscode.CompletionItemKind.File), { range, sortText: `2${name}` }));
+    }
+    return items;
   }
 
   /** Insere, abaixo da célula atual, uma célula de gravação já apontando para o nó dela. */
@@ -1332,7 +1594,7 @@ export class NotebookSupport implements vscode.Disposable {
     // para onde: um arquivo, ou uma tabela de uma conexão
     type Item = vscode.QuickPickItem & { value: 'file' | { id: string; name: string } };
     const items: Item[] = [
-      { label: `$(file) ${t('File')}`, description: 'CSV, Parquet, Excel, JSON', detail: t('Relative to the notebook folder; a Files connection that lists it shows it when written.'), value: 'file' },
+      { label: `$(file) ${t('File')}`, description: 'CSV, Parquet, Excel, JSON', detail: t('A Files connection that lists it shows it when written.'), value: 'file' },
       { label: '', kind: vscode.QuickPickItemKind.Separator, value: 'file' },
       ...this.manager.list().map((c) => ({ label: `$(database) ${c.name}`, description: this.manager.factoryFor(c.kind)?.label ?? c.kind, value: { id: c.id, name: c.name } }) satisfies Item),
     ];
@@ -1341,20 +1603,19 @@ export class NotebookSupport implements vscode.Disposable {
     let lines: string[];
     let metadata: CellMeta | undefined;
     if (pick.value === 'file') {
-      const base = nb.uri.scheme === 'file' ? dirname(nb.uri.fsPath) : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const base = baseDirOf(nb.uri);
       const uri = await vscode.window.showSaveDialog({
         title: t('File to write {0} to', from),
-        ...(base ? { defaultUri: vscode.Uri.file(resolvePath(base, `${from}.parquet`)) } : {}),
+        ...(base ? { defaultUri: vscode.Uri.file(join(base, `${from}.parquet`)) } : {}),
         filters: { Parquet: ['parquet'], CSV: ['csv', 'tsv'], Excel: ['xlsx'], JSON: ['json', 'jsonl'] },
         saveLabel: t('Choose'),
       });
       if (!uri) return;
-      // dentro da pasta do notebook: caminho relativo (o notebook leva o pipeline junto para outra máquina)
-      const rel = base ? relativePath(base, uri.fsPath) : '';
-      const text = base && rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replace(/\\/g, '/') : uri.fsPath;
+      // dentro do projeto: a partir da pasta dele, e o notebook funciona em outra máquina (e se mudar de pasta)
+      const text = portablePath(uri.fsPath, base, workspaceDirOf(nb.uri));
       const format = fileFormatOf(uri.fsPath);
       lines = [
-        `# ${t('Writes a node into a file (relative to the notebook folder).')}`,
+        `# ${text.startsWith(WORKSPACE_FOLDER) ? t('Writes a node into a file ({0} is the project folder).', WORKSPACE_FOLDER) : t('Writes a node into a file (relative to the notebook folder).')}`,
         `from: ${from}`,
         `file: ${/[#\s'"]/.test(text) ? `"${text}"` : text}`,
         'mode: overwrite  # overwrite | append | create',
@@ -1398,14 +1659,16 @@ export class NotebookSupport implements vscode.Disposable {
                 : (this.manager.get(n.target.connectionId)?.name ?? n.target.connectionId)
               : t('no connection');
       const stored = n.name !== undefined && session?.available(n.name) === true;
-      const rows = (n.name !== undefined ? (session?.pythonObject(n.name)?.rows ?? session?.rowsOf(n.name)) : undefined) ?? run?.rows;
+      const held = n.engine === 'python' && n.name !== undefined ? session?.pythonObject(n.name) : undefined;
+      // o que o nó deixou, mesmo que outra célula tenha guardado outra coisa com o mesmo nome depois
+      const rows = (held?.cell === n.cell.document.uri.toString() ? held.rows : undefined) ?? (n.engine !== 'python' && n.name !== undefined ? session?.rowsOf(n.name) : undefined) ?? run?.rows ?? held?.rows;
       return {
         id: n.cell.document.uri.toString(),
         index: n.cell.index,
         ...(n.name ? { name: n.name } : {}),
         engine: n.engine,
         source: n.source,
-        objects: n.objects ?? [],
+        ...(n.objects ? { objects: n.objects } : {}),
         where,
         state: run?.state ?? 'idle',
         ...(run?.seq !== undefined ? { seq: run.seq } : {}),
@@ -1442,23 +1705,26 @@ export class NotebookSupport implements vscode.Disposable {
     const cellOf = (uri: string) => nodes.find((n) => n.cell.document.uri.toString() === uri)?.cell;
     for (const tb of session ? await session.tables().catch(() => []) : []) {
       const lower = tb.name.toLowerCase();
-      const owner = nodes.find((n) => n.name?.toLowerCase() === lower && n.engine !== 'write');
+      // a cópia de uma variável do Python é da célula Python que a deixou, mesmo que uma célula SQL tenha um nó com esse nome
+      const copy = session!.hasCopy(tb.name);
+      const owner = nodes.find((n) => n.name?.toLowerCase() === lower && n.engine !== 'write' && (!copy || n.engine === 'python'));
       const node = owner ? graph.nodes.find((g) => g.id === owner.cell.document.uri.toString()) : undefined;
       const held = session!.pythonObject(tb.name);
       // de quem é: o nó de uma célula; um objeto que uma célula criou (CREATE numa Local; uma tabela do Python copiada para cá)
-      const creator = owner ? undefined : held ? cellOf(held.cell) : nodes.find((n) => n.objects?.some((o) => o.toLowerCase() === lower))?.cell;
+      const maker = held?.cell ?? session!.copiedFrom(tb.name);
+      const creator = owner ? undefined : maker ? cellOf(maker) : nodes.find((n) => n.objects?.some((o) => o.toLowerCase() === lower))?.cell;
       local.push({
         ...tb,
         kind: owner ? 'node' : creator ? 'object' : session!.isSaved(tb.name) ? 'saved' : 'orphan',
         ...(owner ? { cell: owner.cell, engine: owner.engine, stale: node?.stale === true } : creator ? { cell: creator } : {}),
-        ...(held ? { fromPython: true } : {}),
+        ...(maker ? { fromPython: true } : {}),
       });
     }
     const python: PythonObject[] = (session?.pythonObjects() ?? []).map((o) => {
       // de quem é: da célula cujo nó tem esse nome (mesmo que outra célula o tenha alterado depois); senão, de quem mexeu por último
       const nodeCell = nodes.find((n) => n.name?.toLowerCase() === o.name.toLowerCase() && n.engine === 'python')?.cell;
       const cell = nodeCell ?? cellOf(o.cell);
-      return { ...o, ...(cell ? { cellRef: cell } : {}), node: !!nodeCell, copied: o.pulled === o.version && session!.has(o.name) };
+      return { ...o, ...(cell ? { cellRef: cell } : {}), node: !!nodeCell, copied: session!.isPulled(o) };
     });
     const written = new Map<string, WrittenObject>();
     for (const n of nodes) {
@@ -1597,29 +1863,31 @@ export class NotebookSupport implements vscode.Disposable {
   }
 
   /** O que o código de uma célula Python pede à extensão (`dbaser.table`, `dbaser.sql`, `dbaser.save`, `dbaser.connections`). */
-  private async pythonRequest(session: PipelineSession, kernel: PythonKernel, method: string, params: Record<string, unknown>): Promise<unknown> {
+  private async pythonRequest(session: PipelineSession, kernel: PythonKernel, method: string, params: Record<string, unknown>, producer: (name: string) => NotebookNode | undefined): Promise<unknown> {
+    const missing = (name: string) => t('There is no result named "{0}" in the pipeline: run that cell first.', name);
     switch (method) {
       case 'table': {
         const name = String(params.name ?? '');
         if (!NODE_NAME.test(name)) throw new Error(t('Invalid node name: {0}', name));
+        const where = session.sourceFor(name, producer(name));
+        if (where === 'variable') return { format: 'variable', missing: missing(name) };
         try {
-          return await session.tablePayload(name, kernel.info.pandas && kernel.info.pyarrow);
+          return await session.tablePayload(name, kernel.info.pandas && kernel.info.pyarrow, where === 'own');
         } catch {
-          throw new Error(t('There is no result named "{0}" in the pipeline: run that cell first.', name));
+          throw new Error(missing(name));
         }
       }
       case 'sql': {
         const query = String(params.query ?? '');
         const wanted = params.connection;
-        // as tabelas do Python que a consulta cita vieram junto: vão para o DuckDB do notebook antes (menos um nome que é nó do SQL)
+        // as tabelas do Python que a consulta cita vieram junto: vão para o DuckDB do notebook antes (menos um nome que é o nó de uma
+        // célula SQL anterior: a consulta lê o nó)
         const fromPython = params.tables && typeof params.tables === 'object' ? (params.tables as Record<string, TablePayload>) : {};
-        const nb = vscode.workspace.notebookDocuments.find((n) => this.sessions.get(n.uri.toString()) === session);
-        const sqlNodes = new Set(nb ? this.nodes(nb, this.defaultOf(nb)).filter((n) => n.engine !== 'python' && n.name).map((n) => n.name!.toLowerCase()) : []);
         for (const [table, payload] of Object.entries(fromPython)) {
-          if (!NODE_NAME.test(table) || sqlNodes.has(table.toLowerCase())) continue;
-          await session.storePayload(table, payload);
-          const held = session.pythonObject(table);
-          if (held) held.pulled = held.version;
+          if (!NODE_NAME.test(table)) continue;
+          const from = producer(table);
+          if (from && from.engine !== 'python') await session.restore(table);
+          else await session.storeCopy(table, payload);
         }
         let connectionId = session.localId;
         if (wanted !== null && wanted !== undefined && wanted !== 'local') {
@@ -1628,7 +1896,8 @@ export class NotebookSupport implements vscode.Disposable {
           if (!config) throw new Error(t('Connection not found: {0}', key));
           connectionId = config.id;
         }
-        const run = (driver: Driver) => driver.execute(query, { maxRows: pipelineMaxRows() });
+        const text = connectionId === session.localId ? expandWorkspace(query, session.workspaceDir) : query;
+        const run = (driver: Driver) => driver.execute(text, { maxRows: pipelineMaxRows() });
         const result = connectionId === session.localId ? await session.withEngine(run) : await this.runner.exclusive(connectionId, run);
         if (connectionId === session.localId && /^\s*(create|drop|alter)\b/i.test(query)) this.onSchemaChange(session.localId);
         return toPayload(result);
@@ -1644,17 +1913,22 @@ export class NotebookSupport implements vscode.Disposable {
       case 'connections':
         return this.manager.list().map((c) => ({ name: c.name, kind: c.kind }));
       case 'write': {
+        // um nó, pelo nome: no DuckDB fica o que esta célula deve ler (o que mora no Python, ele manda no segundo pedido)
+        const node = typeof params.node === 'string' ? params.node : '';
+        if (node && params.table) await session.storeCopy(node, params.table as TablePayload);
+        else if (node) {
+          const where = session.sourceFor(node, producer(node));
+          if (where === 'variable') return { format: 'variable', missing: missing(node) };
+          if (where === 'own') await session.restore(node);
+        }
+        const temp = node === '';
+        const source = node || `__dbaser_write_${Date.now()}`;
         if (typeof params.file === 'string') {
           const mode = String(params.mode ?? 'overwrite').toLowerCase() as WriteMode;
           if (!WRITE_MODES.includes(mode)) throw new Error(t('"mode" must be append, overwrite or create: {0}', mode));
           if (!fileFormatOf(params.file)) throw new Error(t('"file" must be a .csv, .tsv, .parquet, .xlsx, .json or .jsonl file: {0}', params.file));
           const path = this.filePath(session, params.file);
-          let source = typeof params.node === 'string' ? params.node : '';
-          const temp = source === '';
-          if (temp) {
-            source = `__dbaser_write_${Date.now()}`;
-            await session.storeView(source, params.table as never);
-          } else await session.pull(source);
+          if (temp) await session.storeView(source, params.table as never);
           try {
             const out = await session.withEngine((e) => writeFileFromDuck(e, { source, path, mode }));
             session.recordWrite({ connectionId: FILE_TARGET, parts: [path], text: params.file, rows: out.rows, action: out.action, at: Date.now(), ...(temp ? {} : { from: source }) });
@@ -1674,12 +1948,7 @@ export class NotebookSupport implements vscode.Disposable {
         if (config.kind === 'files') {
           // conexão de arquivos: grava no arquivo dela que tem esse nome
           const path = this.filesConnectionPath(config.id, parts.join('.'));
-          let source = typeof params.node === 'string' ? params.node : '';
-          const temp = source === '';
-          if (temp) {
-            source = `__dbaser_write_${Date.now()}`;
-            await session.storeView(source, params.table as never);
-          } else await session.pull(source);
+          if (temp) await session.storeView(source, params.table as never);
           try {
             const out = await session.withEngine((e) => writeFileFromDuck(e, { source, path, mode }));
             session.recordWrite({ connectionId: FILE_TARGET, parts: [path], text: parts.join('.'), rows: out.rows, action: out.action, at: Date.now(), ...(temp ? {} : { from: source }) });
@@ -1690,12 +1959,7 @@ export class NotebookSupport implements vscode.Disposable {
           }
         }
         // um DataFrame vai antes para uma tabela temporária do DuckDB do notebook (dali sai com os tipos certos)
-        let source = typeof params.node === 'string' ? params.node : '';
-        const temp = source === '';
-        if (temp) {
-          source = `__dbaser_write_${Date.now()}`;
-          await session.storePayload(source, params.table as never);
-        }
+        if (temp) await session.storePayload(source, params.table as never);
         try {
           const data = await this.readForWrite(session, source);
           const out = await this.writeRows(session, config.id, { table: parts, mode, data }, {});

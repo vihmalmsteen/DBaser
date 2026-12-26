@@ -44,6 +44,7 @@ All of them are in the Command Palette under the **DBaser** category; many also 
 | Rename Notebook Node | `dbaser.notebook.renameNode` |
 | Choose the Node of the Notebook Cell | `dbaser.notebook.pickNode` |
 | Choose Where the Notebook Cell Runs | `dbaser.notebook.setCellConnection` |
+| Select Python Interpreter | `dbaser.notebook.selectPython` |
 | Restart Notebook Python | `dbaser.notebook.restartPython` |
 | Add Write Cell (Table or File) | `dbaser.notebook.addWriteCell` |
 | New Dashboard… | `dbaser.dashboard.new` |
@@ -84,7 +85,7 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 | `dbaser.notebookPageSize` | `10` | Rows per page in the result grid of notebook outputs (0 = no pages, scroll instead). The pages go over the rows already fetched (the Limit button says how many); sorting and finding cover all of them. Changed from the grid's page-size button too. |
 | `dbaser.pipeline.maxRows` | `1000000` | Notebooks as pipelines: the most rows a node keeps for the other cells (a query on a connection that another cell uses, dbaser.sql() in Python, a table read by Python without pyarrow). A cut result is flagged in the cell output. |
 | `dbaser.pipeline.showStandaloneNodes` | `true` | Pipeline graph: also draw the cells that use no other cell and that no other cell uses (DDL, one-off queries). Also toggled by the "Standalone nodes" checkbox of the graph. |
-| `dbaser.python.path` | `""` | Python interpreter for the notebook Python cells. Empty: the one selected in the Python extension, then py/python (Windows) or python3/python on the PATH. With pandas installed, tables arrive as DataFrames; with pyarrow too, they travel as Parquet (faster, exact types). |
+| `dbaser.python.path` | `""` | Python interpreter for the notebook Python cells. The Select Python Interpreter button of the notebook fills it in. Empty: the one selected in the Python extension, then py/python (Windows) or python3/python on the PATH. With pandas installed, tables arrive as DataFrames; with pyarrow too, they travel as Parquet (faster, exact types). |
 | `dbaser.ddl.triggers` | `true` | ER diagram DDL: includes the tables' triggers (in PostgreSQL, also the functions they call). |
 | `dbaser.ddl.permissions` | `true` | ER diagram DDL: includes owner, GRANT/DENY and row-level security policies, in a section at the end that can be removed (the script stops if the user/role does not exist at the destination). |
 | `dbaser.erdMaxTables` | `300` | Maximum number of tables in the ER diagram (the most connected ones by relations are kept; the rest is cut with a warning). |
@@ -98,7 +99,7 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 | `dbaser.map.tileServer` | `"https://tile.openstreetmap.org/{z}/{x}/{y}.png"` | Address of the server of street images, with `{z}`, `{x}` and `{y}`. The default is the public server of OpenStreetMap, meant for light use: for heavy use, enter your own server or a contracted one. |
 | `dbaser.map.tileAttribution` | `"© OpenStreetMap contributors"` | Credit shown on maps with a street background. Map servers require it: change it together with `dbaser.map.tileServer`. |
 | `dbaser.keepUnsavedQueries` | `true` | Keeps a copy of untitled queries (not yet saved to a file) and recovers them after reloading the window or reopening VS Code, even where VS Code does not keep unsaved files (the extension development window, or with files.hotExit turned off). The copy goes away when the tab is closed or the query is saved. |
-| `dbaser.autocomplete.enabled` | `true` | Autocomplete in SQL files, in notebook cells and in the MongoDB and Redis editors (while typing and with `Ctrl+Space`): names from the database, functions, keywords and types, with their documentation. |
+| `dbaser.autocomplete.enabled` | `true` | Autocomplete in SQL files, in notebook cells and in the MongoDB and Redis editors (while typing and with `Ctrl+Space`): names from the database, functions, keywords and types, with their documentation. In the Python cells: what the other cells imported and defined. |
 | `dbaser.parameterInfo.enabled` | `true` | Parameter Info in SQL files and notebook cells (when typing `(` or `,` and with `Ctrl+Shift+Space`): the signature of the function around the cursor, with the current parameter highlighted. |
 | `dbaser.format.enabled` | `true` | SQL formatter for SQL files and notebook cells: **Format Document** (`Shift+Alt+F`), **Format Selection** and, if `editor.formatOnSave` is on, when saving. It only changes spaces, line breaks and the case of keywords; the indentation is the editor's. |
 | `dbaser.format.keywordCase` | `"upper"` | How the formatter writes keywords and data types (`SELECT`, `VARCHAR`). Names of tables, columns and aliases stay as you wrote them. Values: `upper` Uppercase · `lower` Lowercase · `preserve` As written. |

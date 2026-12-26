@@ -39,6 +39,8 @@ export interface CellRun {
   taken?: string[];
   /** Os nós guardados no DuckDB do notebook (vindos do SQL), com a versão: os citados viram variáveis. */
   nodes: Record<string, number>;
+  /** Dos `nodes`, os que a célula muda ou refaz com o mesmo nome: vêm de novo a cada execução, para ela partir sempre do original. */
+  fresh?: string[];
 }
 
 /** Uma tabela que a célula criou, reatribuiu ou alterou (só a descrição; o dado fica no processo Python). */
@@ -47,6 +49,16 @@ export interface PyObject {
   kind: 'DataFrame' | 'Series' | 'Table' | 'list';
   rows: number;
   columns: string[];
+  /** As colunas como ficam quando a tabela vai para o DuckDB (o índice com significado é uma delas), com o tipo que terão lá. */
+  schema?: { name: string; type: string }[] | null;
+}
+
+/** Um nome que existe no processo Python: uma variável, ou o que há dentro de um módulo ou objeto. */
+export interface PyName {
+  name: string;
+  kind: 'module' | 'class' | 'function' | 'variable' | 'property';
+  /** O tipo de uma variável (`DataFrame`). */
+  type?: string;
 }
 
 export interface CellHandlers {
@@ -60,6 +72,8 @@ export interface CellResult {
   ok: boolean;
   /** As tabelas que a célula criou, reatribuiu ou alterou. */
   objects?: PyObject[];
+  /** Os nós que viraram variáveis agora, por cima do que havia com esses nomes. */
+  injected?: string[];
   /** A que entra no pipeline (`adopted`: era um nome automático e o nó passou a se chamar como a variável). */
   node?: { name: string; adopted: boolean; rows: number; columns: string[] } | null;
   /** As primeiras linhas da última expressão, se ela for uma tabela (para mostrar), e quantas linhas ela tem. */
@@ -174,15 +188,16 @@ export class PythonKernel {
     const id = `e${++this.seq}`;
     return new Promise((resolve) => {
       this.running = { id, handlers, resolve, work: [] };
-      this.send({ type: 'execute', id, code: run.code, name: run.name, nodes: run.nodes, auto: run.auto === true, preview: run.preview ?? 200, taken: run.taken ?? [] });
+      this.send({ type: 'execute', id, code: run.code, name: run.name, nodes: run.nodes, fresh: run.fresh ?? [], auto: run.auto === true, preview: run.preview ?? 200, taken: run.taken ?? [] });
     });
   }
 
   /**
-   * Pedido entre execuções: `export` (uma tabela do Python, para o DuckDB do notebook), `del` (apaga a variável), `rename` (`to`).
+   * Pedido entre execuções: `export` (uma tabela do Python, para o DuckDB do notebook), `del` (apaga a variável), `rename` (`to`),
+   * `complete` (o que pode vir depois de `name.`, para o autocomplete: uma lista de `PyName`).
    * Recusado com uma célula rodando (o Python só atende um por vez).
    */
-  op(op: 'export' | 'del' | 'rename', name: string, extra: { to?: string } = {}): Promise<unknown> {
+  op(op: 'export' | 'del' | 'rename' | 'complete', name: string, extra: { to?: string } = {}): Promise<unknown> {
     if (this.exited) return Promise.reject(new Error(t('The Python process is not running.')));
     if (this.running) return Promise.reject(new Error(t('Python is running a cell: wait for it to finish.')));
     const id = `o${++this.seq}`;
@@ -292,6 +307,7 @@ export class PythonKernel {
           result.error = { name: String(e.name ?? 'Error'), message: String(e.message ?? ''), traceback: String(e.traceback ?? '') };
         }
         if (Array.isArray(msg.objects)) result.objects = msg.objects as PyObject[];
+        if (Array.isArray(msg.injected)) result.injected = msg.injected.map(String);
         if (msg.node === null || (msg.node && typeof msg.node === 'object')) result.node = msg.node as CellResult['node'];
         if (msg.preview && typeof msg.preview === 'object') result.preview = msg.preview as TablePayload;
         if (typeof msg.previewTotal === 'number') result.previewTotal = msg.previewTotal;
@@ -321,42 +337,47 @@ function killTree(child: ChildProcess): void {
   child.kill('SIGKILL');
 }
 
+/** Roda um código curto num Python e devolve o que ele imprimiu (`undefined`: não existe, falhou ou demorou demais). */
+export function askPython(command: readonly string[], code: string, timeoutMs = 10_000): Promise<string | undefined> {
+  const [cmd, ...args] = command;
+  return new Promise((resolve) => {
+    if (!cmd) return resolve(undefined);
+    let text = '';
+    let child: ChildProcess;
+    try {
+      child = spawn(cmd, [...args, '-c', code], { windowsHide: true });
+    } catch {
+      return resolve(undefined);
+    }
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(undefined);
+    }, timeoutMs);
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (c: string) => (text += c));
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(undefined);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? text : undefined);
+    });
+  });
+}
+
 /**
  * O primeiro Python que funciona entre os candidatos (`[['py', '-3'], ['python']]`), com a versão. Exige 3.8+. Sem nenhum, a mensagem
- * diz onde configurar (`dbaser.python.path`).
+ * diz onde escolher outro.
  */
 export async function findPython(candidates: string[][], timeoutMs = 10_000): Promise<{ command: string[]; version: string }> {
   const tried: string[] = [];
   for (const command of candidates) {
-    const [cmd, ...args] = command;
-    if (!cmd) continue;
+    if (!command[0]) continue;
     tried.push(command.join(' '));
-    const out = await new Promise<string | undefined>((resolve) => {
-      let text = '';
-      let child: ChildProcess;
-      try {
-        child = spawn(cmd, [...args, '-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3]); print(sys.version_info >= (3, 8))'], { windowsHide: true });
-      } catch {
-        resolve(undefined);
-        return;
-      }
-      const timer = setTimeout(() => {
-        child.kill();
-        resolve(undefined);
-      }, timeoutMs);
-      child.stdout?.setEncoding('utf8');
-      child.stdout?.on('data', (c: string) => (text += c));
-      child.on('error', () => {
-        clearTimeout(timer);
-        resolve(undefined);
-      });
-      child.on('exit', (code) => {
-        clearTimeout(timer);
-        resolve(code === 0 ? text : undefined);
-      });
-    });
+    const out = await askPython(command, 'import sys; print("%d.%d.%d" % sys.version_info[:3]); print(sys.version_info >= (3, 8))', timeoutMs);
     const [version, ok] = (out ?? '').trim().split(/\r?\n/);
     if (version && ok === 'True') return { command, version };
   }
-  throw new Error(t('Python 3.8+ was not found (tried: {0}). Install it, or set the "dbaser.python.path" setting to the interpreter.', tried.join(', ')));
+  throw new Error(t('Python 3.8+ was not found (tried: {0}). Install it, or choose another one with "Select Python Interpreter" at the top of the notebook.', tried.join(', ')));
 }

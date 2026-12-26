@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { hintsFor, SchemaCatalog } from '../core/catalog';
+import { hintsFor, notebookSource, SchemaCatalog, type PendingTable } from '../core/catalog';
 import { flavorFor, suggestSql, tokenOptionsFor, type Suggestion, type SuggestionKind } from '../core/completion';
 import { docMarkdown, type PanelOptions } from '../core/docPanel';
 import { ANY_KIND, type SqlDoc } from '../core/sqlReference';
@@ -61,6 +61,9 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
   /** De onde sai a documentação de cada item da lista: só é montada para o que a pessoa seleciona. */
   private readonly sources = new WeakMap<vscode.CompletionItem, { suggestion: Suggestion; kind: string; doc: vscode.TextDocument }>();
 
+  /** O DuckDB de um notebook: as tabelas do Python que ainda não estão nele; `undefined` = outra conexão (preenchido pelo suporte a notebooks). */
+  notebookTables: (connectionId: string) => PendingTable[] | undefined = () => undefined;
+
   constructor(private readonly manager: ConnectionManager, private readonly bindings: EditorBindings) {
     this.subscription = manager.onDidChange(() => this.invalidate());
   }
@@ -87,7 +90,9 @@ export class CompletionProvider implements vscode.CompletionItemProvider, vscode
       };
       const children = async (parent?: NodeRef) => (await driver()).children(parent);
       const routines = async () => (await (await driver()).routines?.()) ?? [];
-      catalog = new SchemaCatalog({ children, routines }, { hints: hintsFor(config) });
+      const source = { children, routines };
+      const ofNotebook = this.notebookTables(connectionId) !== undefined;
+      catalog = new SchemaCatalog(ofNotebook ? notebookSource(source, () => this.notebookTables(connectionId) ?? []) : source, { hints: hintsFor(config) });
       this.catalogs.set(connectionId, catalog);
     }
     return catalog;

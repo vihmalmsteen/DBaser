@@ -6,6 +6,7 @@
 import I18n from '../media/i18n.js';
 import Logic from '../media/chartlogic.js';
 import MapLogic from '../media/maplogic.js';
+import { ramp, swatch } from './legend.mjs';
 import { vendor } from './vendor.mjs';
 
 const { t, tn } = I18n;
@@ -375,19 +376,13 @@ export function attachMaps({ win, el, box, legend, tip, post, onTrouble, state }
     shown.onZoom = () => { if (thin() !== weight) { weight = thin(); layer.setStyle(style); } };
     shown.scale = scale;
 
-    const swatch = (color) => { const s = el('span', { class: 'lk sq' }); s.style.background = color; return s; };
     const items = [el('span', { class: 'ln', text: data.vName })];
     if (scale.kind === 'ramp') {
-      const bar = el('span', { class: 'ramp' });
-      bar.style.background = `linear-gradient(90deg, ${scale.stops.map(([p, c]) => `${c} ${(p * 100).toFixed(1)}%`).join(', ')})`;
-      if (scale.min === scale.max) items.push(swatch(scale.colorOf(scale.min)), el('span', { text: fmt.full(scale.min) }));
-      else {
-        if (scale.middle !== null) { const zero = el('span', { class: 'zero', text: '0' }); zero.style.left = scale.middle * 100 + '%'; bar.append(zero); }
-        items.push(el('span', { text: fmt.full(scale.min) }), bar, el('span', { text: fmt.full(scale.max) }));
-      }
-    } else for (const c of scale.classes) items.push(el('span', { class: 'lc' }, [swatch(c.color), el('span', { text: c.from === c.to ? fmt.full(c.from) : fmt.full(c.from) + ' – ' + fmt.full(c.to) })]));
+      if (scale.min === scale.max) items.push(swatch(el, scale.colorOf(scale.min)), el('span', { text: fmt.full(scale.min) }));
+      else items.push(...ramp(el, scale, fmt.full(scale.min), fmt.full(scale.max)));
+    } else for (const c of scale.classes) items.push(el('span', { class: 'lc' }, [swatch(el, c.color), el('span', { text: c.from === c.to ? fmt.full(c.from) : fmt.full(c.from) + ' – ' + fmt.full(c.to) })]));
     const valued = data.regions.filter((r) => r.v !== null).length;
-    if (valued < features.length) items.push(el('span', { class: 'lc' }, [swatch(colors.none), el('span', { text: t('No value') })]));
+    if (valued < features.length) items.push(el('span', { class: 'lc' }, [swatch(el, colors.none), el('span', { text: t('No value') })]));
     legend.replaceChildren(...items);
 
     const text = (f) => (data.level === 'country' ? [atlas.index.countryName(f.id)] : data.level === 'state' ? stateTexts(f) : [atlas.index.cityAt.get(f.id).name]);

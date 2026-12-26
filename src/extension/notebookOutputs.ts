@@ -39,6 +39,8 @@ class OutputSession implements ResultSurface, LimitTarget {
   chartable = false;
   /** O número da última mudança de gráfico que veio desta saída (volta na resposta, para ela ignorar respostas antigas). */
   chartRev = 0;
+  /** Células Python: quantas linhas a tabela tem. A saída só alcança a amostra que veio dela, e repetir a leitura não traz o resto. */
+  total?: number;
 
   constructor(
     readonly key: string,
@@ -80,6 +82,10 @@ export class NotebookOutputs implements vscode.Disposable {
   onCharts?: (cellUri: string, charts: ChartConfig[], applying: () => void) => Promise<void>;
   /** Ctrl+S dentro de um gráfico: grava o notebook, com as mudanças que ainda estavam a caminho. */
   onSave?: (cellUri: string) => Promise<void>;
+  /** O limite de linhas da célula, depois de guardar o que estava a caminho (um gráfico dela pode pedir todas). */
+  onLimit?: (cellUri: string) => Promise<RowLimit>;
+  /** A célula precisa rodar de novo para trazer todas as linhas: a pessoa decide. */
+  onRunAgain?: (cellUri: string) => Promise<void>;
 
   constructor(
     private readonly manager: ConnectionManager,
@@ -153,7 +159,7 @@ export class NotebookOutputs implements vscode.Disposable {
    * O item de saída (JSON para o renderizador) de um resultado. `edit`/`editNote` vêm de `describeEdit` (consulta de uma tabela só com a
    * chave primária). O idioma e os textos traduzidos vão junto: o renderizador não tem página nem acesso ao catálogo.
    */
-  create(args: { cell: vscode.NotebookCell; connectionId: string; title: string; sql: string; result: QueryResult; limit: RowLimit; edit?: ResultEdit; editNote?: string; charts?: readonly ChartConfig[]; relations?: ResultRelations }): vscode.NotebookCellOutputItem {
+  create(args: { cell: vscode.NotebookCell; connectionId: string; title: string; sql: string; result: QueryResult; limit: RowLimit; edit?: ResultEdit; editNote?: string; charts?: readonly ChartConfig[]; relations?: ResultRelations; total?: number }): vscode.NotebookCellOutputItem {
     const key = randomUUID();
     const message: ResultMessage = {
       type: 'result',
@@ -170,6 +176,7 @@ export class NotebookOutputs implements vscode.Disposable {
     session.last = message;
     session.edit = args.edit;
     session.relations = args.relations;
+    session.total = args.total;
     this.sessions.set(key, session);
     session.chartable = args.charts !== undefined && args.result.columns.length > 0;
     const view = this.chartViews.get(session.cellUri);
@@ -232,6 +239,9 @@ export class NotebookOutputs implements vscode.Disposable {
         case 'limit':
           await this.queryLimit.change(m.value, m.dirty === true, session);
           break;
+        case 'allRows':
+          await this.loadAll(session, m.dirty === true);
+          break;
         case 'commit':
           await this.commit(session, m.changes);
           break;
@@ -258,6 +268,22 @@ export class NotebookOutputs implements vscode.Disposable {
     }
   }
 
+  /** Um gráfico da célula precisa de todas as linhas (a escolha já está guardada nele): repete a consulta com elas. */
+  private async loadAll(session: OutputSession, dirty: boolean): Promise<void> {
+    if (!session.chartable) return;
+    const { connectionId, sql } = session.source;
+    let message: string | undefined;
+    try {
+      if (session.total !== undefined || !this.runner.canRepeat(connectionId, sql)) {
+        await this.onLimit?.(session.cellUri); // a célula roda com o que está guardado nela
+        await this.onRunAgain?.(session.cellUri);
+      } else if (!dirty || (await this.queryLimit.confirmDiscard(session))) await this.refresh(session, {});
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    this.send(session, { type: 'allRows', ...(message ? { message } : {}) });
+  }
+
   /** Grava as edições da grade (como no painel: uma transação) e repete o comando para mostrar o que ficou no banco. */
   private async commit(session: OutputSession, changes: unknown): Promise<void> {
     const edit = session.edit;
@@ -277,10 +303,11 @@ export class NotebookOutputs implements vscode.Disposable {
    */
   async refresh(session: OutputSession, options: { notice?: string }): Promise<void> {
     const { connectionId, sql } = session.source;
-    const limit = limitOf('maxRows');
+    const limit = (await this.onLimit?.(session.cellUri)) ?? limitOf('maxRows');
     const kind = this.manager.get(connectionId)?.kind;
     const done = await this.runner.exclusive(connectionId, async (driver) => {
       const result = await driver.execute(sql, { maxRows: limit.rows });
+      if (session.total !== undefined && session.total > result.rowCount) result.truncated = true;
       return { result, ...(await describeEdit(driver, kind ?? driver.kind, sql, result)) };
     });
     const message: ResultMessage = {

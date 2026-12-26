@@ -173,13 +173,14 @@ export const activate = (ctx) => {
     const send = (message) => {
       if (message.type === 'charts') { charts?.receive(message); return; }
       if (message.type === 'tile') { charts?.tile(message); return; }
+      if (message.type === 'allRows') { charts?.loaded(message); return; }
       const map = message.type === 'map' ? message : message.type === 'prefs' ? message.map : null;
       if (map) { mapPrefs = { ...map, chart: undefined }; charts?.map(map); }
       if (message.type === 'map') return;
       if (message.type === 'result' || message.type === 'running') { kind = kindOf(message); rowsNow = message.result?.rows?.length ?? 0; fit(); }
       if (message.type === 'prefs' && typeof message.notebookPageSize === 'number') { pageSize = message.notebookPageSize; fit(); }
       for (const cb of [...listeners]) cb(message);
-      if (message.type === 'result' || message.type === 'running') charts?.result(kind === 'grid' ? message.result : null);
+      if (message.type === 'result' || message.type === 'running') charts?.result(kind === 'grid' ? message.result : null, message.limit);
     };
     outputs.set(key, {
       send,

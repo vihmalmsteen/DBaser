@@ -166,6 +166,7 @@ export function activate(context: vscode.ExtensionContext): DbaserApi {
     onSchemaChange: (id) => completion.invalidate(id),
   });
   bindings.notebookConnection = (doc) => notebooks.connectionOfCell(doc);
+  completion.notebookTables = (id) => notebooks.pendingTables(id);
   const tableTabs = new TableTabs({
     manager: mgr,
     runner,

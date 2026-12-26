@@ -219,7 +219,7 @@ function createCard(id) {
     });
     const send = (m) => { for (const cb of [...listeners]) cb(m); };
     if (prefs) send(prefs);
-    const charts = attachCharts({ root: shadow.querySelector('.dbgrid'), post: (m) => { if (m.type === 'streets' || m.type === 'tile') inner(m); }, onLayout: () => undefined, fixed: true, state: { charts: card.config ? [card.config] : [], view: card.config?.id ?? 'table', mapPrefs: prefs?.map } });
+    const charts = attachCharts({ root: shadow.querySelector('.dbgrid'), post: (m) => { if (['streets', 'tile', 'copy', 'allRows'].includes(m.type)) inner(m); }, onLayout: () => undefined, fixed: true, alone: !!exported, state: { charts: card.config ? [card.config] : [], view: card.config?.id ?? 'table', mapPrefs: prefs?.map } });
     grid = { send, charts, shadow, dispose() { charts.dispose(); handle.dispose(); listeners.clear(); } };
   }
   const unmount = () => { grid?.dispose(); grid = null; shownResult = null; };
@@ -337,7 +337,8 @@ function createCard(id) {
       const m = { type: 'result', title: name, result: got.result, limit: got.limit, ...(first ? {} : { keepScroll: true }) };
       shownResult = got.result;
       grid.send(m);
-      grid.charts.result(got.result);
+      // uma tabela dinâmica precisa saber do corte: os totais dela sairiam errados
+      grid.charts.result(card.config?.type === 'pivot' ? { ...got.result, truncated: !!cell.truncated } : got.result, got.limit);
     }
     grid.charts.show(card.config && !peek ? card.config.id : 'table');
   }
@@ -909,7 +910,8 @@ const testState = () => ({
   editing: !!editing, refused, busy: dash?.busy, asking: askBar.hidden ? undefined : asking.textContent, problem: welcome.hidden ? undefined : welcome.textContent,
   cards: [...views.values()].map((v) => ({
     id: v.card.id, title: v.root.getAttribute('aria-label'), state: v.root.dataset.state, message: v.root.querySelector('.cover:not([hidden]) .msg')?.textContent, text: v.root.querySelector('.md')?.innerHTML,
-    chart: !!v.grid?.shadow.querySelector('.charting') && (!!v.grid.shadow.querySelector('#ccanvas:not([hidden]) canvas') || !!v.grid.shadow.querySelector('#ckpi:not([hidden]) .kv') || !!v.grid.shadow.querySelector('#cmap:not([hidden]) canvas, #cmap:not([hidden]) svg')),
+    chart: !!v.grid?.shadow.querySelector('.charting') && (!!v.grid.shadow.querySelector('#ccanvas:not([hidden]) canvas') || !!v.grid.shadow.querySelector('#ckpi:not([hidden]) .kv') || !!v.grid.shadow.querySelector('#cmap:not([hidden]) canvas, #cmap:not([hidden]) svg, #cpivot:not([hidden]) td')),
+    empty: v.grid?.shadow.querySelector('.charting #cempty:not([hidden])')?.textContent, pivot: [...(v.grid?.shadow.querySelectorAll('#cpivot:not([hidden]) tr') ?? [])].map((r) => [...r.cells].map((c) => c.textContent)),
     rows: v.grid?.shadow.querySelectorAll('#rows .cell').length ?? 0,
   })),
   filters: [...controls].map(([name, c]) => ({ name, shown: c.root.querySelector('.fv')?.textContent ?? c.root.querySelector('input')?.value })),

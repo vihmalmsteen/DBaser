@@ -1,13 +1,16 @@
 // Os gráficos de uma saída de notebook: as abas "Tabela | gráfico | +" na barra da grade, a área onde o gráfico é desenhado e o painel de
 // configuração. Vive dentro da raiz da grade (`.dbgrid`, no ShadowRoot da saída): com um gráfico na tela, a classe `charting` esconde a
-// grade e os botões dela. A lógica (tipos, campos, dados, opção do ECharts) está em media/chartlogic.js; os mapas, em mapview.mjs.
+// grade e os botões dela. A lógica (tipos, campos, dados, opção do ECharts) está em media/chartlogic.js; os mapas, em mapview.mjs; a tabela dinâmica, em
+// pivotview.mjs.
 //
 // A configuração é da CÉLULA (vai para o .dbnb): cada mudança aqui é mandada à extensão (`charts`), que a guarda na célula e devolve o
 // que ficou a todas as saídas dela; o desfazer do notebook chega pelo mesmo caminho. `rev` numera as mudanças, para a resposta de
 // uma antiga não desfazer o que se acabou de escolher. A aba que está aberta não vai para o arquivo: só dura enquanto o notebook está aberto.
 import I18n from '../media/i18n.js';
 import Logic from '../media/chartlogic.js';
+import Pivot from '../media/pivotlogic.js';
 import { attachMaps } from './mapview.mjs';
+import { attachPivot } from './pivotview.mjs';
 import { vendor } from './vendor.mjs';
 
 const { t } = I18n;
@@ -15,6 +18,7 @@ const TABLE = 'table';
 const CHART_H = 360;
 const PANEL_H = 540;
 const KPI_H = 190;
+const PIVOT_H = 520; // daqui em diante a tabela dinâmica rola por dentro
 const NARROW = 560;
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -28,6 +32,7 @@ const ICONS = {
   sankey: 'M2 4c6 0 7 8 14 8M2 8c6 0 7-4 14-4M2 14c5 0 8 1 14 1',
   mapPoints: 'M9 11.5S5 8 5 5.5a4 4 0 0 1 8 0C13 8 9 11.5 9 11.5zM9 5.5h.01M4 11l-2 5h14l-2-5',
   mapRegions: 'M2 4.5l5-2 4 2 5-2v11l-5 2-4-2-5 2zM7 2.5v11M11 4.5v11M7 8l4 2',
+  pivot: 'M2.5 3h13v12h-13zM2.5 7h13M7 3v12M10 10h3M10 12.5h3',
 };
 
 /** A biblioteca de desenho: um arquivo à parte, carregado na primeira vez que um gráfico aparece. */
@@ -37,15 +42,17 @@ const loadLibrary = () => vendor('echarts');
 const clean = (c) => {
   const options = Object.fromEntries(Object.entries(c.options || {}).filter(([, v]) => v !== false && v !== '' && v !== undefined && v !== null));
   const title = (c.title || '').trim();
-  return { id: c.id, type: c.type, ...(title ? { title } : {}), fields: c.fields || {}, ...(Object.keys(options).length > 0 ? { options } : {}) };
+  const measures = Logic.parseMeasures(c.measures);
+  return { id: c.id, type: c.type, ...(title ? { title } : {}), fields: c.fields || {}, ...(Object.keys(options).length > 0 ? { options } : {}), ...(measures ? { measures } : {}) };
 };
 
 /**
  * Liga os gráficos a uma saída. `root`: a raiz da grade; `post(m)`: manda à extensão; `onLayout(px)`: a altura que o gráfico pede (0 = a
- * tabela está na tela). `state` = `{ charts, view, panel, maps, mapPrefs }`, o que a saída mostrava. Devolve `{ result, receive, map, tile, state,
- * dispose }`. `fixed`: um cartão de painel, que mostra um gráfico só, do tamanho do cartão: sem abas, sem configurar, sem guardar.
+ * tabela está na tela). `state` = `{ charts, view, panel, maps, pivots, mapPrefs }`, o que a saída mostrava. Devolve `{ result, receive, map, tile,
+ * loaded, state, dispose }`. `fixed`: um cartão de painel, que mostra um gráfico só, do tamanho do cartão: sem abas, sem configurar, sem guardar.
+ * `alone`: não há extensão do outro lado (um painel exportado): o resultado é o que é.
  */
-export function attachCharts({ root, post, onLayout, state, fixed = false }) {
+export function attachCharts({ root, post, onLayout, state, fixed = false, alone = false }) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
   const $ = (id) => root.querySelector('#' + id);
@@ -75,6 +82,10 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
   let mapPrefs = state.mapPrefs || null; // o fundo de ruas nas configurações; null = a extensão ainda não disse
   let trouble = ''; // por que o fundo de ruas não veio
   let warnings = []; // os avisos do gráfico que está na tela
+  const anyway = new Set(state.pivots?.anyway); // as tabelas dinâmicas que a pessoa quis ver mesmo com o resultado cortado
+  let whole = false; // o resultado veio com o máximo de linhas que se lê: não há mais o que carregar
+  let loading = false, loadError = ''; // pediu todas as linhas e elas ainda não chegaram; por que não vieram
+  let ready = null; // a última tabela dinâmica calculada: { key, result, model }
 
   // ---- o que entra na grade ----
   const tabs = el('span', { id: 'ctabs', role: 'tablist' });
@@ -99,6 +110,7 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
   }
   $('main').after(main);
   const maps = attachMaps({ win, el, box, legend, tip, post, state: state.maps || {}, onTrouble: (why) => { if (trouble !== why) { trouble = why; showNotes(); } } });
+  const pivot = attachPivot({ win, el, box, post, state: state.pivots?.sorts || {} });
   const isText = (e) => e.tagName === 'INPUT' && e.type !== 'checkbox';
   /** Ctrl+Z e Ctrl+Y (fora de um campo de texto, que tem os dele): o VS Code só desfaz com o foco no notebook, não numa saída. */
   const undoKeys = (e) => {
@@ -249,6 +261,11 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       replace({ ...current(), options: { ...current().options, [id]: value } }, lazy);
       if (lazy) draw(); else refresh();
     };
+    const setValues = (list, lazy) => {
+      const { values: _values, ...fields } = current().fields;
+      replace({ ...current(), fields: list.length > 0 ? { ...fields, values: list.map((m) => m.column) } : fields, measures: list }, lazy);
+      if (lazy) draw(); else refresh();
+    };
 
     const types = el('div', { id: 'ctypes', role: 'group', 'aria-label': t('Chart type') }, Logic.TYPES.map((type) => {
       const svg = doc.createElementNS(SVG, 'svg');
@@ -270,6 +287,7 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       return s;
     };
     const fields = (spec ? spec.fields : []).map((f) => {
+      if (f.id === 'values') return valuesField(f);
       const chosen = Logic.asList(chart.fields[f.id]);
       const first = Logic.asList(chart.fields.y);
       const names = Logic.choicesFor(f, result, chosen).filter((n) => f.id !== 'y2' || chosen.includes(n) || first.length !== 1 || n !== first[0]); // o eixo principal não fica vazio
@@ -285,14 +303,72 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       return el('div', { class: 'cfield', 'data-field': f.id }, [label, ...rows]);
     });
 
+    /** Os valores de uma tabela dinâmica: a coluna de cada um e, junto dela, o cálculo, o destaque e o formato. A mesma coluna pode entrar de novo. */
+    function valuesField(f) {
+      const names = Logic.choicesFor(f, result, chart.fields.values);
+      const list = Logic.measuresOf(chart);
+      // enquanto se digita o formulário não é refeito: quem muda alguma coisa parte de como o gráfico está agora, e não de `list`
+      const now = () => Logic.measuresOf(current());
+      const patch = (i, change, lazy) => setValues(now().map((m, k) => (k === i ? { ...m, ...change } : m)), lazy);
+      const without = (all, i) => all.filter((_, k) => k !== i);
+      const pick = (key, label, value, choices, onpick) => {
+        const s = el('select', { 'data-k': key, 'aria-label': label, onchange: () => onpick(s.value) }, Object.entries(choices).map(([v, text]) => el('option', { value: v, text })));
+        s.value = value;
+        return s;
+      };
+      const field = (label, control) => el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: label }), control]);
+      const typed = (key, label, value, props, oninput) => { const input = el('input', { 'data-k': key, 'aria-label': label, ...props, oninput: () => oninput(input.value) }); input.value = value ?? ''; return input; };
+      const calcs = Pivot.calcNames(), colors = Pivot.colorNames();
+      const ops = { gt: t('Greater than'), lt: t('Less than'), between: t('Between'), top: t('Largest values'), bottom: t('Smallest values') };
+      const blocks = list.map((m, i) => {
+        const key = (name) => 'v' + i + '-' + name;
+        const rules = m.rules || [];
+        const setRules = (change, lazy) => { const next = change(now()[i].rules || []); patch(i, { scale: undefined, rules: next.length > 0 ? next : undefined }, lazy); };
+        const setRule = (n, change, lazy) => setRules((all) => all.map((r, k) => (k === n ? { ...r, ...change } : r)), lazy);
+        const amount = (r, n, side, label) => typed(key('r' + n + side), label, r[side], { type: 'number', step: r.op === 'top' || r.op === 'bottom' ? 1 : 'any', ...(r.op === 'top' || r.op === 'bottom' ? { min: 1 } : {}), placeholder: r.op === 'top' || r.op === 'bottom' ? t('How many') : t('Value') }, (v) => setRule(n, { [side]: v === '' ? undefined : Number(v) }, true));
+        const ruleRow = (r, n) => el('div', { class: 'rule' }, [
+          pick(key('op' + n), t('Rule {0}', n + 1), r.op, ops, (op) => setRule(n, { op })),
+          el('button', { text: '✕', title: t('Remove this rule'), 'aria-label': t('Remove this rule'), onclick: () => setRules((all) => without(all, n)) }),
+          el('div', { class: 'ruleto' }, [amount(r, n, 'a', t('Value')), ...(r.op === 'between' ? [amount(r, n, 'b', t('And'))] : []), (() => {
+            const color = pick(key('color' + n), t('Color'), r.color, colors, (c) => setRule(n, { color: c }));
+            color.style.borderLeft = '12px solid ' + Pivot.COLORS[r.color][root.classList.contains('cdark') ? 'dark' : 'light'];
+            return color;
+          })()]),
+        ]);
+        const mode = m.rules ? 'rules' : m.scale ? 'scale' : '';
+        return el('div', { class: 'cvalue', 'data-value': i }, [
+          el('div', { class: 'many' }, [
+            select(key('column'), names, m.column, t('Choose a column'), (v) => (v ? patch(i, { column: v }) : setValues(without(now(), i)))),
+            ...(list.length > 1 ? [el('button', { text: '✕', title: t('Remove {0}', m.column), 'aria-label': t('Remove {0}', m.column), onclick: () => setValues(without(now(), i)) })] : []),
+          ]),
+          field(t('Calculation'), pick(key('calc'), t('Calculation'), Logic.calcOf(m, result), calcs, (calc) => patch(i, { calc: calc === Logic.calcOf({ column: m.column }, result) ? undefined : calc }))),
+          field(t('Highlight'), pick(key('mode'), t('Highlight'), mode, { '': t('None'), scale: t('Color scale'), rules: t('Rules') }, (next) => patch(i, { scale: next === 'scale' ? 'all' : undefined, rules: next === 'rules' ? [{ op: 'gt', color: 'green' }] : undefined }))),
+          ...(mode === 'scale' && chart.fields.columns ? [field(t('Compare with'), pick(key('scale'), t('Compare with'), m.scale, { all: t('The whole table'), row: t('The same row'), column: t('The same column') }, (scale) => patch(i, { scale })))] : []),
+          ...(mode === 'rules' ? [...rules.map(ruleRow), el('button', { class: 'addrule', 'data-k': key('add'), text: t('Add a rule'), onclick: () => setRules((all) => [...all, { op: 'gt', color: Object.keys(colors)[all.length % Object.keys(colors).length] }]) })] : []),
+          el('div', { class: 'crow' }, [
+            field(t('Prefix'), typed(key('prefix'), t('Prefix'), m.prefix, { type: 'text', placeholder: 'R$ ' }, (v) => patch(i, { prefix: v }, true))),
+            field(t('Suffix'), typed(key('suffix'), t('Suffix'), m.suffix, { type: 'text', placeholder: '%' }, (v) => patch(i, { suffix: v }, true))),
+            field(t('Decimals'), pick(key('decimals'), t('Decimals'), m.decimals ?? '', { '': t('Auto'), 0: '0', 1: '1', 2: '2', 3: '3', 4: '4' }, (v) => patch(i, { decimals: v === '' ? undefined : Number(v) }))),
+          ]),
+        ]);
+      });
+      return el('div', { class: 'cfield', 'data-field': f.id }, [
+        el('span', { class: 'cl', text: f.label }, [el('span', { class: 'need', text: '*', title: t('Required') })]), ...blocks,
+        select('f-values+', names, '', list.length === 0 ? t('Choose a column') : t('Add a value…'), (v) => { if (v) setValues([...now(), { column: v }]); }),
+      ]);
+    }
+
     const options = chart.options || {};
     const check = (id, label) => {
       const pick = () => {
         // o fundo de ruas pede imagens a um servidor: se ainda não foi liberado, quem pergunta é a extensão (a resposta chega em `map`)
-        if (id === 'streets' && input.checked && !mapPrefs?.streets) { input.checked = false; askStreets(); } else setOption(id, input.checked);
+        if (id === 'streets' && input.checked && !mapPrefs?.streets) { input.checked = false; askStreets(); }
+        else if (id === 'allRows' && input.checked) loadAll();
+        else setOption(id, off ? !input.checked : input.checked);
       };
+      const off = id.startsWith('no'); // ligado é o padrão: o que fica guardado é que a pessoa desligou
       const input = el('input', { type: 'checkbox', 'data-k': 'o-' + id, 'data-option': id, onchange: pick });
-      input.checked = !!options[id];
+      input.checked = off ? !options[id] : !!options[id];
       return el('label', { class: 'ccheck' }, [input, el('span', { text: label })]);
     };
     const text = (id, label, placeholder) => {
@@ -300,8 +376,14 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       input.value = options[id] ?? '';
       return el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: label }), input]);
     };
-    const labels = { stacked: t('Stacked'), horizontal: t('Horizontal'), labels: t('Show values'), lowerIsBetter: t('Lower is better'), quantiles: t('Same number of regions per color'), streets: t('Street background') };
-    const extra = (spec ? spec.options : []).map((id) => {
+    const labels = { stacked: t('Stacked'), horizontal: t('Horizontal'), labels: t('Show values'), lowerIsBetter: t('Lower is better'), quantiles: t('Same number of regions per color'), streets: t('Street background'), noRowTotals: t('Total of each row'), noColumnTotals: t('Total of each column'), allRows: t('Load all the rows of the query') };
+    const extra = (spec ? spec.options : []).filter((id) => id !== 'noRowTotals' || chart.fields.columns).map((id) => {
+      if (id === 'order') {
+        const names = { '': t('Automatic'), desc: t('Largest total first'), asc: t('Smallest total first') };
+        const s = el('select', { 'data-k': 'o-order', 'data-option': 'order', onchange: () => setOption('order', s.value) }, Object.entries(names).map(([value, text]) => el('option', { value, text })));
+        s.value = options.order ?? '';
+        return el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: t('Order of the rows') }), s]);
+      }
       if (id === 'level') {
         const names = { '': t('Automatic'), country: t('Countries'), state: t('Brazilian states'), city: t('Brazilian cities') };
         const s = el('select', { 'data-k': 'o-level', 'data-option': 'level', onchange: () => setOption('level', s.value) }, Object.entries(names).map(([value, text]) => el('option', { value, text })));
@@ -330,7 +412,7 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
       types,
       el('label', { class: 'cfield' }, [el('span', { class: 'cl', text: t('Title') }), title]),
       ...fields, ...extra,
-      ...(dual ? [el('div', { class: 'chead', text: t('Y axis') })] : []), format('', 'R$ ', '%'),
+      ...(dual ? [el('div', { class: 'chead', text: t('Y axis') })] : []), ...(chart.type === 'pivot' ? [] : [format('', 'R$ ', '%')]), // na tabela dinâmica, cada valor tem o seu
       ...(dual ? [el('div', { class: 'chead', text: t('Secondary Y axis') }), format('2', 'R$ ', '%')] : []),
     );
     if (keep) form.querySelector('[data-k="' + keep + '"]')?.focus();
@@ -389,9 +471,32 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
     kpi.replaceChildren(...kids);
   }
 
-  function showEmpty(message, action) {
-    empty.replaceChildren(el('div', { text: message }), ...(action && !panel && !fixed ? [el('button', { text: t('Edit chart'), onclick: () => { panel = true; refresh(); } })] : []));
+  function showEmpty(message, action, more = []) {
+    empty.replaceChildren(el('div', { text: message }), ...more, ...(action && !panel && !fixed ? [el('button', { text: t('Edit chart'), onclick: () => { panel = true; refresh(); } })] : []));
     empty.hidden = false;
+  }
+
+  /** Pede todas as linhas da consulta. No notebook a escolha fica no gráfico, e vale para as próximas execuções; num painel, enquanto ele está aberto. */
+  function loadAll() {
+    if (!fixed) {
+      if (!current().options?.allRows) replace({ ...current(), options: { ...current().options, allRows: true } });
+      flush();
+      loading = !!result.truncated;
+      loadError = '';
+    }
+    // a grade pode ter alterações por gravar, e repetir a consulta as descartaria: quem pergunta é a extensão
+    if (fixed || loading) post({ type: 'allRows', dirty: !$('editbtns').hidden && !$('save').disabled });
+    refresh();
+  }
+  const canLoad = () => !alone && !whole;
+  /** Uma tabela dinâmica de um resultado cortado teria totais errados: no lugar dela, o motivo e o que fazer. */
+  function showPartial(message) {
+    if (loading) { showEmpty(t('Loading all the rows…')); return; }
+    const kids = [
+      ...(canLoad() ? [el('button', { class: 'primary', text: t('Load all'), onclick: () => loadAll() })] : []),
+      el('button', { text: t('Show anyway'), onclick: () => { anyway.add(view); refresh(); } }),
+    ];
+    showEmpty(message, false, [...(loadError ? [el('div', { class: 'cbad', text: loadError })] : []), el('div', { class: 'cacts' }, kids)]);
   }
 
   const askStreets = () => post({ type: 'streets', chart: view });
@@ -399,6 +504,7 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
   function showNotes() {
     const chart = current();
     const list = warnings.map((text) => ({ text }));
+    if (chart?.type === 'pivot' && result?.truncated && list.length > 0 && canLoad()) Object.assign(list[0], { action: loading ? '' : t('Load all'), run: () => loadAll() }); // o primeiro aviso é o do corte
     if (chart?.type.startsWith('map') && chart.options?.streets && mapPrefs) {
       if (!mapPrefs.streets) list.push({ text: t('This map asks for a street background, which is turned off in the settings.'), action: t('Turn on…'), run: askStreets });
       else if (trouble) list.push({ text: t('The street background could not be loaded: {0}', trouble) });
@@ -438,25 +544,43 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
     box.__chart = { model: full, option: null, instance: maps.instance, map: maps.shown };
   }
 
+  /** Os dados do gráfico. Os da tabela dinâmica são guardados: ela soma todas as linhas, e a saída é redesenhada a cada mudança de tamanho. */
+  function prepared(chart) {
+    if (chart.type !== 'pivot') return Logic.prepare(chart, result);
+    const env = { anyway: anyway.has(chart.id), all: whole };
+    const key = JSON.stringify([clean(chart), env]);
+    if (ready?.result !== result || ready.key !== key) ready = { result, key, model: Logic.prepare(chart, result, env) };
+    return ready.model;
+  }
+
   async function draw() {
     const chart = current();
     const turn = ++drawing;
-    if (!charting()) { release(); maps.hide(); return; }
-    const model = Logic.prepare(chart, result);
+    if (!charting()) { release(); maps.hide(); pivot.hide(); return; }
+    const model = prepared(chart);
+    const isPivot = model.ok && model.kind === 'pivot';
     box.setAttribute('aria-label', Logic.labelOf(chart, charts));
     if (fixed) box.style.minHeight = model.ok && model.tall ? model.tall + 'px' : ''; // no cartão, quem é alto demais rola
     const isMap = model.ok && (model.kind === 'points' || model.kind === 'regions');
-    box.setAttribute('role', isMap ? 'group' : 'img');
+    box.setAttribute('role', isMap || isPivot ? 'group' : 'img');
+    if (!isPivot) pivot.hide();
     if (!isMap) { maps.hide(); legend.hidden = true; warnings = model.notices; showNotes(); }
     onLayout(height(model));
     kpi.hidden = !model.ok || model.kind !== 'kpi';
-    canvas.hidden = !model.ok || model.kind === 'kpi' || isMap;
+    canvas.hidden = !model.ok || model.kind === 'kpi' || isMap || isPivot;
     empty.hidden = true;
     box.__chart = { model, option: null };
-    if (!model.ok) { release(); showEmpty(model.message, true); return; }
+    if (!model.ok) { release(); if (model.partial) showPartial(model.message); else showEmpty(model.message, true); return; }
     const theme = readTheme();
     root.classList.toggle('cdark', theme.dark);
     if (model.kind === 'kpi') { release(); drawKpi(model, chart); return; }
+    if (isPivot) {
+      release();
+      if (box.clientWidth === 0) return; // fora da tela: o tamanho muda quando ela aparecer
+      pivot.paint({ model, id: chart.id, label: Logic.labelOf(chart, charts), theme });
+      onLayout(height(model)); // a altura é a da tabela, que só agora se sabe
+      return;
+    }
     if (isMap) { await drawMap(model, chart, theme, turn); return; }
     let lib;
     try {
@@ -504,6 +628,7 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
   /** A altura que a saída pede para o gráfico. Um Sankey com muitos itens é tão alto quanto precisa para o nome de cada um caber; mapas também têm a deles. */
   const height = (model) => {
     const tall = model.tall ? model.tall + $('toolbar').offsetHeight + notes.offsetHeight + legend.offsetHeight + (panel && root.classList.contains('cnarrow') ? side.offsetHeight : 0) : 0;
+    if (model.kind === 'pivot' && pivot.height() > 0) return Math.max(panel ? PANEL_H : KPI_H, Math.min(PIVOT_H, pivot.height() + $('toolbar').offsetHeight + notes.offsetHeight));
     return Math.max(tall, panel ? PANEL_H : current().type === 'kpi' ? KPI_H : CHART_H);
   };
 
@@ -545,10 +670,19 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
 
   drawTabs();
   return {
-    /** O resultado mudou (primeira vez, limite de linhas, depois de salvar) ou a saída não tem tabela (`null`). */
-    result(next) {
+    /** O resultado mudou (primeira vez, limite de linhas, depois de salvar) ou a saída não tem tabela (`null`). `limit`: com quantas linhas ele foi pedido. */
+    result(next, limit) {
       result = next;
+      whole = !!limit?.all;
+      loading = false;
+      loadError = '';
       refresh();
+    },
+    /** A extensão terminou de tratar o pedido de todas as linhas (se elas vieram, `result` já foi chamado). */
+    loaded(m) {
+      loading = false;
+      loadError = m.message || '';
+      if (current()?.type === 'pivot') refresh();
     },
     /** A extensão mandou o que está guardado na célula. */
     receive(m) {
@@ -575,11 +709,12 @@ export function attachCharts({ root, post, onLayout, state, fixed = false }) {
     get cities() { return charts.some((c) => c.type.startsWith('map')) && maps.cities; },
     /** Mostra outro gráfico da lista, ou a tabela (`table`). */
     show(next) { if (view !== next) { view = next; refresh(); } },
-    state: () => ({ charts, view, panel, past, future, maps: maps.state() }),
+    state: () => ({ charts, view, panel, past, future, maps: maps.state(), pivots: { sorts: pivot.state(), anyway: [...anyway] } }),
     dispose() {
       flush();
       disposed = true;
       maps.dispose();
+      pivot.dispose();
       observer.disconnect();
       themes.disconnect();
       win.cancelAnimationFrame(sizeRaf);

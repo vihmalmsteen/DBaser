@@ -44,6 +44,8 @@ async function withFile(fn: (p: ExportedPage) => Promise<void>, over: S = {}, op
     await p.close();
   }
 }
+/** A biblioteca de gráficos (1 MB) foi no arquivo? */
+const hasEcharts = (p: ExportedPage): boolean => p.html.includes(files['/out/vendor/echarts.js']!.slice(0, 300));
 const text = (p: ExportedPage, selector: string): Promise<string> => p.page.locator(selector).innerText();
 const drawn = async (p: ExportedPage, id = 'a') => { await p.page.locator(`.card[data-id="${id}"] #ccanvas canvas`).first().waitFor({ timeout: 5000 }); await p.page.waitForTimeout(150); };
 const boxOf = async (p: ExportedPage, selector: string) => (await p.page.locator(selector).first().boundingBox()) as { x: number; y: number; width: number; height: number };
@@ -52,6 +54,7 @@ describe('um painel exportado', { skip }, () => {
   it('abre do disco com os cartões, o nome, os filtros escolhidos e a data dos dados; sem nada que dependa do VS Code', () =>
     withFile(async (p) => {
       await drawn(p);
+      assert.equal(hasEcharts(p), true);
       assert.equal(await p.page.title(), 'Vendas <2026>');
       assert.equal(await text(p, '#name'), 'Vendas <2026>');
       assert.deepEqual(await p.page.locator('.filter').allInnerTexts().then((all: string[]) => all.map((x) => x.replace(/\s+/g, ' '))), ['Produto café, pão, leite +1', 'uf All', 'ano —', 'Desde 1/2/2026']);
@@ -81,6 +84,28 @@ describe('um painel exportado', { skip }, () => {
       await p.page.waitForTimeout(150);
       assert.deepEqual(await instance('c.instance.getOption().legend[0].selected.café'), false);
     }));
+
+  it('tabela dinâmica: vai sem a biblioteca de gráficos, ordena e copia; de um resultado cortado, só dá para mostrar assim mesmo', () => {
+    const config = { id: 'g1', type: 'pivot', title: 'Resumo', fields: { rows: ['produto'], columns: 'mes', values: ['total'] }, measures: [{ column: 'total', scale: 'all', prefix: 'R$ ' }] };
+    const over = (truncated: boolean) => ({ cards: [{ id: 'a', show: 'chart', source: 's1', x: 0, y: 0, w: 6, h: 8, config }], cells: { s1: { state: 'ok', at, truncated } } });
+    const cells = (p: ExportedPage) => p.page.locator('.card[data-id="a"] #cpivot tbody tr').evaluateAll((rows: S[]) => rows.map((r) => [...r.cells].map((c: S) => c.textContent).join('|'))) as Promise<string[]>;
+    return withFile(async (p) => {
+      assert.equal(hasEcharts(p), false);
+      assert.deepEqual(await cells(p), ['café|R$ 10|R$ 20|R$ 30', 'pão|R$ 30|R$ 5|R$ 35']);
+      await p.page.locator('.card[data-id="a"] thead button', { hasText: 'fev' }).click();
+      await p.page.locator('.card[data-id="a"] thead button', { hasText: 'fev' }).click();
+      assert.deepEqual(await cells(p), ['pão|R$ 30|R$ 5|R$ 35', 'café|R$ 10|R$ 20|R$ 30']);
+      await p.page.locator('.card[data-id="a"] .pcopy').click();
+      await p.page.evaluate("(() => { const i = document.createElement('textarea'); i.id = 'cola'; document.body.append(i); i.focus(); })()");
+      await p.page.keyboard.press('Control+V');
+      assert.equal(await p.page.locator('#cola').inputValue(), 'produto\tjan\tfev\tTotal\npão\t30\t5\t35\ncafé\t10\t20\t30\nTotal\t40\t25\t65');
+    }, over(false), { clipboard: true }).then(() => withFile(async (p) => {
+      assert.deepEqual(await p.page.locator('.card[data-id="a"] #cempty button').allInnerTexts(), ['Show anyway']);
+      await p.page.locator('.card[data-id="a"] #cempty button').click();
+      assert.equal((await cells(p)).length, 2);
+      assert.match(await text(p, '.card[data-id="a"] #cnotes'), /^Partial table: only the first 4 rows were added up\.$/);
+    }, over(true)));
+  });
 
   it('o botão do cartão troca o gráfico pelos dados dele, e volta', () =>
     withFile(async (p) => {

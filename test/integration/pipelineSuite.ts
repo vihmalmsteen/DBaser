@@ -2,6 +2,7 @@
 // junção no motor Local, Python lendo e gravando nós, COPY para a pasta do notebook, leitura sob demanda, erros, interrupção,
 // barra de status, renomear e trocar a conexão da célula. Lançar uma exceção = teste falhou.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -951,6 +952,298 @@ export async function run(): Promise<void> {
     }
     await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
     step('gráficos: guardados na célula e no arquivo (versão 3), mudança de fora chega à saída, executar de novo mantém a aba, cópia com id próprio, apagar volta ao que era; mapas: ruas só depois de liberadas');
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Tabela dinâmica: as configurações por valor ficam na célula; "Carregar tudo" traz as linhas que faltam, e a escolha vale ao executar
+  // ---------------------------------------------------------------------------------------------------------------
+  {
+    const filePivot = join(dir, 'pivo.dbnb');
+    writeFileSync(
+      filePivot,
+      JSON.stringify({
+        dbaser: 3,
+        connection: 'local',
+        cells: [
+          { type: 'code', language: 'sql', name: 'muitas', source: "SELECT 'p' || (i % 4) AS produto, i AS total FROM range(500) t(i)" },
+          { type: 'code', language: 'python', name: 'lista', source: 'lista = [{"produto": f"p{i % 4}", "total": i} for i in range(500)]\nlista' },
+        ],
+      }),
+    );
+    const nbP = await vscode.workspace.openNotebookDocument(vscode.Uri.file(filePivot));
+    await vscode.window.showNotebookDocument(nbP);
+    await vscode.commands.executeCommand('notebook.selectKernel', { id: api.notebooks.controllerId('local'), extension: id });
+    await waitFor('kernel Local no notebook da tabela dinâmica', () => api.notebooks.selectedFor(nbP) === 'local');
+    await runCells(nbP, 0, 2);
+    type Shown = { key: string; message: { result: { rows: unknown[][]; truncated: boolean }; limit: { all?: boolean } } };
+    const shown = (index: number) => nbP.cellAt(index).outputs.flatMap((o) => o.items).filter((i) => i.mime === RESULT_MIME).map((i) => JSON.parse(decode(i.data)) as Shown).at(-1)!;
+    const size = (m: Shown['message']) => [m.result.rows.length, m.result.truncated];
+    const pivot = (over = {}) => [{ id: 't1', type: 'pivot', fields: { rows: ['produto'], values: ['total', 'total'] }, ...over, measures: [{ column: 'total', scale: 'all', prefix: 'R$ ', decimals: 2 }, { column: 'total', calc: 'avg', rules: [{ op: 'top', a: 2, color: 'green' }, { op: 'between', a: 1, b: 5, color: 'red' }] }] }];
+    const sent: [string, Record<string, any>][] = [];
+    api.notebookOutputs.onSend = (key, message) => void sent.push([key, message]);
+    const got = (key: string, type: string) => sent.filter(([k, m]) => k === key && m.type === type).map(([, m]) => m);
+    const winP = vscode.window as unknown as { showInformationMessage: unknown };
+    const info = winP.showInformationMessage;
+    try {
+      assert.deepEqual([size(shown(0).message), size(shown(1).message)], [[200, true], [200, true]]);
+      const { key } = shown(0);
+      await api.notebookOutputs.dispatch(undefined, { key, type: 'charts', charts: pivot(), rev: 1 });
+      assert.deepEqual((nbP.cellAt(0).metadata as { charts?: unknown }).charts, pivot());
+      assert.ok(await nbP.save());
+      assert.deepEqual((JSON.parse(readFileSync(filePivot, 'utf8')) as { cells: Record<string, unknown>[] }).cells[0]!.charts, pivot());
+
+      // o botão: guarda a escolha no gráfico e pede as linhas, uma mensagem logo depois da outra
+      const whole = pivot({ options: { allRows: true } });
+      await Promise.all([
+        api.notebookOutputs.dispatch(undefined, { key, type: 'charts', charts: whole, rev: 2 }),
+        api.notebookOutputs.dispatch(undefined, { key, type: 'allRows' }),
+      ]);
+      assert.deepEqual(got(key, 'allRows'), [{ type: 'allRows' }]);
+      assert.deepEqual(size(got(key, 'result').at(-1) as Shown['message']), [500, false]);
+      await runCells(nbP, 0, 1);
+      assert.deepEqual(size(shown(0).message), [500, false], 'executar de novo já traz todas');
+      assert.equal(vscode.workspace.getConfiguration('dbaser').inspect('maxRows')?.globalValue, undefined, 'a configuração das outras consultas não muda');
+
+      // Python: a saída só tem a amostra; oferece executar a célula, e só executa se a pessoa quiser
+      const py = shown(1).key;
+      const asked: string[] = [];
+      winP.showInformationMessage = async (text: string, ...buttons: string[]) => void asked.push(text, ...buttons);
+      await api.notebookOutputs.dispatch(undefined, { key: py, type: 'charts', charts: whole, rev: 1 });
+      await api.notebookOutputs.dispatch(undefined, { key: py, type: 'allRows' });
+      assert.deepEqual(asked, ['To load all its rows, this cell needs to run again.', 'Run Cell']);
+      assert.deepEqual([got(py, 'allRows'), shown(1).key, size(shown(1).message)], [[{ type: 'allRows' }], py, [200, true]]);
+      winP.showInformationMessage = async (_: string, ...buttons: string[]) => buttons[0];
+      await api.notebookOutputs.dispatch(undefined, { key: py, type: 'allRows' });
+      await waitFor('a célula Python com todas as linhas', () => nbP.cellAt(1).outputs.length > 0 && shown(1)?.key !== py && shown(1)?.message.result.rows.length === 500);
+      assert.equal(shown(1).message.result.truncated, false);
+    } finally {
+      winP.showInformationMessage = info;
+      api.notebookOutputs.onSend = undefined;
+    }
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    step('tabela dinâmica: configurações por valor na célula e no arquivo; Carregar tudo repete a consulta sem limite e vale ao executar de novo; no Python, oferece executar a célula');
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Python entre células: imports, nome que ficou para trás, autocomplete, troca do interpretador; linguagens do seletor
+  // ---------------------------------------------------------------------------------------------------------------
+  {
+    const nb9 = await api.notebooks.create('local');
+    await waitFor('kernel Local escolhido', () => api.notebooks.selectedFor(nb9) === 'local');
+    const edit9 = new vscode.WorkspaceEdit();
+    // a primeira célula já teve todo o código (daí o nome); hoje só importa, e quem cria a variável é a segunda
+    edit9.set(nb9.uri, [
+      vscode.NotebookEdit.replaceCells(new vscode.NotebookRange(0, 1), [
+        code('import json as js', 'python', { name: 'normalized' }),
+        code("normalized = [js.loads('{\"v\": 1}')]\nnormalized", 'python'),
+        code('print(len(normalized))', 'python'),
+      ]),
+    ]);
+    await vscode.workspace.applyEdit(edit9);
+    const [imports, define, use] = nb9.getCells() as [vscode.NotebookCell, vscode.NotebookCell, vscode.NotebookCell];
+    await runCells(nb9, 0, 2);
+    assert.equal(define.executionSummary?.success, true, JSON.stringify(errorOf(define)));
+    assert.equal(define.metadata.name, 'normalized', 'o nome veio para a célula que cria a variável');
+    assert.match(String(imports.metadata.name), /^df_\d+$/, 'a dos imports ficou com um nome automático');
+    await runCells(nb9, 2, 3);
+    assert.equal(stdout(use), '1\n', JSON.stringify(errorOf(use)));
+    // o nome não vai e volta: executar tudo de novo não muda nada
+    await runCells(nb9, 0, 3);
+    assert.equal(define.metadata.name, 'normalized');
+    assert.equal(stdout(use), '1\n');
+    step('import numa célula vale na seguinte, mesmo com o nome do nó preso na célula dos imports (ele passa para a que cria a variável)');
+
+    // um nó que não é tabela (um número): outra célula Python usa; a Local diz por que não dá
+    await addCells(nb9, [code('quantos = 41', 'python', { name: 'quantos' }), code('print(quantos + 1)', 'python'), code('SELECT * FROM quantos', 'sql')]);
+    await runCells(nb9, 4, 5);
+    assert.match(errorOf(nb9.cellAt(4))!.message, /uses quantos, which has no result yet/);
+    await runCells(nb9, 3, 5);
+    assert.equal(stdout(nb9.cellAt(4)), '42\n', JSON.stringify(errorOf(nb9.cellAt(4))));
+    await runCells(nb9, 5, 6);
+    assert.match(errorOf(nb9.cellAt(5))!.message, /quantos, but the Python cell with that name did not leave a table/);
+    step('valor que não é tabela: a célula Python seguinte usa; a Local explica');
+
+    // autocomplete: o módulo importado em outra célula, as variáveis e os nós
+    await addCells(nb9, [code('js.\nnor\n"js."', 'python')]);
+    const typing = nb9.cellAt(6);
+    const at = async (line: number, character: number) =>
+      (await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', typing.document.uri, new vscode.Position(line, character))).items
+        // menos as palavras soltas dos documentos abertos, que o próprio VS Code sugere
+        .filter((i) => i.kind !== vscode.CompletionItemKind.Text)
+        .map((i) => (typeof i.label === 'string' ? i.label : i.label.label));
+    const members = await at(0, 3);
+    assert.ok(members.includes('loads') && members.includes('JSONDecoder') && !members.includes('normalized'), members.join(', '));
+    const names = await at(1, 3);
+    for (const name of ['js', 'normalized', 'quantos', 'dbaser']) assert.ok(names.includes(name), `${name}: ${names.join(', ')}`);
+    assert.equal(names.filter((n) => n === 'normalized').length, 1);
+    assert.ok(!(await at(2, 4)).includes('loads'), 'dentro de um texto não há o que completar');
+    await vscode.workspace.getConfiguration('dbaser').update('autocomplete.enabled', false, vscode.ConfigurationTarget.Global);
+    assert.ok(!(await at(0, 3)).includes('loads'));
+    await vscode.workspace.getConfiguration('dbaser').update('autocomplete.enabled', undefined, vscode.ConfigurationTarget.Global);
+    step('autocomplete nas células Python: o que há no módulo importado em outra célula, as variáveis e os nós');
+
+    // o interpretador: a lista traz o ambiente do projeto; escolher grava no projeto e troca o processo
+    const s9 = api.notebooks.session(nb9);
+    const before = (await s9.kernel()).info.executable;
+    const ws = vscode.workspace.workspaceFolders![0]!.uri.fsPath;
+    execFileSync(before, ['-m', 'venv', '--without-pip', join(ws, '.do-projeto')]);
+    type PyItem = vscode.QuickPickItem & { env?: { executable: string }; action?: string };
+    const win9 = vscode.window as unknown as Record<string, unknown>;
+    const saved9 = { pick: win9.showQuickPick, info: win9.showInformationMessage };
+    let offered: PyItem[] = [];
+    let said = '';
+    const choose = async (which: (i: PyItem) => boolean, arg?: unknown) => {
+      said = '';
+      win9.showQuickPick = async (list: Promise<PyItem[]>) => (offered = await list).find(which);
+      win9.showInformationMessage = async (text: string) => void (said = text);
+      try {
+        await vscode.commands.executeCommand('dbaser.notebook.selectPython', arg);
+      } finally {
+        Object.assign(win9, { showQuickPick: saved9.pick, showInformationMessage: saved9.info });
+      }
+    };
+    const setting = () => vscode.workspace.getConfiguration('dbaser', nb9.uri).inspect<string>('python.path')?.workspaceValue;
+    try {
+      await choose((i) => i.label.includes('(.do-projeto)'), typing.document.uri);
+      assert.equal(offered[0]!.kind, vscode.QuickPickItemKind.Separator);
+      assert.ok(offered[1]!.label.includes('(.do-projeto)'), 'os ambientes do projeto vêm primeiro');
+      assert.equal(offered[1]!.description, 'without pandas');
+      assert.equal(offered.filter((i) => i.env && i.label.startsWith('$(check)')).length, 1, JSON.stringify(offered));
+      assert.ok(setting()?.includes('.do-projeto'), String(setting()));
+      assert.match(said, /The notebook now uses Python 3\.\d+\.\d+ \(\.do-projeto\), and Python was restarted/);
+      await runCells(nb9, 2, 3);
+      assert.match(errorOf(use)!.message, /normalized, which has no result yet/, 'as variáveis foram embora com o processo');
+      await runCells(nb9, 0, 3);
+      assert.equal(stdout(use), '1\n', JSON.stringify(errorOf(use)));
+      const now = (await s9.kernel()).info.executable;
+      assert.ok(now.includes('.do-projeto'), now);
+      assert.match((await status(use))[1]!, /^\$\(symbol-namespace\) Python 3\.\d+\.\d+ \(\.do-projeto\)$/);
+
+      // o mesmo outra vez (pela barra do notebook): nada é reiniciado
+      await choose((i) => i.label.startsWith('$(check)') && !!i.env, { notebookEditor: { notebookUri: nb9.uri } });
+      assert.equal(said, '');
+      assert.equal((await s9.kernel()).info.executable, now);
+      // desistir não muda nada; Automático tira a escolha do projeto e volta ao de antes
+      await choose(() => false);
+      assert.ok(setting()?.includes('.do-projeto'));
+      await choose((i) => i.action === 'auto');
+      assert.equal(setting(), python ? '' : undefined);
+      assert.match(said, /Python was changed and restarted/);
+      assert.ok(!(await s9.kernel()).info.executable.includes('.do-projeto'));
+    } finally {
+      await vscode.workspace.getConfiguration('dbaser').update('python.path', undefined, vscode.ConfigurationTarget.Workspace);
+    }
+    step('selecionar o interpretador: lista os ambientes do projeto, grava no projeto, troca o processo; Automático volta ao de antes');
+
+    // linguagens: JavaScript só com MongoDB, comandos do Redis só com Redis
+    const controllers = (api.notebooks as unknown as { controllers: Map<string, vscode.NotebookController> }).controllers;
+    const languages = (which: string) => controllers.get(which)!.supportedLanguages;
+    const base = ['sql', 'python', 'dbaser-write'];
+    const mongo = await api.manager.add({ name: 'documentos', kind: 'mongodb', options: { host: 'localhost' } });
+    try {
+      assert.deepEqual(languages('local'), base);
+      assert.deepEqual(languages(loja.id), base);
+      await waitFor('kernel do MongoDB', () => controllers.has(mongo.id));
+      assert.deepEqual(languages(mongo.id), ['javascript', ...base]);
+      // uma célula passa para o MongoDB: vira JavaScript, e o kernel do notebook passa a oferecê-lo (sem isso ela não executaria)
+      const pick9 = win9.showQuickPick;
+      win9.showQuickPick = async (list: (vscode.QuickPickItem & { value: unknown })[]) => list.find((i) => (i.value as { id?: string } | undefined)?.id === mongo.id);
+      try {
+        await vscode.commands.executeCommand('dbaser.notebook.setCellConnection', nb9.cellAt(5).document.uri);
+      } finally {
+        win9.showQuickPick = pick9;
+      }
+      await waitFor('célula em JavaScript', () => nb9.cellAt(5).document.languageId === 'javascript');
+      assert.deepEqual(languages('local'), [...base, 'javascript']);
+      assert.deepEqual(languages(loja.id), base, 'só o kernel do notebook que usa');
+      const remove = new vscode.WorkspaceEdit();
+      remove.set(nb9.uri, [vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(5, 6))]);
+      await vscode.workspace.applyEdit(remove);
+      await waitFor('JavaScript fora da lista', () => !languages('local')!.includes('javascript'));
+    } finally {
+      await api.manager.remove(mongo.id);
+    }
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    step('seletor de linguagem: JavaScript só aparece no notebook que usa MongoDB');
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Autocomplete das células Local: as tabelas que ainda só existem no Python, e o que mudou desde a última leitura
+  // ---------------------------------------------------------------------------------------------------------------
+  {
+    const nb10 = await api.notebooks.create('local');
+    await waitFor('kernel Local escolhido', () => api.notebooks.selectedFor(nb10) === 'local');
+    const compras = (column: string) =>
+      [
+        `linhas = [{"cliente_id": 1, "${column}": 10.5, "loja": "Centro"}, {"cliente_id": 2, "${column}": 2.0, "loja": "Norte"}]`,
+        'try:',
+        '    import pandas as pd',
+        '    compras = pd.DataFrame(linhas).set_index("cliente_id")', // o índice com significado é uma coluna para o SQL
+        'except ImportError:',
+        '    compras = linhas',
+        'compras',
+      ].join('\n');
+    const edit10 = new vscode.WorkspaceEdit();
+    edit10.set(nb10.uri, [
+      vscode.NotebookEdit.replaceCells(new vscode.NotebookRange(0, 1), [
+        code('SELECT id, nome FROM cliente', 'sql', { name: 'cli', connection: { id: loja.id, name: 'loja' } }),
+        code(compras('valor'), 'python', { name: 'compras' }),
+        code('SELECT v.*, c.nome FROM compras v JOIN cli c ON c.id = v.cliente_id', 'sql', { name: 'juntos' }),
+      ]),
+    ]);
+    await vscode.workspace.applyEdit(edit10);
+    const [remote, py, local] = nb10.getCells() as [vscode.NotebookCell, vscode.NotebookCell, vscode.NotebookCell];
+    const s10 = api.notebooks.session(nb10);
+    /** O que o DBaser sugere logo depois de `after` na célula Local (sem as palavras soltas dos documentos, que o VS Code acrescenta). */
+    const offered = async (after: string) => {
+      const pos = local.document.positionAt(local.document.getText().indexOf(after) + after.length);
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', local.document.uri, pos);
+      return list.items.filter((i) => i.kind !== vscode.CompletionItemKind.Text).map((i) => ({ label: typeof i.label === 'string' ? i.label : i.label.label, kind: i.kind, detail: i.detail }));
+    };
+    const tables = async () => (await offered(' FROM ')).filter((i) => i.kind === vscode.CompletionItemKind.Class).map((i) => i.label);
+    const columns = async () => (await offered('SELECT v.')).map((i) => [i.label, i.detail]);
+    const ran = (cell: vscode.NotebookCell) => assert.equal(cell.executionSummary?.success, true, JSON.stringify(errorOf(cell)));
+
+    assert.deepEqual(await tables(), [], 'nada rodou ainda (e esta resposta fica guardada no catálogo)');
+    await runCells(nb10, 0, 1);
+    ran(remote);
+    assert.deepEqual(await tables(), ['cli'], 'o nó que veio de uma conexão aparece logo, sem esperar o catálogo vencer');
+    await runCells(nb10, 1, 2);
+    ran(py);
+    assert.deepEqual(await tables(), ['cli', 'compras', 'linhas'], 'as tabelas do Python aparecem (uma lista de dicts é uma); as de trabalho (__dbaser...), não');
+    const before = await columns();
+    assert.deepEqual(before, [['cliente_id', 'BIGINT'], ['valor', 'DOUBLE'], ['loja', 'VARCHAR']]);
+    assert.ok((await offered('SELECT ')).some((i) => i.label === 'valor' && i.kind === vscode.CompletionItemKind.Field), 'também sem o apelido');
+    assert.equal(s10.has('compras'), false, 'sugerir não copia os dados para o DuckDB');
+    step('autocomplete da célula Local: nó de uma conexão e tabela do Python aparecem ao executar, com colunas e tipos, sem copiar os dados');
+
+    // a consulta traz a tabela para o DuckDB: as colunas são as mesmas que tinham sido sugeridas
+    await runCells(nb10, 2, 3);
+    ran(local);
+    assert.equal(s10.has('compras'), true);
+    assert.deepEqual(await columns(), before);
+    // o Python muda a tabela: a cópia que ficou no DuckDB é a antiga, e valem as colunas novas
+    const change = new vscode.WorkspaceEdit();
+    change.replace(py.document.uri, new vscode.Range(0, 0, py.document.lineCount, 0), compras('total'));
+    await vscode.workspace.applyEdit(change);
+    await runCells(nb10, 1, 2);
+    ran(py);
+    assert.deepEqual((await columns()).map(([name]) => name), ['cliente_id', 'total', 'loja']);
+    assert.deepEqual((await tables()).filter((name) => name === 'compras').length, 1);
+    step('autocomplete da célula Local: depois de mudar no Python, valem as colunas novas, e não as da cópia antiga');
+
+    // só entra o que a consulta acharia: célula apagada e Python reiniciado levam embora o que não tinha sido copiado
+    await addCells(nb10, [code('avulsa = [{"a": 1}]', 'python', { name: 'avulsa' })]);
+    await runCells(nb10, 3, 4);
+    assert.ok((await tables()).includes('avulsa'));
+    const drop10 = new vscode.WorkspaceEdit();
+    drop10.set(nb10.uri, [vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(3, 4))]);
+    await vscode.workspace.applyEdit(drop10);
+    assert.ok(!(await tables()).includes('avulsa'), 'a célula que a criava foi apagada');
+    await s10.restartPython();
+    assert.deepEqual((await columns()).map(([name]) => name), ['cliente_id', 'valor', 'loja'], 'sem o processo, o que resta é a cópia no DuckDB');
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    step('autocomplete da célula Local: célula apagada e Python reiniciado tiram o que a consulta não acharia');
   }
 
   // o primeiro notebook (arquivo): o Python dele rodava na pasta do notebook; fechar também encerra

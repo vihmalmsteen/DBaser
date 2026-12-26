@@ -1,19 +1,35 @@
 // Gráficos de uma célula de notebook: a configuração que fica guardada no `.dbnb`, junto da consulta. Aqui só a forma (o que entra
 // no arquivo e o que se aceita dele ou da tela); os tipos, os campos de cada um e o desenho ficam em media/chartlogic.js e
 // renderer/chartview.mjs. Sem `vscode`.
+import * as Pivot from '../../media/pivotlogic.js';
 
 /** O valor de uma opção (empilhado, prefixo, casas decimais...). */
 export type ChartOption = string | number | boolean;
 
+/** Como um valor de uma tabela dinâmica é calculado, escrito e destacado. O que falta é o padrão (soma, sem destaque). */
+export interface PivotMeasure {
+  column: string;
+  calc?: 'sum' | 'avg' | 'count' | 'min' | 'max';
+  prefix?: string;
+  suffix?: string;
+  decimals?: number;
+  /** Degradê: a escala é a série toda do valor, ou a de cada linha ou coluna. */
+  scale?: 'all' | 'row' | 'column';
+  /** Regras de cor: vale a primeira que servir. `top` e `bottom`: os `a` maiores ou menores. */
+  rules?: { op: 'gt' | 'lt' | 'between' | 'top' | 'bottom'; a?: number; b?: number; color: string }[];
+}
+
 export interface ChartConfig {
   /** Não muda enquanto o gráfico existir (o painel vai apontar para célula + gráfico). Único dentro da célula. */
   id: string;
-  /** `bar`, `line`, `scatter`, `kpi`, `donut`, `histogram`, `sankey`, `mapPoints`, `mapRegions`. Um tipo desconhecido (de uma versão mais nova) é preservado. */
+  /** `bar`, `line`, `scatter`, `kpi`, `donut`, `histogram`, `sankey`, `mapPoints`, `mapRegions`, `pivot`. Um tipo desconhecido (de uma versão mais nova) é preservado. */
   type: string;
   title?: string;
   /** Campo do gráfico → coluna do resultado (ou várias): `{ x: 'mes', y: ['total', 'meta'], series: 'uf' }`. */
   fields: Record<string, string | string[]>;
   options?: Record<string, ChartOption>;
+  /** Tabela dinâmica: o ajuste de cada coluna de `fields.values`, na mesma ordem. */
+  measures?: PivotMeasure[];
 }
 
 /** Um id de célula ou de gráfico. */
@@ -43,8 +59,12 @@ function parseChart(raw: unknown): ChartConfig | undefined {
     else if (typeof v === 'string' && v !== '') options[k] = v.slice(0, MAX_TEXT);
   }
   const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, MAX_TEXT) : '';
-  return { id: raw.id, type: raw.type, ...(title ? { title } : {}), fields, ...(Object.keys(options).length > 0 ? { options } : {}) };
+  const measures = Pivot.parseMeasures(raw.measures);
+  return { id: raw.id, type: raw.type, ...(title ? { title } : {}), fields, ...(Object.keys(options).length > 0 ? { options } : {}), ...(measures ? { measures } : {}) };
 }
+
+/** Algum gráfico precisa de todas as linhas da consulta (uma tabela dinâmica soma o que recebe): o limite de linhas não vale para a célula. */
+export const wantsAllRows = (charts: readonly ChartConfig[] | undefined): boolean => charts?.some((c) => c.options?.allRows === true) ?? false;
 
 /** Os gráficos de uma célula, vindos do arquivo ou da tela: o que não tem a forma certa (ou repete um id) fica de fora. */
 export function parseCharts(raw: unknown): ChartConfig[] {
