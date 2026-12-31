@@ -1,0 +1,433 @@
+{
+  "dbaser": 3,
+  "connection": {
+    "id": "a5e5cc02-a8ed-409a-a6eb-2b2d5d55209f",
+    "name": "sales.parquet"
+  },
+  "cells": [
+    {
+      "type": "markdown",
+      "id": "67416984",
+      "source": "# **SALES DASHBOARD**"
+    },
+    {
+      "type": "markdown",
+      "id": "023f839b",
+      "source": "One year of made-up sales. Choose a seller, a period or a category in the filters above."
+    },
+    {
+      "type": "markdown",
+      "source": "This notebook holds the queries of a dashboard. Each cell reads the sales data and draws a chart, and [sales-dashboard.dbdash](../dashboards/sales-dashboard.dbdash) puts the charts on one screen, with filters at the top.\n\n| File | What it keeps |\n| --- | --- |\n| **Notebook** (`.dbnb`) | The queries, the texts and the settings of each chart |\n| **Dashboard** (`.dbdash`) | Which cells appear, their positions and the filters |\n\nThe dashboard runs the queries by itself, so this notebook can stay closed. Change a chart or a text here, and the dashboard follows right away. A changed query runs there when you save the notebook.\n\n**To see it work:** click **Run All**, then open the dashboard and choose a seller."
+    },
+    {
+      "type": "markdown",
+      "source": "**Before the first run**\n\n1. Create a **Files** connection named `sales.parquet` that points to `demos/data/connections/sales.parquet`. The file becomes a table named `sales`.\n2. Run any cell with a table below it and, in the bar of the result, change **Limit** from 200 to **All rows**. Some charts here need more than 200 rows. This is a setting of DBaser (`dbaser.maxRows`), so it also applies to the dashboard and to your other queries.\n\nNo Python is needed. The sales are made up: about 49,000 of them, from September 2026 to August 2027."
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 1. KPIs and filters\n\nA **KPI** shows one number, taken from the first row of the result. The second one also compares it with another column: the last day with the day before.\n\nMost queries in this notebook have lines like these:\n\n```sql\nWHERE 1 = 1\n[[AND seller IN ({{seller}})]]\n```\n\n- `{{seller}}` is what was chosen in the `seller` filter of the dashboard.\n- The part between `[[` and `]]` is left out when nothing is chosen.\n- `1 = 1` keeps the query valid when all those parts are left out.\n\nIn a notebook nothing is chosen, so the cells here read every sale. The dashboard opens with the `Paid` ones only, the default of its status filter, so its numbers are smaller."
+    },
+    {
+      "type": "code",
+      "id": "56c60d2a",
+      "language": "sql",
+      "name": "df_1",
+      "connection": {
+        "id": "a5e5cc02-a8ed-409a-a6eb-2b2d5d55209f",
+        "name": "sales.parquet"
+      },
+      "source": "SELECT count(*) AS total\r\nFROM sales\r\nWHERE 1=1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]",
+      "charts": [
+        {
+          "id": "76324oww",
+          "type": "kpi",
+          "title": "Total items sold",
+          "fields": {
+            "value": "total"
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "8816be2d",
+      "language": "sql",
+      "name": "df_2",
+      "source": "SELECT\r\n    buy_date as \"buy date\",\r\n    count(*) AS total,\r\n    lag(count(*)) OVER (ORDER BY buy_date) AS `day before`\r\nFROM sales\r\nWHERE 1=1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1\r\nORDER BY 1 DESC",
+      "charts": [
+        {
+          "id": "v307n5zv",
+          "type": "kpi",
+          "title": "Items sold for the last day",
+          "fields": {
+            "value": "total",
+            "compare": "day before"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 2. Compare sellers, days and coupons\n\nThe query does the work: it groups, adds up and sorts. The chart draws the rows it receives.\n\n- **Two scales:** in the daily line chart, the quantity is read on the left and the amount on the right.\n- **One color per seller:** the query of the monthly bars returns one row per month and seller, and the seller is the **Legend** of the chart.\n- **A filter left out:** the two charts that compare sellers do not use the `seller` filter, so all of them stay on the screen when you choose one."
+    },
+    {
+      "type": "code",
+      "id": "f2d2fd55",
+      "language": "sql",
+      "name": "df_3",
+      "source": "SELECT seller, count(*) AS total\r\nFROM sales\r\nWHERE 1=1\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1\r\nORDER BY 2 DESC",
+      "charts": [
+        {
+          "id": "qz3vzu68",
+          "type": "bar",
+          "title": "Items by seller",
+          "fields": {
+            "x": "seller",
+            "y": [
+              "total"
+            ]
+          },
+          "options": {
+            "horizontal": true,
+            "labels": true
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "78e76fcb",
+      "language": "sql",
+      "name": "df_4",
+      "source": "SELECT\r\n    buy_date AS \"buy date\",\r\n    count(*) AS quantity,\r\n    sum(total_amount) \"total amount\"\r\nFROM sales\r\nWHERE 1 = 1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1\r\nORDER BY 1",
+      "charts": [
+        {
+          "id": "fonworqt",
+          "type": "line",
+          "title": "Daily item sales",
+          "fields": {
+            "x": "buy date",
+            "y": [
+              "quantity"
+            ],
+            "y2": [
+              "total amount"
+            ]
+          },
+          "options": {
+            "prefix2": "R$",
+            "decimals2": 2
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "35358c35",
+      "language": "sql",
+      "name": "df_5",
+      "source": "SELECT coupon, sum(discount) AS total\r\nFROM sales\r\nWHERE coupon <> 'no coupon'\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+      "charts": [
+        {
+          "id": "l9ihpjwk",
+          "type": "donut",
+          "title": "Top 10 total discounts by coupon",
+          "fields": {
+            "category": "coupon",
+            "value": "total"
+          },
+          "options": {
+            "prefix": "R$",
+            "decimals": 2
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "8d92a866",
+      "language": "sql",
+      "name": "df_7",
+      "source": "SELECT\r\n    strftime(buy_date, '%m/%Y') AS `month`,\r\n    seller,\r\n    sum(round(total_amount, 2)) AS `total amount`\r\nFROM sales\r\nWHERE 1=1\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1, 2",
+      "charts": [
+        {
+          "id": "6oh0je91",
+          "type": "bar",
+          "title": "Total monthly amount by seller",
+          "fields": {
+            "x": "month",
+            "y": [
+              "total amount"
+            ],
+            "series": "seller"
+          },
+          "options": {
+            "stacked": true,
+            "prefix": "R$"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 3. Who buys\n\nThe scatter plot and the histogram receive one row per sale. The first draws each row as a point, and the second counts how many rows fall in each range.\n\nThey are the charts that most need the **Limit** set to **All rows**. When rows are missing, a note above the chart says that it is partial."
+    },
+    {
+      "type": "code",
+      "id": "d7b8e7ab",
+      "language": "sql",
+      "name": "df_8",
+      "source": "SELECT buy_date as \"buy date\", costumer_gender AS \"customer gender\", total_amount AS \"total amount\"\r\nFROM sales\r\nWHERE 1=1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]",
+      "charts": [
+        {
+          "id": "dntaofn4",
+          "type": "scatter",
+          "title": "Total amount distribution by gender",
+          "fields": {
+            "x": "buy date",
+            "y": "total amount",
+            "series": "customer gender"
+          },
+          "options": {
+            "prefix": "R$",
+            "decimals": 2
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "1cb08b0f",
+      "language": "sql",
+      "name": "df_9",
+      "source": "SELECT costumer_age AS \"customer age\"\r\nFROM sales\r\nWHERE 1=1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]",
+      "charts": [
+        {
+          "id": "33px2lb0",
+          "type": "histogram",
+          "title": "Age distribution of buyers",
+          "fields": {
+            "column": "customer age"
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "e80a759a",
+      "language": "sql",
+      "name": "df_18",
+      "source": "SELECT costumer_gender AS \"customer gender\", count(*) AS total\r\nFROM sales\r\nWHERE 1 = 1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1",
+      "charts": [
+        {
+          "id": "0moitbnw",
+          "type": "donut",
+          "title": "Sales by customer gender",
+          "fields": {
+            "category": "customer gender",
+            "value": "total"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 4. Flows and maps\n\n- **Sankey:** each row is a flow, with a source, a target and a value. Here, the amount goes from each seller to the items sold.\n- **Region map:** colors each city by its number of sales. It finds the city by name, and the state tells apart the cities with the same name.\n- **Point map:** draws a point at each latitude and longitude.\n\nThe outlines of the maps come with DBaser, so they work without internet."
+    },
+    {
+      "type": "code",
+      "id": "2bdb8f63",
+      "language": "sql",
+      "name": "df_10",
+      "source": "SELECT seller, item, sum(total_amount) AS \"total amount\"\r\nFROM sales\r\nWHERE 1 = 1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1, 2",
+      "charts": [
+        {
+          "id": "kbsjkmbs",
+          "type": "sankey",
+          "title": "Sellers VS sold items",
+          "fields": {
+            "source": "seller",
+            "target": "item",
+            "value": "total amount"
+          },
+          "options": {
+            "prefix": "R$",
+            "decimals": 2
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "57c232e3",
+      "language": "sql",
+      "name": "df_11",
+      "source": "SELECT deli_uf, deli_city, count(*) AS total\r\nFROM sales\r\nWHERE 1=1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1, 2",
+      "charts": [
+        {
+          "id": "6p3yzyln",
+          "type": "mapRegions",
+          "title": "Sales by city",
+          "fields": {
+            "value": "total",
+            "region": "deli_city",
+            "state": "deli_uf"
+          },
+          "options": {
+            "level": "city",
+            "quantiles": true
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "b16c57fe",
+      "language": "sql",
+      "name": "df_12",
+      "source": "SELECT deli_lat, deli_long, count(*) AS total\r\nFROM sales\r\nWHERE 1=1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY 1, 2",
+      "charts": [
+        {
+          "id": "avy61vav",
+          "type": "mapPoints",
+          "title": "Sales by location",
+          "fields": {
+            "lat": "deli_lat",
+            "lon": "deli_long",
+            "label": "total"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 5. Accounts and stock\n\nThe first query uses `UNION ALL` to turn columns into rows: one row per month and account. The account can then be the **Legend** of the chart, with a color for each one.\n\nThe second is a **pivot table**, with the items grouped by category. Each value has its own highlight: a final stock of zero turns red, and a color scale shows which items lost the largest part of their stock."
+    },
+    {
+      "type": "code",
+      "id": "99781529",
+      "language": "sql",
+      "name": "df_16",
+      "source": "select 'gross sales'  as account, strftime(buy_date, '%m/%Y') AS `month`, sum(gross_value)           as \"value\" from sales where 1=1 \r\n[[AND seller IN ({{seller}})]][[AND category IN ({{category}})]][[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]][[AND buy_date >= {{date_ini}}]][[AND buy_date <= {{date_fini}}]]\r\ngroup by 2 union all\r\nselect 'discount'     as account, strftime(buy_date, '%m/%Y') AS `month`, sum(discount)              as \"value\" from sales where 1=1 \r\n[[AND seller IN ({{seller}})]][[AND category IN ({{category}})]][[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]][[AND buy_date >= {{date_ini}}]][[AND buy_date <= {{date_fini}}]]\r\ngroup by 2 union all\r\nselect 'net value'    as account, strftime(buy_date, '%m/%Y') AS `month`, sum(net_value)             as \"value\" from sales where 1=1 \r\n[[AND seller IN ({{seller}})]][[AND category IN ({{category}})]][[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]][[AND buy_date >= {{date_ini}}]][[AND buy_date <= {{date_fini}}]]\r\ngroup by 2 union all\r\nselect 'freight'      as account, strftime(buy_date, '%m/%Y') AS `month`, sum(freight)               as \"value\" from sales where 1=1 \r\n[[AND seller IN ({{seller}})]][[AND category IN ({{category}})]][[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]][[AND buy_date >= {{date_ini}}]][[AND buy_date <= {{date_fini}}]]\r\ngroup by 2 union all\r\nselect 'fee'          as account, strftime(buy_date, '%m/%Y') AS `month`, sum(fee)                   as \"value\" from sales where 1=1 \r\n[[AND seller IN ({{seller}})]][[AND category IN ({{category}})]][[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]][[AND buy_date >= {{date_ini}}]][[AND buy_date <= {{date_fini}}]]\r\ngroup by 2 union all\r\nselect 'interest'     as account, strftime(buy_date, '%m/%Y') AS `month`, sum(interest)              as \"value\" from sales where 1=1 \r\n[[AND seller IN ({{seller}})]][[AND category IN ({{category}})]][[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]][[AND buy_date >= {{date_ini}}]][[AND buy_date <= {{date_fini}}]]\r\ngroup by 2 union all\r\nselect 'total amount' as account, strftime(buy_date, '%m/%Y') AS `month`, sum(round(total_amount,2)) as \"value\" from sales where 1=1 \r\n[[AND seller IN ({{seller}})]][[AND category IN ({{category}})]][[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]][[AND buy_date >= {{date_ini}}]][[AND buy_date <= {{date_fini}}]]\r\ngroup by 2",
+      "charts": [
+        {
+          "id": "vw6xhg5a",
+          "type": "bar",
+          "title": "Monthly values by account",
+          "fields": {
+            "x": "month",
+            "y": [
+              "value"
+            ],
+            "series": "account"
+          },
+          "options": {
+            "stacked": true,
+            "prefix": "R$",
+            "decimals": 2
+          }
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "id": "bd434a5c",
+      "language": "sql",
+      "name": "Items_stocks",
+      "source": "SELECT\r\n    category,\r\n    item,\r\n    stock + count(*) AS \"initial stock\",\r\n    count(*) AS sold,\r\n    stock AS \"final stock\",\r\n    round((stock / (stock + count(*)) - 1) * 100, 2) AS \"stock diff %\"\r\nFROM sales\r\nWHERE 1 = 1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]\r\nGROUP BY category, item, stock\r\nORDER BY CASE WHEN category = 'product' THEN 1 ELSE 2 END, \"final stock\" DESC",
+      "charts": [
+        {
+          "id": "0nt22ukl",
+          "type": "pivot",
+          "title": "Items stocks",
+          "fields": {
+            "rows": [
+              "category",
+              "item"
+            ],
+            "values": [
+              "initial stock",
+              "sold",
+              "final stock",
+              "stock diff %"
+            ]
+          },
+          "measures": [
+            {
+              "column": "initial stock"
+            },
+            {
+              "column": "sold"
+            },
+            {
+              "column": "final stock",
+              "rules": [
+                {
+                  "op": "between",
+                  "a": 0,
+                  "b": 0,
+                  "color": "red"
+                }
+              ]
+            },
+            {
+              "column": "stock diff %",
+              "scale": "all"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "source": "---\n## 6. The rows behind the charts\n\nA cell does not need a chart to be on a dashboard. This one appears there as a table and follows the same filters.\n\nTo put a cell of yours on a dashboard, click **Add Cell to a Dashboard…** in the toolbar of the cell."
+    },
+    {
+      "type": "code",
+      "id": "d055c579",
+      "language": "sql",
+      "name": "dataset",
+      "source": "SELECT\r\n    buy_date,\r\n    costumer_gender AS customer_gender,\r\n    costumer_age AS customer_age,\r\n    deli_city,\r\n    deli_UF,\r\n    deli_State,\r\n    deli_LAT,\r\n    deli_LONG,\r\n    seller,\r\n    category,\r\n    coupon,\r\n    item,\r\n    stock,\r\n    status,\r\n    payment_method,\r\n    installments,\r\n    gross_value,\r\n    discount,\r\n    net_value,\r\n    freight,\r\n    fee,\r\n    interest,\r\n    round(total_amount, 2) AS total_amount\r\nFROM sales\r\nWHERE 1 = 1\r\n[[AND seller IN ({{seller}})]]\r\n[[AND category IN ({{category}})]]\r\n[[AND status IN ({{status}})]]\r\n[[AND costumer_gender IN ({{costumer_gender}})]]\r\n[[AND buy_date >= {{date_ini}}]]\r\n[[AND buy_date <= {{date_fini}}]]"
+    },
+    {
+      "type": "markdown",
+      "source": "---"
+    },
+    {
+      "type": "markdown",
+      "source": "# **FILTERS**"
+    },
+    {
+      "type": "markdown",
+      "source": "Each cell below returns the options of one filter of the dashboard. In the settings of the filter, the type is **List of values** and it points to one of these cells. The two date filters are date boxes, so they need no cell.\n\nTo create a filter, click **Edit** on the dashboard and then **Add filter**."
+    },
+    {
+      "type": "code",
+      "id": "f4254a8a",
+      "language": "sql",
+      "name": "df_14",
+      "source": "-- FILTER: seller\r\nSELECT DISTINCT seller\r\nFROM sales\r\nORDER BY 1"
+    },
+    {
+      "type": "code",
+      "id": "41bd41c3",
+      "language": "sql",
+      "name": "df_15",
+      "source": "-- FILTER: category\r\nSELECT DISTINCT category\r\nFROM sales"
+    },
+    {
+      "type": "code",
+      "id": "204585f9",
+      "language": "sql",
+      "name": "df_6",
+      "source": "-- FILTER: costumer_gender\r\nSELECT DISTINCT costumer_gender\r\nFROM sales"
+    },
+    {
+      "type": "code",
+      "id": "53b66dfd",
+      "language": "sql",
+      "name": "df_17",
+      "source": "-- FILTER: status\r\nSELECT DISTINCT status\r\nFROM sales"
+    }
+  ]
+}

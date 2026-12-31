@@ -1,0 +1,9 @@
+ID,FirstName,Country,Role,Department,Contract,Agency,Salary,Benefits,TotalCost
+6,Aiden,Australia,Data Analyst,Analytics,Employee,,88000,14500,102500
+1,Kristi,Canada,Senior Data Analyst,Analytics,Employee,,112000,14500,126500
+102,Yuki,Japan,BI Developer,Analytics,Contractor,Northwind Talent,92000,0,92000
+103,Amara,Nigeria,Data Engineer,Data Platform,Contractor,Bluebird Staffing,99000,0,99000
+101,Liam,Ireland,Platform Engineer,Data Platform,Contractor,Northwind Talent,115000,0,115000
+5,Maria,Brazil,Data Engineer,Data Platform,Employee,,96000,7200,103200
+3,Peter,Canada,ML Engineer,Machine Learning,Employee,,126000,14500,140500
+4,Zebi,India,Data Scientist,Machine Learning,Employee,,109000,7200,116200

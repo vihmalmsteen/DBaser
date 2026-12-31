@@ -1,0 +1,1515 @@
+{
+  "name": "dbaser",
+  "displayName": "DBaser - Database Client",
+  "description": "%description%",
+  "version": "1.0.1",
+  "publisher": "vitor-malmsteen",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vihmalmsteen/DBaser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vihmalmsteen/DBaser/issues"
+  },
+  "homepage": "https://github.com/vihmalmsteen/DBaser#readme",
+  "keywords": [
+    "database",
+    "database client",
+    "sql",
+    "postgres",
+    "postgresql",
+    "mysql",
+    "mariadb",
+    "sql server",
+    "mssql",
+    "sqlite",
+    "duckdb",
+    "redis",
+    "mongodb",
+    "databricks",
+    "parquet",
+    "csv",
+    "excel",
+    "notebook",
+    "er diagram",
+    "query",
+    "data editor",
+    "dump"
+  ],
+  "categories": [
+    "Other",
+    "Data Science",
+    "Notebooks"
+  ],
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0f2a43",
+    "theme": "dark"
+  },
+  "preview": true,
+  "engines": {
+    "vscode": "^1.143.0"
+  },
+  "main": "./out/extension.js",
+  "scripts": {
+    "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/sharedFile.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/codexConfig.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/sqlReference.unit.ts && tsx test/format.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/charts.unit.ts && tsx test/pivot.unit.ts && tsx test/maps.unit.ts && tsx test/queryTemplate.unit.ts && tsx test/dashboard.unit.ts && tsx test/dashboardExport.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
+    "test:pipeline": "node esbuild.mjs --tests && node test/integration/runPipeline.mjs",
+    "test:pipeline-data": "node esbuild.mjs --tests && node test/integration/runPipelineData.mjs",
+    "test:folders": "node esbuild.mjs --tests && node test/integration/runFolders.mjs",
+    "test:connections": "node esbuild.mjs --tests && node test/integration/runConnections.mjs",
+    "test:files": "node esbuild.mjs --tests && node test/integration/runFiles.mjs",
+    "test:dashboard": "node esbuild.mjs --tests && node test/integration/runDashboard.mjs",
+    "test:python": "tsx test/python.ts",
+    "test:reload": "node esbuild.mjs && node test/reload/run.mjs",
+    "test:browser": "tsx test/browser/grid.ts && tsx test/browser/colfilter.ts && tsx test/browser/peek.ts && tsx test/browser/allowedValues.ts && tsx test/browser/form.ts && tsx test/browser/locale.ts && tsx test/browser/notebookRenderer.ts && tsx test/browser/charts.ts && tsx test/browser/pivot.ts && tsx test/browser/maps.ts && tsx test/browser/dashboard.ts && tsx test/browser/exported.ts && tsx test/browser/runState.ts && tsx test/browser/mount.ts && tsx test/browser/resultEdit.ts && tsx test/browser/pipeline.ts && tsx test/browser/paging.ts && tsx test/browser/erd.ts",
+    "test:db": "docker compose -f test/docker/compose.yml up -d --wait && tsx test/databases.ts && tsx test/tables.ts && tsx test/allowedValues.ts && tsx test/resultEdit.ts && tsx test/explain.ts && tsx test/erd.ts && tsx test/ddl.ts && tsx test/browse.ts && tsx test/sqlReference.ts && tsx test/tunnel.ts && tsx test/scopes.ts && tsx test/dump.ts && tsx test/nosql.ts && tsx test/records.ts && tsx test/mcpDb.ts && tsx test/dashboardDb.ts",
+    "test:db:down": "docker compose -f test/docker/compose.yml down",
+    "docs": "node scripts/docs.mjs",
+    "maps": "node scripts/maps.mjs",
+    "docs:check": "node scripts/docs.mjs --check && node scripts/links.mjs",
+    "i18n": "node scripts/i18n.mjs merge && node scripts/i18n.mjs check --warnings",
+    "i18n:residual": "node scripts/i18n.mjs residual",
+    "test:locale": "node scripts/i18n.mjs merge && node esbuild.mjs --tests && node test/integration/runLocale.mjs",
+    "vscode:prepublish": "npm run build",
+    "package:win32-x64": "vsce package --target win32-x64",
+    "package:linux-x64": "docker build -f scripts/linux/Dockerfile --target out --output type=local,dest=. .",
+    "test:linux": "docker build --progress=plain -f scripts/linux/Dockerfile --target integration .",
+    "package:check": "vsce ls --tree"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "DBaser connects to databases, runs SQL and runs the Python of notebook cells (dbaser.python.path is an executable)."
+    }
+  },
+  "activationEvents": [
+    "onLanguage:sql",
+    "onNotebook:dbaser-notebook",
+    "onWebviewPanel:dbaser.erd",
+    "onWebviewPanel:dbaser.table",
+    "onWebviewPanel:dbaser.connection",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dbaser",
+          "title": "DBaser",
+          "icon": "media/icon.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "dbaserPanel",
+          "title": "DBaser",
+          "icon": "media/icon.svg"
+        },
+        {
+          "id": "dbaserPipeline",
+          "title": "%view.pipelineContainer.title%",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "dbaser": [
+        {
+          "id": "dbaser.connections",
+          "name": "%view.connections.name%"
+        }
+      ],
+      "dbaserPanel": [
+        {
+          "type": "webview",
+          "id": "dbaser.results",
+          "name": "%view.results.name%"
+        }
+      ],
+      "dbaserPipeline": [
+        {
+          "type": "webview",
+          "id": "dbaser.pipeline",
+          "name": "%view.pipeline.name%",
+          "when": "dbaser.pipelineNotebook",
+          "initialSize": 3
+        },
+        {
+          "id": "dbaser.pipelineObjects",
+          "name": "%view.pipelineObjects.name%",
+          "when": "dbaser.pipelineNotebook",
+          "initialSize": 1
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "dbaser.connections",
+        "contents": "%welcome.connections%",
+        "when": "!dbaser.hasConnections"
+      }
+    ],
+    "commands": [
+      {
+        "command": "dbaser.addConnection",
+        "title": "%command.addConnection.title%",
+        "category": "DBaser",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dbaser.newFolder",
+        "title": "%command.newFolder.title%",
+        "category": "DBaser",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "dbaser.addConnectionHere",
+        "title": "%command.addConnectionHere.title%",
+        "category": "DBaser",
+        "icon": "$(add)"
+      },
+      {
+        "command": "dbaser.renameFolder",
+        "title": "%command.renameFolder.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.deleteFolder",
+        "title": "%command.deleteFolder.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.moveToFolder",
+        "title": "%command.moveToFolder.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.moveUp",
+        "title": "%command.moveUp.title%",
+        "category": "DBaser",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "dbaser.moveDown",
+        "title": "%command.moveDown.title%",
+        "category": "DBaser",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "dbaser.refresh",
+        "title": "%command.refresh.title%",
+        "category": "DBaser",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dbaser.refreshConnection",
+        "title": "%command.refreshConnection.title%",
+        "category": "DBaser",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dbaser.editConnection",
+        "title": "%command.editConnection.title%",
+        "category": "DBaser",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "dbaser.copyConnectionString",
+        "title": "%command.copyConnectionString.title%",
+        "category": "DBaser",
+        "icon": "$(link)"
+      },
+      {
+        "command": "dbaser.discoverConnections",
+        "title": "%command.discoverConnections.title%",
+        "category": "DBaser",
+        "icon": "$(search-fuzzy)"
+      },
+      {
+        "command": "dbaser.removeConnection",
+        "title": "%command.removeConnection.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.connect",
+        "title": "%command.connect.title%",
+        "category": "DBaser",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "dbaser.disconnect",
+        "title": "%command.disconnect.title%",
+        "category": "DBaser",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "dbaser.newQuery",
+        "title": "%command.newQuery.title%",
+        "category": "DBaser",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "dbaser.selectConnection",
+        "title": "%command.selectConnection.title%",
+        "category": "DBaser",
+        "icon": "$(database)"
+      },
+      {
+        "command": "dbaser.runQuery",
+        "title": "%command.runQuery.title%",
+        "category": "DBaser",
+        "icon": "$(play)"
+      },
+      {
+        "command": "dbaser.explainQuery",
+        "title": "%command.explainQuery.title%",
+        "category": "DBaser",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "dbaser.explainAnalyze",
+        "title": "%command.explainAnalyze.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.cancelQuery",
+        "title": "%command.cancelQuery.title%",
+        "category": "DBaser",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "dbaser.openTable",
+        "title": "%command.openTable.title%",
+        "category": "DBaser",
+        "icon": "$(table)"
+      },
+      {
+        "command": "dbaser.previewTable",
+        "title": "%command.previewTable.title%",
+        "category": "DBaser",
+        "icon": "$(table)"
+      },
+      {
+        "command": "dbaser.showDefinition",
+        "title": "%command.showDefinition.title%",
+        "category": "DBaser",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "dbaser.copyName",
+        "title": "%command.copyName.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.exportResults",
+        "title": "%command.exportResults.title%",
+        "category": "DBaser",
+        "icon": "$(export)"
+      },
+      {
+        "command": "dbaser.showHistory",
+        "title": "%command.showHistory.title%",
+        "category": "DBaser",
+        "icon": "$(history)"
+      },
+      {
+        "command": "dbaser.forgetSshHosts",
+        "title": "%command.forgetSshHosts.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.compareSelect",
+        "title": "%command.compareSelect.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.compareWith",
+        "title": "%command.compareWith.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.compareClear",
+        "title": "%command.compareClear.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.newNotebook",
+        "title": "%command.newNotebook.title%",
+        "category": "DBaser",
+        "icon": "$(notebook)"
+      },
+      {
+        "command": "dbaser.notebook.renameNode",
+        "title": "%command.notebook.renameNode.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.notebook.pickNode",
+        "title": "%command.notebook.pickNode.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.notebook.setCellConnection",
+        "title": "%command.notebook.setCellConnection.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.notebook.selectPython",
+        "title": "%command.notebook.selectPython.title%",
+        "category": "DBaser",
+        "icon": "$(symbol-namespace)"
+      },
+      {
+        "command": "dbaser.notebook.restartPython",
+        "title": "%command.notebook.restartPython.title%",
+        "category": "DBaser",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "dbaser.notebook.addWriteCell",
+        "title": "%command.notebook.addWriteCell.title%",
+        "category": "DBaser",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "dbaser.dashboard.new",
+        "title": "%command.dashboard.new.title%",
+        "category": "DBaser",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "dbaser.dashboard.addCell",
+        "title": "%command.dashboard.addCell.title%",
+        "category": "DBaser",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "dbaser.dashboard.export",
+        "title": "%command.dashboard.export.title%",
+        "category": "DBaser",
+        "icon": "$(export)"
+      },
+      {
+        "command": "dbaser.dashboard.openAsText",
+        "title": "%command.dashboard.openAsText.title%",
+        "category": "DBaser",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.refresh",
+        "title": "%command.pipelineObjects.refresh.title%",
+        "category": "DBaser",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.dropOrphans",
+        "title": "%command.pipelineObjects.dropOrphans.title%",
+        "category": "DBaser",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.open",
+        "title": "%command.pipelineObjects.open.title%",
+        "category": "DBaser",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.rename",
+        "title": "%command.pipelineObjects.rename.title%",
+        "category": "DBaser",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.delete",
+        "title": "%command.pipelineObjects.delete.title%",
+        "category": "DBaser",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "dbaser.pipelineObjects.goToCell",
+        "title": "%command.pipelineObjects.goToCell.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.pipelineObjects.copyName",
+        "title": "%command.pipelineObjects.copyName.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.notebook.showPipeline",
+        "title": "%command.notebook.showPipeline.title%",
+        "category": "DBaser",
+        "icon": "$(type-hierarchy-sub)"
+      },
+      {
+        "command": "dbaser.openFile",
+        "title": "%command.openFile.title%",
+        "category": "DBaser",
+        "icon": "$(database)"
+      },
+      {
+        "command": "dbaser.chooseSheet",
+        "title": "%command.chooseSheet.title%",
+        "category": "DBaser",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "dbaser.openDiagram",
+        "title": "%command.openDiagram.title%",
+        "category": "DBaser",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "dbaser.dump",
+        "title": "%command.dump.title%",
+        "category": "DBaser",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "dbaser.clearHistory",
+        "title": "%command.clearHistory.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.menu",
+        "title": "%command.mcp.menu.title%",
+        "category": "DBaser",
+        "icon": "$(radio-tower)"
+      },
+      {
+        "command": "dbaser.mcp.chooseConnections",
+        "title": "%command.mcp.chooseConnections.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.setupClaudeCode",
+        "title": "%command.mcp.setupClaudeCode.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.setupCodex",
+        "title": "%command.mcp.setupCodex.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.rotateToken",
+        "title": "%command.mcp.rotateToken.title%",
+        "category": "DBaser"
+      },
+      {
+        "command": "dbaser.mcp.showLog",
+        "title": "%command.mcp.showLog.title%",
+        "category": "DBaser"
+      }
+    ],
+    "configurationDefaults": {
+      "workbench.diffEditorAssociations": {
+        "*.dbdash": "default"
+      },
+      "basedpyright.analysis.ignore": [
+        "/**/*.dbnb"
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "dbaser.file",
+        "displayName": "DBaser",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.csv"
+          },
+          {
+            "filenamePattern": "*.tsv"
+          },
+          {
+            "filenamePattern": "*.txt"
+          },
+          {
+            "filenamePattern": "*.parquet"
+          },
+          {
+            "filenamePattern": "*.pq"
+          },
+          {
+            "filenamePattern": "*.xlsx"
+          },
+          {
+            "filenamePattern": "*.json"
+          },
+          {
+            "filenamePattern": "*.jsonl"
+          },
+          {
+            "filenamePattern": "*.ndjson"
+          }
+        ]
+      },
+      {
+        "viewType": "dbaser.dashboard",
+        "displayName": "%customEditor.dashboard.displayName%",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.dbdash"
+          }
+        ]
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "dbaser.addConnection",
+          "when": "view == dbaser.connections",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbaser.newFolder",
+          "when": "view == dbaser.connections",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbaser.refresh",
+          "when": "view == dbaser.connections",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dbaser.exportResults",
+          "when": "view == dbaser.results",
+          "group": "navigation"
+        },
+        {
+          "command": "dbaser.showHistory",
+          "when": "view == dbaser.connections",
+          "group": "navigation@3"
+        },
+        {
+          "command": "dbaser.discoverConnections",
+          "when": "view == dbaser.connections",
+          "group": "navigation@4"
+        },
+        {
+          "command": "dbaser.pipelineObjects.dropOrphans",
+          "when": "view == dbaser.pipelineObjects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.refresh",
+          "when": "view == dbaser.pipelineObjects",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dbaser.connect",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.off$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "dbaser.disconnect",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|busy)$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "dbaser.newQuery",
+          "when": "view == dbaser.connections && viewItem =~ /^(connection(\\.dump)?(\\.erd)?\\.(on|off|busy)|database\\.scope(\\.erd)?)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.newNotebook",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "dbaser.refreshConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.on$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "dbaser.dump",
+          "when": "view == dbaser.connections && viewItem =~ /^connection\\.dump(\\.erd)?\\.(on|off|busy)$/",
+          "group": "inline@4"
+        },
+        {
+          "command": "dbaser.editConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
+          "group": "inline@5"
+        },
+        {
+          "command": "dbaser.editConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
+          "group": "1_conn@0"
+        },
+        {
+          "command": "dbaser.newNotebook",
+          "when": "view == dbaser.connections && viewItem =~ /^(connection(\\.dump)?(\\.erd)?\\.(on|off|busy)|database\\.scope(\\.erd)?)$/",
+          "group": "1_conn@3"
+        },
+        {
+          "command": "dbaser.disconnect",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|busy)$/",
+          "group": "1_conn@1"
+        },
+        {
+          "command": "dbaser.connect",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.off$/",
+          "group": "1_conn@1"
+        },
+        {
+          "command": "dbaser.refreshConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.on$/",
+          "group": "1_conn@1"
+        },
+        {
+          "command": "dbaser.removeConnection",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
+          "group": "1_conn@2"
+        },
+        {
+          "command": "dbaser.openTable",
+          "when": "view == dbaser.connections && viewItem =~ /^(table|view|collection|key)\\.data$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.showDefinition",
+          "when": "view == dbaser.connections && viewItem =~ /^view\\.data$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "dbaser.previewTable",
+          "when": "view == dbaser.connections && viewItem =~ /^(table|view|collection|key)$/",
+          "group": "inline"
+        },
+        {
+          "command": "dbaser.openTable",
+          "when": "view == dbaser.connections && viewItem =~ /^(table|view|collection|key)\\.data$/",
+          "group": "0_data@0"
+        },
+        {
+          "command": "dbaser.openDiagram",
+          "when": "view == dbaser.connections && viewItem =~ /\\.erd(\\.(on|off|busy))?$/",
+          "group": "0_data@2"
+        },
+        {
+          "command": "dbaser.openDiagram",
+          "when": "view == dbaser.connections && viewItem =~ /^(database|schema)(\\.scope)?\\.erd$/",
+          "group": "inline"
+        },
+        {
+          "command": "dbaser.compareSelect",
+          "when": "view == dbaser.connections && viewItem =~ /^(table|view).data$/",
+          "group": "2_compare@0"
+        },
+        {
+          "command": "dbaser.compareWith",
+          "when": "view == dbaser.connections && viewItem =~ /^(table|view).data$/ && dbaser.compareSelected",
+          "group": "2_compare@1"
+        },
+        {
+          "command": "dbaser.previewTable",
+          "when": "view == dbaser.connections && viewItem =~ /^(table|view|collection|key)(.data)?$/",
+          "group": "0_data@1"
+        },
+        {
+          "command": "dbaser.copyName",
+          "when": "view == dbaser.connections && viewItem =~ /^(table|view|column|schema|database|collection|key|folder|procedure|function|sequence|type|trigger|event|server)(\\.data|\\.scope)?(\\.erd)?$/",
+          "group": "9_copy"
+        },
+        {
+          "command": "dbaser.showDefinition",
+          "when": "view == dbaser.connections && viewItem =~ /^(procedure|function|trigger|sequence|type|event|server)$/",
+          "group": "inline"
+        },
+        {
+          "command": "dbaser.showDefinition",
+          "when": "view == dbaser.connections && viewItem =~ /^(view|procedure|function|trigger|sequence|type|event|server)(\\.data)?$/",
+          "group": "0_data@3"
+        },
+        {
+          "command": "dbaser.copyConnectionString",
+          "when": "view == dbaser.connections && viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/",
+          "group": "2_share@0"
+        },
+        {
+          "command": "dbaser.dump",
+          "when": "view == dbaser.connections && viewItem =~ /^(connection\\.dump(\\.erd)?\\.(on|off|busy)|(database|schema)(\\.scope)?\\.erd)$/",
+          "group": "0_data@3"
+        },
+        {
+          "command": "dbaser.pipelineObjects.open",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|python)/",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.rename",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|python)/",
+          "group": "inline@2"
+        },
+        {
+          "command": "dbaser.pipelineObjects.delete",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|python)/",
+          "group": "inline@3"
+        },
+        {
+          "command": "dbaser.pipelineObjects.dropOrphans",
+          "when": "view == dbaser.pipelineObjects && viewItem == pipelineObj.section.local",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.open",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|python)/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.goToCell",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local\\.(node|object)|written\\.cell|python)/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "dbaser.pipelineObjects.rename",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|python)/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "dbaser.pipelineObjects.delete",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|python)/",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "dbaser.pipelineObjects.copyName",
+          "when": "view == dbaser.pipelineObjects && viewItem =~ /^pipelineObj\\.(local|written|python|column)/",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "dbaser.addConnectionHere",
+          "when": "view == dbaser.connections && viewItem == dbaserFolder",
+          "group": "inline@0"
+        },
+        {
+          "command": "dbaser.addConnectionHere",
+          "when": "view == dbaser.connections && viewItem == dbaserFolder",
+          "group": "1_folder@0"
+        },
+        {
+          "command": "dbaser.newFolder",
+          "when": "view == dbaser.connections && viewItem == dbaserFolder",
+          "group": "1_folder@1"
+        },
+        {
+          "command": "dbaser.renameFolder",
+          "when": "view == dbaser.connections && viewItem == dbaserFolder",
+          "group": "1_folder@2"
+        },
+        {
+          "command": "dbaser.deleteFolder",
+          "when": "view == dbaser.connections && viewItem == dbaserFolder",
+          "group": "1_folder@3"
+        },
+        {
+          "command": "dbaser.moveToFolder",
+          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/)",
+          "group": "7_organize@0"
+        },
+        {
+          "command": "dbaser.moveUp",
+          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/)",
+          "group": "7_organize@1"
+        },
+        {
+          "command": "dbaser.moveDown",
+          "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/)",
+          "group": "7_organize@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "dbaser.dashboard.export",
+          "when": "activeCustomEditorId == dbaser.dashboard",
+          "group": "1_dbaser@1"
+        },
+        {
+          "command": "dbaser.dashboard.openAsText",
+          "when": "activeCustomEditorId == dbaser.dashboard",
+          "group": "1_dbaser@2"
+        },
+        {
+          "command": "dbaser.runQuery",
+          "when": "dbaser.isQueryEditor",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbaser.selectConnection",
+          "when": "dbaser.isQueryEditor",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dbaser.explainQuery",
+          "when": "dbaser.isQueryEditor",
+          "group": "navigation@4"
+        },
+        {
+          "command": "dbaser.showHistory",
+          "when": "dbaser.isQueryEditor",
+          "group": "navigation@3"
+        },
+        {
+          "command": "dbaser.chooseSheet",
+          "when": "activeCustomEditorId == dbaser.file && resource in dbaser.filesWithSheets",
+          "group": "navigation@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "dbaser.runQuery",
+          "when": "dbaser.isQueryEditor",
+          "group": "dbaser@1"
+        },
+        {
+          "command": "dbaser.explainQuery",
+          "when": "dbaser.isQueryEditor",
+          "group": "dbaser@2"
+        },
+        {
+          "command": "dbaser.explainAnalyze",
+          "when": "dbaser.isQueryEditor",
+          "group": "dbaser@3"
+        }
+      ],
+      "notebook/toolbar": [
+        {
+          "command": "dbaser.notebook.selectPython",
+          "when": "notebookType == dbaser-notebook",
+          "group": "navigation/execute@9"
+        },
+        {
+          "command": "dbaser.notebook.restartPython",
+          "when": "notebookType == dbaser-notebook",
+          "group": "navigation/execute@10"
+        },
+        {
+          "command": "dbaser.notebook.addWriteCell",
+          "when": "notebookType == dbaser-notebook",
+          "group": "navigation/add@10"
+        },
+        {
+          "command": "dbaser.notebook.showPipeline",
+          "when": "notebookType == dbaser-notebook",
+          "group": "navigation@10"
+        }
+      ],
+      "notebook/cell/title": [
+        {
+          "command": "dbaser.notebook.addWriteCell",
+          "when": "notebookType == dbaser-notebook && notebookCellType == code",
+          "group": "inline/cell@10"
+        },
+        {
+          "command": "dbaser.dashboard.addCell",
+          "when": "notebookType == dbaser-notebook",
+          "group": "inline/cell@11"
+        }
+      ],
+      "file/newFile": [
+        {
+          "command": "dbaser.dashboard.new",
+          "group": "notebook"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "dbaser.notebook.renameNode",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.notebook.setCellConnection",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.notebook.selectPython",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.notebook.restartPython",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.notebook.addWriteCell",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.dashboard.addCell",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.dashboard.export",
+          "when": "activeCustomEditorId == dbaser.dashboard"
+        },
+        {
+          "command": "dbaser.dashboard.openAsText",
+          "when": "activeCustomEditorId == dbaser.dashboard"
+        },
+        {
+          "command": "dbaser.refreshConnection",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.editConnection",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.removeConnection",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.connect",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.disconnect",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.openTable",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.previewTable",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.copyName",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.compareSelect",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.compareWith",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.compareClear",
+          "when": "dbaser.compareSelected"
+        },
+        {
+          "command": "dbaser.runQuery",
+          "when": "dbaser.isQueryEditor"
+        },
+        {
+          "command": "dbaser.explainQuery",
+          "when": "dbaser.isQueryEditor"
+        },
+        {
+          "command": "dbaser.explainAnalyze",
+          "when": "dbaser.isQueryEditor"
+        },
+        {
+          "command": "dbaser.selectConnection",
+          "when": "dbaser.isQueryEditor"
+        },
+        {
+          "command": "dbaser.showDefinition",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.copyConnectionString",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.dump",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.open",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.rename",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.delete",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.goToCell",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.copyName",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.refresh",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.pipelineObjects.dropOrphans",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.notebook.pickNode",
+          "when": "notebookType == dbaser-notebook"
+        },
+        {
+          "command": "dbaser.addConnectionHere",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.renameFolder",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.deleteFolder",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.moveToFolder",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.moveUp",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.moveDown",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.openFile",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.chooseSheet",
+          "when": "activeCustomEditorId == dbaser.file && resource in dbaser.filesWithSheets"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "dbaser.openFile",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.(csv|tsv|parquet|pq|xlsx|json|jsonl|ndjson|sqlite|sqlite3|db|db3|s3db|duckdb|ddb)$/i",
+          "group": "navigation@20"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "dbaser.runQuery",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && dbaser.isQueryEditor"
+      }
+    ],
+    "configuration": {
+      "title": "DBaser",
+      "properties": {
+        "dbaser.connections": {
+          "type": "array",
+          "default": [],
+          "scope": "window",
+          "markdownDescription": "%config.connections.description%",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "%config.connections.id%"
+              },
+              "name": {
+                "type": "string",
+                "description": "%config.connections.name%"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "postgres",
+                  "mysql",
+                  "mssql",
+                  "sqlite",
+                  "duckdb",
+                  "files",
+                  "redis",
+                  "mongodb",
+                  "databricks"
+                ],
+                "description": "%config.connections.kind%"
+              },
+              "options": {
+                "type": "object",
+                "description": "%config.connections.options%",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "folder": {
+                "type": "string",
+                "description": "%config.connections.folder%"
+              },
+              "secretStorage": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "%config.connections.secretStorage%"
+              }
+            }
+          }
+        },
+        "dbaser.connectionFolders": {
+          "type": "array",
+          "default": [],
+          "scope": "window",
+          "markdownDescription": "%config.connectionFolders.description%",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "%config.connectionFolders.id%"
+              },
+              "name": {
+                "type": "string",
+                "description": "%config.connectionFolders.name%"
+              },
+              "parent": {
+                "type": "string",
+                "description": "%config.connectionFolders.parent%"
+              }
+            }
+          }
+        },
+        "dbaser.maxRows": {
+          "type": "number",
+          "default": 200,
+          "minimum": 0,
+          "description": "%config.maxRows.description%"
+        },
+        "dbaser.previewRows": {
+          "type": "number",
+          "default": 200,
+          "minimum": 0,
+          "description": "%config.previewRows.description%"
+        },
+        "dbaser.allRowsLimit": {
+          "type": "number",
+          "default": 100000000,
+          "minimum": 1,
+          "description": "%config.allRowsLimit.description%"
+        },
+        "dbaser.notebookRows": {
+          "type": "number",
+          "default": 200,
+          "minimum": 1,
+          "description": "%config.notebookRows.description%"
+        },
+        "dbaser.notebookPageSize": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "description": "%config.notebookPageSize.description%"
+        },
+        "dbaser.pipeline.maxRows": {
+          "type": "number",
+          "default": 1000000,
+          "minimum": 1,
+          "description": "%config.pipeline.maxRows.description%"
+        },
+        "dbaser.pipeline.showStandaloneNodes": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.pipeline.showStandaloneNodes.description%"
+        },
+        "dbaser.python.path": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%config.python.path.description%"
+        },
+        "dbaser.ddl.triggers": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.ddl.triggers.description%"
+        },
+        "dbaser.ddl.permissions": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.ddl.permissions.description%"
+        },
+        "dbaser.erdMaxTables": {
+          "type": "number",
+          "default": 300,
+          "minimum": 1,
+          "description": "%config.erdMaxTables.description%"
+        },
+        "dbaser.compareMaxRows": {
+          "type": "number",
+          "default": 200000,
+          "minimum": 1,
+          "description": "%config.compareMaxRows.description%"
+        },
+        "dbaser.exportMaxRows": {
+          "type": "number",
+          "default": 1000000,
+          "minimum": 1,
+          "description": "%config.exportMaxRows.description%"
+        },
+        "dbaser.csv.delimiter": {
+          "type": "string",
+          "default": ",",
+          "enum": [
+            ",",
+            ";",
+            "\t"
+          ],
+          "enumDescriptions": [
+            "%config.csv.delimiter.enum.0%",
+            "%config.csv.delimiter.enum.1%",
+            "%config.csv.delimiter.enum.2%"
+          ],
+          "description": "%config.csv.delimiter.description%"
+        },
+        "dbaser.csv.bom": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.csv.bom.description%"
+        },
+        "dbaser.dashboard.refreshOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.dashboard.refreshOnOpen.description%"
+        },
+        "dbaser.dashboard.allowWithoutAsking": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "%config.dashboard.allowWithoutAsking.description%"
+        },
+        "dbaser.map.streets": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "%config.map.streets.description%"
+        },
+        "dbaser.map.tileServer": {
+          "type": "string",
+          "default": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          "scope": "application",
+          "markdownDescription": "%config.map.tileServer.description%"
+        },
+        "dbaser.map.tileAttribution": {
+          "type": "string",
+          "default": "© OpenStreetMap contributors",
+          "scope": "application",
+          "markdownDescription": "%config.map.tileAttribution.description%"
+        },
+        "dbaser.keepUnsavedQueries": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.keepUnsavedQueries.description%"
+        },
+        "dbaser.autocomplete.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.autocomplete.enabled.description%"
+        },
+        "dbaser.parameterInfo.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.parameterInfo.enabled.description%"
+        },
+        "dbaser.format.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.format.enabled.description%"
+        },
+        "dbaser.format.keywordCase": {
+          "type": "string",
+          "enum": [
+            "upper",
+            "lower",
+            "preserve"
+          ],
+          "enumDescriptions": [
+            "%config.format.case.upper%",
+            "%config.format.case.lower%",
+            "%config.format.case.preserve%"
+          ],
+          "default": "upper",
+          "scope": "resource",
+          "markdownDescription": "%config.format.keywordCase.description%"
+        },
+        "dbaser.format.functionCase": {
+          "type": "string",
+          "enum": [
+            "upper",
+            "lower",
+            "preserve"
+          ],
+          "enumDescriptions": [
+            "%config.format.case.upper%",
+            "%config.format.case.lower%",
+            "%config.format.case.preserve%"
+          ],
+          "default": "preserve",
+          "scope": "resource",
+          "markdownDescription": "%config.format.functionCase.description%"
+        },
+        "dbaser.format.lineWidth": {
+          "type": "number",
+          "default": 80,
+          "minimum": 20,
+          "scope": "resource",
+          "markdownDescription": "%config.format.lineWidth.description%"
+        },
+        "dbaser.historyLimit": {
+          "type": "number",
+          "default": 500,
+          "minimum": 1,
+          "description": "%config.historyLimit.description%"
+        },
+        "dbaser.mcp.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.mcp.enabled.description%"
+        },
+        "dbaser.mcp.port": {
+          "type": "number",
+          "default": 47317,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "%config.mcp.port.description%"
+        },
+        "dbaser.mcp.maxRows": {
+          "type": "number",
+          "default": 500,
+          "minimum": 1,
+          "description": "%config.mcp.maxRows.description%"
+        }
+      }
+    },
+    "notebookRenderer": [
+      {
+        "id": "dbaser-result-renderer",
+        "displayName": "%notebook.rendererName%",
+        "entrypoint": "./out/notebookRenderer.js",
+        "mimeTypes": [
+          "application/x-dbaser-result"
+        ],
+        "requiresMessaging": "always"
+      }
+    ],
+    "notebooks": [
+      {
+        "type": "dbaser-notebook",
+        "displayName": "%notebook.displayName%",
+        "selector": [
+          {
+            "filenamePattern": "*.dbnb"
+          }
+        ]
+      }
+    ],
+    "languages": [
+      {
+        "id": "dbaser-redis",
+        "aliases": [
+          "Redis (DBaser)"
+        ],
+        "extensions": [
+          ".redis"
+        ],
+        "configuration": "./media/redis-language.json"
+      },
+      {
+        "id": "dbaser-write",
+        "aliases": [
+          "DBaser Write"
+        ],
+        "configuration": "./media/write-language.json"
+      },
+      {
+        "id": "json",
+        "extensions": [
+          ".dbdash"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dbaser-write",
+        "scopeName": "source.dbaser-write",
+        "path": "./media/write.tmLanguage.json"
+      },
+      {
+        "scopeName": "source.sql.dbaser-filters",
+        "path": "./media/filters.tmLanguage.json",
+        "injectTo": [
+          "source.sql"
+        ]
+      }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "dbaser",
+        "label": "DBaser"
+      }
+    ]
+  },
+  "l10n": "./l10n",
+  "dependencies": {
+    "@duckdb/node-bindings": "2.0.1-r.1",
+    "lz4-napi": "^2.10.0",
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "@databricks/sql": "^2.4.0",
+    "@duckdb/node-api": "^2.0.1-r.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
+    "@types/pg-cursor": "^2.7.2",
+    "@types/ssh2": "^1.15.6",
+    "@types/vscode": "~1.140.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "acorn": "^8.19.0",
+    "echarts": "^6.1.0",
+    "esbuild": "^0.28.2",
+    "ioredis": "^6.1.1",
+    "leaflet": "^1.9.4",
+    "mongodb": "^7.10.0",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1",
+    "pg-cursor": "^2.22.1",
+    "playwright-core": "^1.65.2",
+    "punycode": "^2.3.1",
+    "smol-toml": "^1.9.1",
+    "tedious": "^20.4.3",
+    "topojson-client": "^3.1.0",
+    "topojson-server": "^3.0.1",
+    "topojson-simplify": "^3.0.3",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

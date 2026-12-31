@@ -1,0 +1,21 @@
+{
+  "Type the folder name.": "Digite o nome da pasta.",
+  "There is already a folder named \"{0}\" here.": "Já existe uma pasta \"{0}\" aqui.",
+  "Folder not found.": "Pasta não encontrada.",
+  "A folder cannot go inside itself.": "Uma pasta não pode ir para dentro dela mesma.",
+  "There is already a folder named \"{0}\" there.": "Já existe uma pasta \"{0}\" lá.",
+  "New folder in {0}": "Nova pasta em {0}",
+  "New folder": "Nova pasta",
+  "Folders only organize the tree: connections inside keep working the same.": "Pastas só organizam a árvore: as conexões dentro delas continuam funcionando igual.",
+  "Rename folder {0}": "Renomear a pasta {0}",
+  "Delete folder": "Excluir pasta",
+  "the top of the tree": "o topo da árvore",
+  "Delete the folder {0}?": "Excluir a pasta {0}?",
+  "No connection is deleted: what is inside goes to {0}.": "Nenhuma conexão é apagada: o que está dentro vai para {0}.",
+  "Top of the tree": "Topo da árvore",
+  "New folder…": "Nova pasta…",
+  "Move {0} item to…": "Mover {0} item para…",
+  "Move {0} items to…": "Mover {0} itens para…",
+  "{0} connection": "{0} conexão",
+  "{0} connections": "{0} conexões"
+}

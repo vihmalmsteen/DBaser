@@ -1,0 +1,24 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    // type "process" executa `node` direto, sem shell: não depende do perfil de terminal do usuário
+    // (um perfil com `-NoExit -Command ...` quebra tarefas do tipo npm/shell).
+    {
+      "label": "build",
+      "type": "process",
+      "command": "node",
+      "args": ["esbuild.mjs"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "silent", "clear": true }
+    },
+    {
+      "label": "watch",
+      "type": "process",
+      "command": "node",
+      "args": ["esbuild.mjs", "--watch"],
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}

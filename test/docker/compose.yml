@@ -1,0 +1,56 @@
+# Bancos descartáveis só para os testes do DBaser (npm run test:db). Nomes e portas próprios para não esbarrar em nada seu.
+name: dbaser-test
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: dbaser-test-postgres
+    environment:
+      POSTGRES_PASSWORD: dbaser
+      POSTGRES_DB: dbaser
+    ports: ["55432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dbaser"]
+      interval: 2s
+      retries: 30
+  mysql:
+    image: mysql:8.4
+    container_name: dbaser-test-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: dbaser
+      MYSQL_DATABASE: dbaser
+    ports: ["53306:3306"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -pdbaser --silent"]
+      interval: 3s
+      retries: 40
+  redis:
+    image: redis:7-alpine
+    container_name: dbaser-test-redis
+    command: ["redis-server", "--requirepass", "dbaser"]
+    ports: ["56379:6379"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a dbaser ping | grep PONG"]
+      interval: 2s
+      retries: 30
+  mongo:
+    image: mongo:8
+    container_name: dbaser-test-mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: dbaser
+    ports: ["57017:27017"]
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u root -p dbaser --authenticationDatabase admin --eval 'db.runCommand({ping:1}).ok' | grep 1"]
+      interval: 3s
+      retries: 40
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: dbaser-test-mssql
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Dbaser#2026pw"
+    ports: ["51433:1433"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Dbaser#2026pw' -Q 'SELECT 1' || exit 1"]
+      interval: 4s
+      retries: 40

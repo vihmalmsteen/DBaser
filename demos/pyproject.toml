@@ -1,0 +1,14 @@
+[project]
+name = "dbaser-demo"
+version = "0.1.0"
+description = "A demo repo for exploring dbaser pipelines and dashboards"
+readme = "README.md"
+authors = [
+    { name = "Vitor Paiva", email = "63964558+vihmalmsteen@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "fastparquet>=2026.11.0",
+    "pandas>=3.1.2",
+    "pyarrow>=27.0.0",
+]

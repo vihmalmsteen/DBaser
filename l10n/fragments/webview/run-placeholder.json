@@ -1,0 +1,9 @@
+{
+  "Cancel the query": "Cancelar a consulta",
+  "Command": "Comando",
+  "Copy command": "Copiar o comando",
+  "Copy the command that was executed": "Copia o comando que foi executado",
+  "{0} s": "{0} s",
+  "{0} min {1} s": "{0} min {1} s",
+  "Running command {0} of {1}…": "Executando o comando {0} de {1}…"
+}

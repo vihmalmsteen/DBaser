@@ -1,0 +1,11 @@
+{
+  "name": "dbaser-reload-helper",
+  "displayName": "DBaser: ajudante do teste de recarregar a janela",
+  "description": "Só para o teste (test/reload): digita numa consulta sem nome, manda recarregar a janela e confere o que voltou.",
+  "publisher": "local",
+  "version": "0.0.0",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"]
+}

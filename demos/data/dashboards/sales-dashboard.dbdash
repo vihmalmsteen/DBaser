@@ -1,0 +1,246 @@
+{
+  "dashboard": 1,
+  "filters": [
+    {
+      "name": "seller",
+      "type": "list",
+      "from": {
+        "notebook": "../notebooks/sales-dashboard.dbnb",
+        "cell": "f4254a8a"
+      },
+      "value": "seller",
+      "multiple": true
+    },
+    {
+      "name": "date_ini",
+      "label": "Initial buy date",
+      "type": "date"
+    },
+    {
+      "name": "date_fini",
+      "label": "Final buy date",
+      "type": "date"
+    },
+    {
+      "name": "category",
+      "type": "list",
+      "from": {
+        "notebook": "../notebooks/sales-dashboard.dbnb",
+        "cell": "41bd41c3"
+      },
+      "value": "category",
+      "multiple": true
+    },
+    {
+      "name": "status",
+      "label": "payment status",
+      "type": "list",
+      "from": {
+        "notebook": "../notebooks/sales-dashboard.dbnb",
+        "cell": "53b66dfd"
+      },
+      "value": "status",
+      "multiple": true,
+      "default": [
+        "Paid"
+      ]
+    },
+    {
+      "name": "costumer_gender",
+      "label": "customer gender",
+      "type": "list",
+      "from": {
+        "notebook": "../notebooks/sales-dashboard.dbnb",
+        "cell": "204585f9"
+      },
+      "value": "costumer_gender",
+      "multiple": true
+    }
+  ],
+  "cards": [
+    {
+      "id": "1035a331",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "56c60d2a",
+      "chart": "76324oww",
+      "x": 0,
+      "y": 4,
+      "w": 6,
+      "h": 4
+    },
+    {
+      "id": "ae9dc4e0",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "8816be2d",
+      "chart": "v307n5zv",
+      "x": 6,
+      "y": 4,
+      "w": 6,
+      "h": 4
+    },
+    {
+      "id": "06c0bc04",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "f2d2fd55",
+      "chart": "qz3vzu68",
+      "x": 0,
+      "y": 16,
+      "w": 7,
+      "h": 8
+    },
+    {
+      "id": "7803759c",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "78e76fcb",
+      "chart": "fonworqt",
+      "x": 0,
+      "y": 8,
+      "w": 8,
+      "h": 8
+    },
+    {
+      "id": "f29cfdac",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "35358c35",
+      "chart": "l9ihpjwk",
+      "x": 8,
+      "y": 8,
+      "w": 4,
+      "h": 8
+    },
+    {
+      "id": "bea464b2",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "8d92a866",
+      "chart": "6oh0je91",
+      "x": 7,
+      "y": 16,
+      "w": 5,
+      "h": 8
+    },
+    {
+      "id": "33d08fd9",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "d7b8e7ab",
+      "chart": "dntaofn4",
+      "x": 0,
+      "y": 41,
+      "w": 12,
+      "h": 12
+    },
+    {
+      "id": "ac54385d",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "1cb08b0f",
+      "chart": "33px2lb0",
+      "x": 4,
+      "y": 33,
+      "w": 8,
+      "h": 8
+    },
+    {
+      "id": "374d702c",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "2bdb8f63",
+      "chart": "kbsjkmbs",
+      "x": 0,
+      "y": 53,
+      "w": 12,
+      "h": 15
+    },
+    {
+      "id": "c79adeb7",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "57c232e3",
+      "chart": "6p3yzyln",
+      "x": 0,
+      "y": 68,
+      "w": 6,
+      "h": 13
+    },
+    {
+      "id": "65aec7ab",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "b16c57fe",
+      "chart": "avy61vav",
+      "x": 6,
+      "y": 68,
+      "w": 6,
+      "h": 13
+    },
+    {
+      "id": "be40553f",
+      "show": "table",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "d055c579",
+      "x": 0,
+      "y": 81,
+      "w": 12,
+      "h": 9
+    },
+    {
+      "id": "7d54ab43",
+      "show": "text",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "67416984",
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 2
+    },
+    {
+      "id": "d73451dd",
+      "show": "text",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "023f839b",
+      "x": 0,
+      "y": 2,
+      "w": 12,
+      "h": 2
+    },
+    {
+      "id": "4c83bd52",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "e80a759a",
+      "chart": "0moitbnw",
+      "x": 0,
+      "y": 33,
+      "w": 4,
+      "h": 8
+    },
+    {
+      "id": "b9bb06cd",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "99781529",
+      "chart": "vw6xhg5a",
+      "x": 0,
+      "y": 24,
+      "w": 7,
+      "h": 9
+    },
+    {
+      "id": "9f3d0f1c",
+      "show": "chart",
+      "notebook": "../notebooks/sales-dashboard.dbnb",
+      "cell": "bd434a5c",
+      "chart": "0nt22ukl",
+      "x": 7,
+      "y": 24,
+      "w": 5,
+      "h": 9
+    }
+  ]
+}
