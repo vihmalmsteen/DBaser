@@ -65,7 +65,12 @@ All of them are in the Command Palette under the **DBaser** category; many also 
 | Dump Database… | `dbaser.dump` |
 | Clear Query History | `dbaser.clearHistory` |
 | MCP Server… | `dbaser.mcp.menu` |
+| Turn On the MCP Server | `dbaser.mcp.turnOn` |
+| Turn Off the MCP Server | `dbaser.mcp.turnOff` |
 | Choose MCP Connections | `dbaser.mcp.chooseConnections` |
+| Turn On Auto Mode (Runs Without Asking) | `dbaser.mcp.autoOn` |
+| Turn Off Auto Mode (Ask Before Writing) | `dbaser.mcp.autoOff` |
+| Copy MCP Server Address | `dbaser.mcp.copyAddress` |
 | Connect Claude Code to the MCP Server | `dbaser.mcp.setupClaudeCode` |
 | Connect Codex to the MCP Server | `dbaser.mcp.setupCodex` |
 | Generate a New MCP Token | `dbaser.mcp.rotateToken` |
@@ -107,7 +112,7 @@ Under **Settings → Extensions → DBaser**, or in `settings.json`.
 | `dbaser.format.functionCase` | `"preserve"` | How the formatter writes the names of built-in functions (`COUNT`, `COALESCE`). Values: `upper` Uppercase · `lower` Lowercase · `preserve` As written. |
 | `dbaser.format.lineWidth` | `80` | The width the formatter tries to keep: what fits in it stays on one line, and what does not is broken into one item per line. |
 | `dbaser.historyLimit` | `500` | How many queries the history keeps (the oldest are discarded). |
-| `dbaser.mcp.enabled` | `false` | Runs the DBaser MCP server (only on 127.0.0.1, with a token), so AI agents such as Claude Code, Codex and Copilot can use the connections you share with "DBaser: Choose MCP Connections". Reads run right away; anything that may write waits for your approval. |
+| `dbaser.mcp.enabled` | `false` | Runs the DBaser MCP server (only on 127.0.0.1, with a token), so AI agents such as Claude Code, Codex and Copilot can use the connections you share with "DBaser: Choose MCP Connections". Reads run right away; anything that may write waits for your approval, except where you turn on auto mode. |
 | `dbaser.mcp.port` | `47317` | Port of the MCP server (on 127.0.0.1). After changing it, connect Claude Code and Codex again ("DBaser: MCP Server…"); Copilot picks it up by itself. |
 | `dbaser.mcp.maxRows` | `500` | Maximum rows the MCP server returns per command to an AI agent (the agent may ask for fewer). |
 

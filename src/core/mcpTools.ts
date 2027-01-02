@@ -11,7 +11,8 @@ import type { ConnectionConfig, Driver, DriverFactory, JsonValue, NodeKind, Node
 // para o AGENTE (descrições, erros, resultados): ficam em inglês, sem tradução.
 //
 // Regra de segurança: um comando só roda sem perguntar se a fábrica do driver o reconhece como leitura (`DriverFactory.isReadOnly`)
-// e, nos bancos que têm modo só leitura de sessão, com esse modo ligado. Qualquer outro comando espera a pessoa aprovar.
+// e, nos bancos que têm modo só leitura de sessão, com esse modo ligado. Qualquer outro comando espera a pessoa aprovar, a não ser nas
+// conexões em que ela ligou o modo automático (`McpHost.autoApprove`). O modo só muda no VS Code: nenhuma ferramenta daqui o liga.
 // ---------------------------------------------------------------------------------------------------------------------
 
 export interface McpToolDef {
@@ -35,8 +36,10 @@ export interface McpRunInfo {
   durationMs: number;
   rows?: number;
   error?: string;
-  /** Precisou da aprovação da pessoa (não era só leitura). */
+  /** Não era só leitura: a pessoa aprovou ou, com `auto`, rodou pelo modo automático. */
   write: boolean;
+  /** Rodou sem perguntar por causa do modo automático (só quando `write`). */
+  auto?: boolean;
 }
 
 export interface McpHost {
@@ -54,6 +57,8 @@ export interface McpHost {
    * `openTransactions`). `true` = executar.
    */
   confirm(connection: ConnectionConfig, statements: string[], context?: { openTransaction?: boolean }): Promise<boolean>;
+  /** A conexão (ou `base#banco`) está no modo automático: o que pediria `confirm` roda direto. Ausente: sempre pergunta. */
+  autoApprove?(id: string): boolean;
   /** Teto de linhas por comando: o `max_rows` pedido pelo agente não passa disto. */
   maxRows(): number;
   /** Gravar resultados em arquivo (export_query). Ausente: a ferramenta responde que não está disponível. */
@@ -98,7 +103,8 @@ export const MCP_TOOLS: McpToolDef[] = [
     title: 'List connections',
     description:
       'List the database connections the user shared with this server: id, name, database type and the language run_query expects ' +
-      '(SQL, Redis commands or MongoDB shell). Call this first.',
+      '(SQL, Redis commands or MongoDB shell), and `approval`: "ask" (commands that may write wait for the user) or "auto" (the user ' +
+      'turned on auto mode: everything runs right away). Call this first.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -150,7 +156,8 @@ export const MCP_TOOLS: McpToolDef[] = [
     description:
       'Run a query or a script on a connection, in its language (SQL; Redis: one command per line; MongoDB: shell code such as ' +
       'db.orders.find({ status: "open" }).limit(10)). Commands that only read run right away. Anything that may change data or ' +
-      'schema waits for the user to approve it in VS Code, and they may refuse. Returns at most `max_rows` rows per command.',
+      'schema waits for the user to approve it in VS Code, and they may refuse; on a connection whose `approval` is "auto" ' +
+      '(list_connections) it runs right away, with nobody checking it first. Returns at most `max_rows` rows per command.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -172,7 +179,7 @@ export const MCP_TOOLS: McpToolDef[] = [
       'the user wants a file, then work with the file. Formats by extension: ' + EXPORT_EXTENSIONS.join(', ') + ' (.xlsx and .parquet keep ' +
       'column types; text stays text, so leading zeros survive). A relative path is relative to the VS Code workspace folder; a path ' +
       'outside it asks the user. An existing file is only replaced with overwrite: true. Same rules as run_query: reads run, ' +
-      'anything that may write asks the user first.',
+      'anything that may write asks the user first, unless the connection is in auto mode.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -197,7 +204,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: 'explain',
     title: 'Explain a query',
-    description: 'Estimated execution plan of ONE SQL command, given without the EXPLAIN keyword or its options. The command is not executed; one that is not a read needs the user\'s approval first.',
+    description: 'Estimated execution plan of ONE SQL command, given without the EXPLAIN keyword or its options. The command is not executed; one that is not a read needs the user\'s approval first, unless the connection is in auto mode.',
     inputSchema: {
       type: 'object',
       properties: { connection: connectionProp, query: { type: 'string', description: 'A single SQL command.' } },
@@ -212,7 +219,10 @@ export const MCP_INSTRUCTIONS =
   'DBaser gives access to the database connections the user chose to share from VS Code. Start with list_connections, explore ' +
   'with list_objects and describe_table, then query with run_query, or save big results to a file with export_query instead of ' +
   'reading them here. Reads run immediately; every command that may write asks the ' +
-  'user in VS Code first, so send writes only when the user asked for them and explain what they do.';
+  'user in VS Code first, so send writes only when the user asked for them and explain what they do. On a connection whose ' +
+  '`approval` is "auto" (list_connections) the user turned that question off and writes run right away: there, follow the rules ' +
+  'the user gave you about databases (CLAUDE.md, .claude/rules, AGENTS.md, Copilot instructions or similar); where they say ' +
+  'nothing, write only what the task needs, and tell the user what you changed. Only the user can change the mode, in VS Code.';
 
 // ---- conexões ---------------------------------------------------------------------------------------------------------------
 
@@ -326,7 +336,7 @@ export async function callMcpTool(host: McpHost, name: string, args: Record<stri
 function listConnections(host: McpHost) {
   const connections = host.shared().flatMap((c) => {
     const factory = host.factoryFor(c.kind);
-    return factory ? [{ id: c.id, name: c.name, type: factory.label, language: languageOf(factory), connected: host.connected(c.id) }] : [];
+    return factory ? [{ id: c.id, name: c.name, type: factory.label, language: languageOf(factory), connected: host.connected(c.id), approval: host.autoApprove?.(c.id) ? 'auto' : 'ask' }] : [];
   });
   return connections.length > 0
     ? { connections }
@@ -389,16 +399,19 @@ async function describeTable(host: McpHost, args: Record<string, unknown>) {
 
 /**
  * Executa um script do agente na sessão do MCP com as regras de sempre: o que não é leitura (ou roda dentro de uma transação que o
- * agente deixou aberta) espera a pessoa aprovar; leituras rodam com o modo só leitura de sessão ligado; tudo vai para o histórico.
+ * agente deixou aberta) espera a pessoa aprovar, ou roda direto no modo automático (`auto`); leituras rodam com o modo só leitura de
+ * sessão ligado, também no automático; tudo vai para o histórico.
  */
-async function executeScript(host: McpHost, config: ConnectionConfig, factory: DriverFactory, query: string, maxRows: number, signal?: AbortSignal): Promise<{ reads: boolean; results: QueryResult[] }> {
+async function executeScript(host: McpHost, config: ConnectionConfig, factory: DriverFactory, query: string, maxRows: number, signal?: AbortSignal): Promise<{ reads: boolean; auto: boolean; results: QueryResult[] }> {
   canceled(signal);
   return host.session(config.id, async (driver) => {
     const statements = splitStatements(query, driver.splitOptions).map((s) => s.text);
     if (statements.length === 0) throw new McpToolError('There is no command to run.');
     const inTransaction = openTransactions.has(driver);
     const reads = !inTransaction && !!factory.isReadOnly && statements.every((s) => factory.isReadOnly!(s));
-    if (!reads) {
+    // conferido aqui, na vez do comando: se a pessoa desligou o modo enquanto ele esperava a sessão, ele volta a pedir aprovação
+    const auto = !reads && host.autoApprove?.(config.id) === true;
+    if (!reads && !auto) {
       const ok = await host.confirm(config, statements, inTransaction ? { openTransaction: true } : undefined);
       if (!ok) throw new McpToolError(`The user did not approve running this on "${config.name}". Nothing was executed.`);
       canceled(signal);
@@ -409,7 +422,7 @@ async function executeScript(host: McpHost, config: ConnectionConfig, factory: D
     let attempted = 0;
     const record = (ok: boolean, error?: string) => {
       const last = results[results.length - 1];
-      host.onRun?.({ connectionId: config.id, text: query, ok, durationMs: Date.now() - started, write: !reads, ...(last && last.columns.length > 0 ? { rows: last.rowCount } : {}), ...(error ? { error } : {}) });
+      host.onRun?.({ connectionId: config.id, text: query, ok, durationMs: Date.now() - started, write: !reads, ...(auto ? { auto } : {}), ...(last && last.columns.length > 0 ? { rows: last.rowCount } : {}), ...(error ? { error } : {}) });
     };
     try {
       if (guard) await driver.execute(reads ? guard.on : guard.off);
@@ -439,9 +452,12 @@ async function executeScript(host: McpHost, config: ConnectionConfig, factory: D
       }
     }
     record(true);
-    return { reads, results };
+    return { reads, auto, results };
   });
 }
+
+/** Como um comando que não é só leitura pôde rodar (vai na resposta). */
+const approvalOut = (run: { reads: boolean; auto: boolean }) => (run.reads ? {} : run.auto ? { autoMode: true } : { approvedByUser: true });
 
 const intArg = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : undefined);
 
@@ -450,10 +466,10 @@ async function runQuery(host: McpHost, args: Record<string, unknown>, signal?: A
   if (typeof args.query !== 'string' || args.query.trim() === '') throw new McpToolError('Missing `query`.');
   const ceiling = Math.max(1, host.maxRows());
   const maxRows = Math.min(Math.max(1, intArg(args.max_rows) ?? DEFAULT_ROWS), ceiling);
-  const { reads, results } = await executeScript(host, config, factory, args.query, maxRows, signal);
+  const { results, ...run } = await executeScript(host, config, factory, args.query, maxRows, signal);
   const cut = results.some((r) => r.truncated);
   return fitResponse({
-    ...(reads ? {} : { approvedByUser: true }),
+    ...approvalOut(run),
     results: results.map(resultOut),
     ...(cut && host.export ? { hint: 'A result was cut at max_rows. To get every row without reading it here, save it with export_query and work with the file.' } : {}),
   });
@@ -484,7 +500,7 @@ async function exportQuery(host: McpHost, args: Record<string, unknown>, signal?
   const ceiling = Math.max(1, files.maxRows());
   const maxRows = Math.min(Math.max(1, intArg(args.max_rows) ?? ceiling), ceiling);
   const started = Date.now();
-  const { reads, results } = await executeScript(host, config, factory, args.query, maxRows, signal);
+  const { results, ...run } = await executeScript(host, config, factory, args.query, maxRows, signal);
   const table = [...results].reverse().find((r) => r.columns.length > 0);
   if (!table) throw new McpToolError('The query returned no table to export.');
   canceled(signal);
@@ -495,7 +511,7 @@ async function exportQuery(host: McpHost, args: Record<string, unknown>, signal?
     throw new McpToolError(`Could not write ${target.path}: ${errorText(e)}`);
   }
   return JSON.stringify({
-    ...(reads ? {} : { approvedByUser: true }),
+    ...approvalOut(run),
     path: target.path,
     format: target.format,
     ...(target.format === 'csv' ? { delimiter } : {}),
@@ -524,9 +540,9 @@ async function explain(host: McpHost, args: Record<string, unknown>): Promise<st
     if (!first || first.value === '(' || (first.kind === 'word' && EXPLAIN_OPTIONS.has(first.value.toUpperCase()))) {
       throw new McpToolError('Send the bare command, without EXPLAIN or its options: the plan is always estimated, nothing runs.');
     }
-    // mesma regra do run_query: o que não é leitura (ou roda dentro de uma transação do agente) pede a pessoa antes
+    // mesma regra do run_query: o que não é leitura (ou roda dentro de uma transação do agente) pede a pessoa antes, fora do modo automático
     const inTransaction = openTransactions.has(driver);
-    if ((inTransaction || !factory.isReadOnly?.(statement)) && !(await host.confirm(config, [statement], inTransaction ? { openTransaction: true } : undefined))) {
+    if ((inTransaction || !factory.isReadOnly?.(statement)) && !host.autoApprove?.(config.id) && !(await host.confirm(config, [statement], inTransaction ? { openTransaction: true } : undefined))) {
       throw new McpToolError(`The user did not approve explaining this on "${config.name}".`);
     }
     if (factory.readOnlySession) await driver.execute(factory.readOnlySession.on);

@@ -8,8 +8,9 @@ import { t, tn } from '../core/i18n';
 import { mcpUrl, startMcpHttpServer, type RunningMcpServer } from '../core/mcpServer';
 import { callMcpTool, MCP_INSTRUCTIONS, MCP_TOOLS, type McpHost, type McpRunInfo } from '../core/mcpTools';
 import type { ConnectionConfig, Driver } from '../core/types';
+import { McpAccessControl } from './mcpAccess';
+import { McpView, type McpItem, type McpServerLook } from './mcpView';
 import type { QueryRunner } from './runner';
-import { setState } from './state';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Servidor MCP do DBaser no VS Code: liga/desliga pela configuração `dbaser.mcp.enabled`, guarda o token no cofre do VS Code,
@@ -18,13 +19,13 @@ import { setState } from './state';
 //
 // Cada conexão liberada usa uma sessão PRÓPRIA do MCP (`lane`), separada da do editor: as transações e o modo só leitura dele não se
 // misturam com os da pessoa. O DuckDB não abre o arquivo duas vezes, então lá o MCP divide a sessão do editor (uma coisa por vez).
-// Toda escrita espera a pessoa aprovar num diálogo modal com o comando inteiro.
+// Toda escrita espera a pessoa aprovar num diálogo modal com o comando inteiro, menos nas conexões em que ela ligou o modo automático
+// (o acesso de cada conexão: ver mcpAccess.ts). Tudo se gerencia na vista MCP da barra lateral (mcpView.ts) ou no menu da barra de status.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Igual ao `contributes.mcpServerDefinitionProviders[].id` do package.json. */
 const PROVIDER_ID = 'dbaser';
 const LANE = 'mcp';
-const SHARED_KEY = 'dbaser.mcp.connections';
 const TOKEN_KEY = 'dbaser.mcp.token';
 const DEFAULT_PORT = 47317;
 const DEFAULT_MAX_ROWS = 500;
@@ -60,19 +61,26 @@ export class McpSupport implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
   private readonly locks = new Map<string, Promise<unknown>>();
   private readonly subscriptions: vscode.Disposable[] = [];
+  private readonly access: McpAccessControl;
+  /** A vista MCP da barra lateral (os testes leem o que ela mostra e marcam as caixas por ela). */
+  readonly view: McpView;
 
   private readonly host: McpHost = {
-    shared: () => this.shared(),
+    shared: () => this.access.shared(),
     get: (id) => this.deps.manager.get(id),
     factoryFor: (kind) => this.deps.manager.factoryFor(kind),
     connected: (id) => this.deps.manager.status(id) === 'connected',
     session: (id, fn) => this.session(id, fn),
     confirm: (connection, statements, context) => this.confirm(connection, statements, context?.openTransaction === true),
+    autoApprove: (id) => this.access.of(id) === 'auto',
     maxRows: () => {
       const n = config().get<number>('maxRows', DEFAULT_MAX_ROWS);
       return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_ROWS;
     },
-    onRun: (info) => this.deps.onRun(info),
+    onRun: (info) => {
+      if (info.auto) this.log.info(`Ran without asking (auto mode) [${this.deps.manager.get(info.connectionId)?.name ?? info.connectionId}]`);
+      this.deps.onRun(info);
+    },
     export: {
       // só pastas locais: o arquivo é gravado pelo processo da extensão, no disco desta máquina
       roots: () => (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath),
@@ -89,8 +97,17 @@ export class McpSupport implements vscode.Disposable {
     this.item.name = t('DBaser MCP server');
     this.item.command = 'dbaser.mcp.menu';
     this.log = vscode.window.createOutputChannel('DBaser MCP', { log: true });
-    const cmd = (id: string, fn: () => unknown) => vscode.commands.registerCommand(id, fn);
+    this.access = new McpAccessControl({
+      state: deps.context.globalState,
+      manager: deps.manager,
+      log: this.log,
+      onLost: async (ids) => void (await Promise.all(ids.map((id) => deps.manager.closeLane(LANE, id)))),
+      onChange: () => this.render(),
+    });
+    this.view = new McpView({ manager: deps.manager, access: this.access, enabled: () => this.enabled(), url: () => mcpUrl(this.port()), look: () => this.look() });
+    const cmd = (id: string, fn: (el?: McpItem) => unknown) => vscode.commands.registerCommand(id, fn);
     this.subscriptions.push(
+      this.view,
       this.item,
       this.log,
       this.changed,
@@ -105,7 +122,12 @@ export class McpSupport implements vscode.Disposable {
       }),
       deps.manager.onDidChange(() => this.render()),
       cmd('dbaser.mcp.menu', () => this.menu()),
-      cmd('dbaser.mcp.chooseConnections', () => this.chooseConnections()),
+      cmd('dbaser.mcp.chooseConnections', () => this.access.choose()),
+      cmd('dbaser.mcp.turnOn', () => this.turnOn()),
+      cmd('dbaser.mcp.turnOff', () => this.turnOff()),
+      cmd('dbaser.mcp.autoOn', (el) => (el?.type === 'connection' ? this.access.turnOnAuto(el.config.id) : undefined)),
+      cmd('dbaser.mcp.autoOff', (el) => (el?.type === 'connection' ? this.access.set(el.config.id, 'ask') : undefined)),
+      cmd('dbaser.mcp.copyAddress', () => this.copyAddress()),
       cmd('dbaser.mcp.setupClaudeCode', () => this.setupClaudeCode()),
       cmd('dbaser.mcp.setupCodex', () => this.setupCodex()),
       cmd('dbaser.mcp.rotateToken', () => this.rotateToken()),
@@ -138,11 +160,8 @@ export class McpSupport implements vscode.Disposable {
   }
 
   /** Troca as conexões liberadas e fecha as sessões do MCP das que saíram. */
-  async share(ids: string[]): Promise<void> {
-    const before = this.sharedIds();
-    await setState(this.deps.context.globalState, SHARED_KEY, ids);
-    for (const id of before) if (!ids.includes(id)) await this.deps.manager.closeLane(LANE, id);
-    this.render();
+  share(ids: string[]): Promise<void> {
+    return this.access.share(ids);
   }
 
   dispose(): void {
@@ -172,16 +191,6 @@ export class McpSupport implements vscode.Disposable {
     }
     this.tokenCache = token;
     return token;
-  }
-
-  private sharedIds(): string[] {
-    return this.deps.context.globalState.get<string[]>(SHARED_KEY, []);
-  }
-
-  /** As conexões liberadas que ainda existem. */
-  private shared(): ConnectionConfig[] {
-    const ids = new Set(this.sharedIds());
-    return this.deps.manager.list().filter((c) => ids.has(c.id));
   }
 
   /** Sobe, derruba ou reinicia o servidor conforme a configuração. `notify`: avisa o VS Code que o endereço/token pode ter mudado. */
@@ -240,7 +249,7 @@ export class McpSupport implements vscode.Disposable {
   }
 
   private stateText(): string {
-    const n = this.shared().length;
+    const n = this.access.shared().length;
     switch (this.state.kind) {
       case 'off':
         return t('The MCP server is off.');
@@ -255,15 +264,35 @@ export class McpSupport implements vscode.Disposable {
     }
   }
 
+  private look(): McpServerLook {
+    const icon = (id: string, color?: string) => new vscode.ThemeIcon(id, color ? new vscode.ThemeColor(color) : undefined);
+    const full = this.stateText();
+    switch (this.state.kind) {
+      case 'off':
+        return { icon: icon('circle-outline'), short: t('off'), full };
+      case 'starting':
+        return { icon: icon('loading~spin'), short: t('starting…'), full };
+      case 'on':
+        return { icon: icon('pass-filled', 'testing.iconPassed'), short: t('on'), full };
+      case 'busy':
+        return { icon: icon('warning', 'list.warningForeground'), short: t('port {0} in use', this.state.port), full };
+      case 'error':
+        return { icon: icon('error', 'list.errorForeground'), short: t('could not start'), full };
+    }
+  }
+
   private render(): void {
+    this.view.refresh();
     if (this.state.kind === 'off') {
       this.item.hide();
       return;
     }
-    const n = this.shared().length;
+    const n = this.access.shared().length;
+    const auto = this.access.shared().filter((c) => this.access.of(c.id) === 'auto');
     this.item.text =
-      this.state.kind === 'on' ? `$(radio-tower) MCP ${n}` : this.state.kind === 'starting' ? '$(sync~spin) MCP' : this.state.kind === 'busy' ? '$(warning) MCP' : '$(error) MCP';
-    this.item.tooltip = `${t('DBaser MCP server')}\n${this.stateText()}`;
+      this.state.kind === 'on' ? `$(radio-tower) MCP ${n}${auto.length > 0 ? ' $(zap)' : ''}` : this.state.kind === 'starting' ? '$(sync~spin) MCP' : this.state.kind === 'busy' ? '$(warning) MCP' : '$(error) MCP';
+    const autoText = auto.length > 0 ? `\n${t('Auto mode (runs without asking): {0}', auto.map((c) => c.name).join(', '))}` : '';
+    this.item.tooltip = `${t('DBaser MCP server')}\n${this.stateText()}${autoText}`;
     this.item.show();
   }
 
@@ -337,32 +366,35 @@ export class McpSupport implements vscode.Disposable {
 
   private async menu(): Promise<void> {
     type Item = vscode.QuickPickItem & { run?: () => unknown };
-    const n = this.shared().length;
-    const choose: Item = { label: t('$(checklist) Choose connections'), description: tn('{0} connection shared', '{0} connections shared', n), run: () => this.chooseConnections() };
+    const n = this.access.shared().length;
+    const choose: Item = { label: t('$(checklist) Choose connections'), description: tn('{0} connection shared', '{0} connections shared', n), run: () => this.access.choose() };
     const items: Item[] = this.enabled()
       ? [
           choose,
-          { label: t('$(terminal) Connect Claude Code'), description: t('adds DBaser to Claude Code (user scope)'), run: () => this.setupClaudeCode() },
-          { label: t('$(terminal) Connect Codex'), description: t('adds DBaser to Codex (app, extension and terminal)'), run: () => this.setupCodex() },
-          {
-            label: t('$(copy) Copy the server address'),
-            description: mcpUrl(this.port()),
-            run: async () => {
-              await vscode.env.clipboard.writeText(mcpUrl(this.port()));
-              vscode.window.setStatusBarMessage(t('$(check) DBaser: MCP server address copied'), 4000);
-            },
-          },
-          { label: t('$(key) Generate a new token'), description: t('clients set up with the old one stop connecting'), run: () => this.rotateToken() },
-          { label: t('$(output) Show the log'), run: () => this.log.show() },
-          { label: t('$(debug-stop) Turn off the MCP server'), run: () => config().update('enabled', false, vscode.ConfigurationTarget.Global) },
+          { label: `$(plug) ${t('Connect Claude Code')}`, description: t('adds DBaser to Claude Code (user scope)'), run: () => this.setupClaudeCode() },
+          { label: `$(plug) ${t('Connect Codex')}`, description: t('adds DBaser to Codex (app, extension and terminal)'), run: () => this.setupCodex() },
+          { label: `$(copy) ${t('Copy the server address')}`, description: mcpUrl(this.port()), run: () => this.copyAddress() },
+          { label: `$(key) ${t('Generate a new token')}`, description: t('clients set up with the old one stop connecting'), run: () => this.rotateToken() },
+          { label: `$(output) ${t('Show the log')}`, run: () => this.log.show() },
+          { label: t('$(list-tree) Manage in the side bar'), description: t('the same options, with the auto mode of each connection'), run: () => vscode.commands.executeCommand(`${McpView.viewId}.focus`) },
+          { label: t('$(debug-stop) Turn off the MCP server'), run: () => this.turnOff() },
         ]
       : [{ label: t('$(play) Turn on the MCP server'), description: t('lets AI agents (Claude Code, Codex, Copilot) use the connections you choose'), run: () => this.turnOn() }, choose];
     const pick = await vscode.window.showQuickPick(items, { title: t('DBaser MCP server'), placeHolder: this.stateText() });
     await pick?.run?.();
   }
 
+  private async copyAddress(): Promise<void> {
+    await vscode.env.clipboard.writeText(mcpUrl(this.port()));
+    vscode.window.setStatusBarMessage(t('$(check) DBaser: MCP server address copied'), 4000);
+  }
+
+  private async turnOff(): Promise<void> {
+    await config().update('enabled', false, vscode.ConfigurationTarget.Global);
+  }
+
   private async turnOn(): Promise<void> {
-    if (this.shared().length === 0 && !(await this.chooseConnections())) return;
+    if (this.access.shared().length === 0 && !(await this.access.choose())) return;
     await config().update('enabled', true, vscode.ConfigurationTarget.Global);
     await this.offerClients(t('MCP server on at {0}. Copilot finds it by itself; Claude Code and Codex need to be connected once.', mcpUrl(this.port())));
   }
@@ -374,28 +406,6 @@ export class McpSupport implements vscode.Disposable {
     const choice = await vscode.window.showInformationMessage(message, claude, codex);
     if (choice === claude) await this.setupClaudeCode();
     else if (choice === codex) await this.setupCodex();
-  }
-
-  /** Escolha das conexões que o MCP enxerga. Devolve `false` se a pessoa desistiu. */
-  private async chooseConnections(): Promise<boolean> {
-    const current = new Set(this.sharedIds());
-    const connections = this.deps.manager.list();
-    if (connections.length === 0) {
-      void vscode.window.showInformationMessage(t('There are no connections yet: add one in the DBaser view first.'));
-      return false;
-    }
-    const picked = await vscode.window.showQuickPick(
-      connections.map((c) => ({ label: c.name, description: this.deps.manager.factoryFor(c.kind)?.label ?? c.kind, picked: current.has(c.id), id: c.id })),
-      {
-        canPickMany: true,
-        title: t('Connections the MCP server can use'),
-        placeHolder: t('AI agents only see the connections you check. Reads run right away; anything else asks you first.'),
-      },
-    );
-    if (!picked) return false;
-    await this.share(picked.map((p) => p.id));
-    this.log.info(`Shared connections: ${picked.map((p) => p.label).join(', ') || '(none)'}`);
-    return true;
   }
 
   /** Acrescenta o DBaser aos servidores MCP do Claude Code (escopo do usuário), pela linha de comando `claude`. */

@@ -2,7 +2,7 @@
   "name": "dbaser",
   "displayName": "DBaser - Database Client",
   "description": "%description%",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "vitor-malmsteen",
   "license": "MIT",
   "repository": {
@@ -56,7 +56,7 @@
     "build": "node scripts/i18n.mjs merge && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/sharedFile.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/codexConfig.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/sqlReference.unit.ts && tsx test/format.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/charts.unit.ts && tsx test/pivot.unit.ts && tsx test/maps.unit.ts && tsx test/queryTemplate.unit.ts && tsx test/dashboard.unit.ts && tsx test/dashboardExport.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
+    "test": "node scripts/i18n.mjs merge && node esbuild.mjs && tsx test/i18n.unit.ts && tsx test/scratch.unit.ts && tsx test/sharedFile.unit.ts && tsx test/status.unit.ts && tsx test/connectionUrl.unit.ts && tsx test/envDiscovery.unit.ts && tsx test/connectionDraft.unit.ts && tsx test/browse.unit.ts && tsx test/rowlimit.unit.ts && tsx test/selectSource.unit.ts && tsx test/resultEdit.unit.ts && tsx test/panelState.unit.ts && tsx test/bundle.unit.ts && tsx test/mcp.unit.ts && tsx test/mcpAccess.unit.ts && tsx test/codexConfig.unit.ts && tsx test/mcpExport.unit.ts &&tsx test/smoke.ts && tsx test/table.unit.ts && tsx test/allowedValues.unit.ts && tsx test/gridlogic.unit.ts && tsx test/gridview.unit.ts && tsx test/export.unit.ts && tsx test/rowformats.unit.ts && tsx test/history.unit.ts && tsx test/xlsx.unit.ts && tsx test/completion.unit.ts && tsx test/sqlReference.unit.ts && tsx test/format.unit.ts && tsx test/explain.unit.ts && tsx test/compare.unit.ts && tsx test/tunnel.unit.ts && tsx test/notebook.unit.ts && tsx test/charts.unit.ts && tsx test/pivot.unit.ts && tsx test/maps.unit.ts && tsx test/queryTemplate.unit.ts && tsx test/dashboard.unit.ts && tsx test/dashboardExport.unit.ts && tsx test/folders.unit.ts && tsx test/connectionSettings.unit.ts && tsx test/pipeline.unit.ts && tsx test/fileWrite.unit.ts && tsx test/python.ts && tsx test/write.ts && tsx test/erd.unit.ts && tsx test/erdExport.unit.ts && tsx test/compound.unit.ts && tsx test/scopes.ts && tsx test/nosql.unit.ts && tsx test/records.unit.ts && tsx test/dump.ts && tsx test/databricks.ts",
     "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
     "test:pipeline": "node esbuild.mjs --tests && node test/integration/runPipeline.mjs",
     "test:pipeline-data": "node esbuild.mjs --tests && node test/integration/runPipelineData.mjs",
@@ -121,7 +121,13 @@
       "dbaser": [
         {
           "id": "dbaser.connections",
-          "name": "%view.connections.name%"
+          "name": "%view.connections.name%",
+          "initialSize": 3
+        },
+        {
+          "id": "dbaser.mcp",
+          "name": "%view.mcp.name%",
+          "initialSize": 2
         }
       ],
       "dbaserPanel": [
@@ -152,6 +158,11 @@
         "view": "dbaser.connections",
         "contents": "%welcome.connections%",
         "when": "!dbaser.hasConnections"
+      },
+      {
+        "view": "dbaser.mcp",
+        "contents": "%welcome.mcp%",
+        "when": "!config.dbaser.mcp.enabled"
       }
     ],
     "commands": [
@@ -482,8 +493,38 @@
         "icon": "$(radio-tower)"
       },
       {
+        "command": "dbaser.mcp.turnOn",
+        "title": "%command.mcp.turnOn.title%",
+        "category": "DBaser",
+        "icon": "$(play)"
+      },
+      {
+        "command": "dbaser.mcp.turnOff",
+        "title": "%command.mcp.turnOff.title%",
+        "category": "DBaser",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "dbaser.mcp.chooseConnections",
         "title": "%command.mcp.chooseConnections.title%",
+        "category": "DBaser",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "dbaser.mcp.autoOn",
+        "title": "%command.mcp.autoOn.title%",
+        "category": "DBaser",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "dbaser.mcp.autoOff",
+        "title": "%command.mcp.autoOff.title%",
+        "category": "DBaser",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "dbaser.mcp.copyAddress",
+        "title": "%command.mcp.copyAddress.title%",
         "category": "DBaser"
       },
       {
@@ -602,6 +643,16 @@
           "command": "dbaser.pipelineObjects.refresh",
           "when": "view == dbaser.pipelineObjects",
           "group": "navigation@2"
+        },
+        {
+          "command": "dbaser.mcp.turnOn",
+          "when": "view == dbaser.mcp && !config.dbaser.mcp.enabled",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dbaser.mcp.turnOff",
+          "when": "view == dbaser.mcp && config.dbaser.mcp.enabled",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
@@ -824,6 +875,36 @@
           "command": "dbaser.moveDown",
           "when": "view == dbaser.connections && (viewItem == dbaserFolder || viewItem =~ /^connection(\\.dump)?(\\.erd)?\\.(on|off|busy)$/)",
           "group": "7_organize@2"
+        },
+        {
+          "command": "dbaser.mcp.turnOff",
+          "when": "view == dbaser.mcp && viewItem == mcp.server",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.mcp.chooseConnections",
+          "when": "view == dbaser.mcp && viewItem == mcp.connections",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.mcp.autoOn",
+          "when": "view == dbaser.mcp && viewItem == mcp.connection.ask",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.mcp.autoOff",
+          "when": "view == dbaser.mcp && viewItem == mcp.connection.auto",
+          "group": "inline@1"
+        },
+        {
+          "command": "dbaser.mcp.autoOn",
+          "when": "view == dbaser.mcp && viewItem == mcp.connection.ask",
+          "group": "1_mcp@1"
+        },
+        {
+          "command": "dbaser.mcp.autoOff",
+          "when": "view == dbaser.mcp && viewItem == mcp.connection.auto",
+          "group": "1_mcp@1"
         }
       ],
       "editor/title": [
@@ -955,6 +1036,22 @@
         },
         {
           "command": "dbaser.refreshConnection",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.mcp.turnOn",
+          "when": "!config.dbaser.mcp.enabled"
+        },
+        {
+          "command": "dbaser.mcp.turnOff",
+          "when": "config.dbaser.mcp.enabled"
+        },
+        {
+          "command": "dbaser.mcp.autoOn",
+          "when": "false"
+        },
+        {
+          "command": "dbaser.mcp.autoOff",
           "when": "false"
         },
         {

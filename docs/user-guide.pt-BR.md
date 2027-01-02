@@ -754,7 +754,7 @@ Botão **Diagrama ER** (ícone ao lado do nome, ou botão direito) no **esquema*
 
 O DBaser pode liberar as conexões que você escolher para agentes de IA que você já usa, o **Claude Code**, o **Codex** da OpenAI e o **GitHub Copilot** (o chat do VS Code no modo agente), pelo [Model Context Protocol](https://modelcontextprotocol.io). O servidor vem **desligado** e só responde ao que o agente pede: o DBaser não tem um chat próprio.
 
-**Ligar.** Paleta de comandos → **DBaser: Servidor MCP…** → *Ligar o servidor MCP*. Na primeira vez ele pergunta quais conexões liberar (depois: **DBaser: Escolher conexões do MCP**); os agentes só enxergam essas. Um item na barra de status (`MCP 2`) mostra o estado e quantas conexões estão liberadas, e abre o mesmo menu.
+**Ligar.** Na barra lateral do DBaser, vista **Servidor MCP** → *Ligar o servidor MCP* (ou **DBaser: Servidor MCP…** na paleta de comandos). Na primeira vez ele pergunta quais conexões liberar; os agentes só enxergam essas. Um item na barra de status (`MCP 2`) mostra o estado e quantas conexões estão liberadas, e abre o mesmo menu.
 
 - O **Copilot** encontra o servidor sozinho: ele aparece entre os servidores MCP do chat do VS Code, já com o token.
 - **Claude Code**: **DBaser: Conectar o Claude Code ao servidor MCP** roda `claude mcp add` no escopo do usuário, então vale em todos os projetos e na extensão do Claude Code. Abra uma nova sessão do Claude Code depois. Se o comando `claude` não for encontrado, o DBaser oferece copiar o comando para você rodar num terminal.
@@ -769,9 +769,39 @@ O DBaser pode liberar as conexões que você escolher para agentes de IA que voc
 | `describe_table` | Colunas, chave primária, chaves estrangeiras nos dois sentidos e, se pedido, o DDL |
 | `run_query` | Executa SQL, comandos do Redis ou código do shell do MongoDB; até `dbaser.mcp.maxRows` linhas por comando (500) |
 | `export_query` | Executa uma consulta e salva o **resultado inteiro num arquivo** (CSV, TSV, JSON, JSONL, Excel, Parquet); o agente recebe só o caminho, o número de linhas, as colunas e uma prévia curta (3 linhas, ou nenhuma) |
-| `explain` | Plano estimado de um comando SQL (ele não é executado; o que não é leitura pergunta antes) |
+| `explain` | Plano estimado de um comando SQL (ele não é executado; o que não é leitura pergunta antes, menos no modo automático) |
 
-**Leitura roda; o resto pergunta a você.**
+**A vista Servidor MCP**, abaixo das conexões na barra lateral do DBaser, reúne tudo num lugar só:
+
+- **Servidor**: se está ligado, o endereço, um novo token e o log.
+- **Agentes**: conecte o Claude Code e o Codex com um clique; o Copilot conecta sozinho.
+- **Conexões**: uma caixa para cada uma. Marque, e os agentes podem usar aquela conexão; desmarque, e eles deixam de vê-la.
+
+Uma conexão só é liberada quando você a marca, uma por uma. As pastas não contam: pôr uma conexão numa pasta, ou movê-la, nunca a abre para os agentes. **DBaser: Escolher conexões do MCP** mostra a mesma lista com um campo de busca.
+
+| Conexão | O que os agentes podem fazer |
+|---|---|
+| Desmarcada | Não a veem (o padrão) |
+| Marcada: *pergunta antes* | Leituras rodam na hora; o resto espera você |
+| Marcada, com o raio: *modo automático* | Tudo roda sem perguntar, inclusive comandos que alteram ou apagam dados |
+
+**O modo automático** é para tarefas simples com dados que não são críticos, como um banco local ou de testes. Ligue no raio que aparece numa conexão marcada quando você aponta para ela, e confirme; o escudo, no mesmo lugar, desliga. Enquanto houver alguma conexão nesse modo, o item da barra de status também mostra um raio. Desmarcar uma conexão também desliga o modo automático dela.
+
+- Ele tira só a pergunta sobre consultas. Salvar um arquivo fora das pastas abertas continua perguntando, as leituras continuam no modo só leitura do banco, e tudo continua indo para o log e para o histórico.
+- Nas conexões DuckDB e de arquivos, ele também deixa o agente ler e gravar arquivos do seu computador por SQL.
+- As permissões do próprio agente são à parte. O Claude Code, por exemplo, pergunta antes de usar uma ferramenta até você permitir: `"permissions": { "allow": ["mcp__dbaser__run_query"] }` no `.claude/settings.json`.
+- **Arquivos de regras** (`CLAUDE.md`, `.claude/rules/`, `AGENTS.md`, instruções do Copilot) são o lugar de dizer ao agente como se comportar nesse modo, e o servidor orienta os agentes a segui-los. Por exemplo, em `.claude/rules/banco.md`:
+
+  ```markdown
+  # Bancos de dados (DBaser)
+  - Em "loja-dev" você pode criar, alterar e apagar linhas e tabelas sem me perguntar.
+  - Nunca rode DROP DATABASE, TRUNCATE, nem UPDATE ou DELETE sem WHERE.
+  - Depois de escrever, diga quais tabelas mudaram e quantas linhas.
+  ```
+
+  São instruções para o agente, não uma trava: o DBaser não lê esses arquivos, e um agente pode deixar de seguir uma regra. O acesso em si só muda no VS Code e fica neste computador, então nem um agente que edita arquivos nem um repositório clonado conseguem ligar o modo automático. Onde um erro custaria caro, deixe o modo automático desligado, ou use um usuário do banco com menos permissões.
+
+**Leitura roda; o resto pergunta a você** (menos no modo automático).
 
 - Um comando roda na hora só quando o DBaser o reconhece como leitura. SQL: `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE` e `EXPLAIN` sem escrita, sem `EXPLAIN ANALYZE` e sem funções com efeito colateral (`nextval`, `set_config`, `pg_terminate_backend`, `dblink`, `GET_LOCK`…). Redis: comandos de leitura (`GET`, `HGETALL`, `SCAN`…). MongoDB: `find`, `findOne`, `aggregate`, `countDocuments`, `distinct` e afins, com argumentos que são só dados (sem funções JavaScript, sem `$where`, `$function`, `$accumulator`, `$out` ou `$merge`). As conexões DuckDB e de arquivos rodam dentro do VS Code, com acesso ao seu disco e à rede, então ler direto um arquivo, uma URL ou outro banco (`read_csv('…')`, `FROM 'x.csv'`, `glob`, `getenv`, `postgres_scan`…) também pergunta; o agente consulta as tabelas e views da conexão pelo nome.
 - **Todo o resto espera você**: um diálogo modal no VS Code mostra o comando inteiro (um script longo abre num editor ao lado) com **Executar** e **Cancelar**. Se você cancelar, nada roda e o agente fica sabendo. Um script com qualquer escrita pergunta uma vez, pelo script inteiro. Se um script que você aprovou deixar uma transação aberta (`BEGIN` sem `COMMIT`), todo comando pergunta, inclusive leitura, até a transação ser confirmada ou desfeita.

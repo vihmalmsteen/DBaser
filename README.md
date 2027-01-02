@@ -66,7 +66,7 @@ What to expect from all of them:
 
 **In all of them**
 
-- **AI agents on your terms.** An optional MCP server lets Claude Code, Codex and Copilot explore and query the connections you share; reads run, anything that may write shows you the command and waits for your approval.
+- **AI agents on your terms.** An optional MCP server lets Claude Code, Codex and Copilot explore and query the connections you share; reads run, anything that may write shows you the command and waits for your approval, unless you turn on auto mode for that connection.
 - **English and Portuguese (pt-BR)** interface, following VS Code's display language.
 
 ## Screenshots
@@ -223,6 +223,7 @@ Short descriptions; the [user guide](docs/user-guide.md) has the details of each
 
 - **Optional MCP server**, off by default, for **Claude Code**, **Codex** and **GitHub Copilot**: list connections and objects, describe tables, run queries and get plans, only on the connections you share. Big results go **straight to a file** (CSV, Excel, Parquet…) instead of through the agent's context.
 - **Reads run, writes ask**: a command that may change data or schema opens a dialog with the whole command and runs only if you approve. PostgreSQL, MySQL and SQLite also enforce read-only mode in the database itself.
+- **Everything in one view**, below the connections: turn the server on, connect the agents and check the connections they can use. An optional **auto mode**, connection by connection, runs everything without asking, for data that is not critical.
 - Listens only on `127.0.0.1`, with a token, in a session separate from yours; every call is logged and goes into the query history.
 - See [MCP server](docs/user-guide.md#mcp-server-ai-agents).
 
