@@ -223,6 +223,8 @@ let duck: ConnectionConfig;
 const runs: McpRunInfo[] = [];
 let answer = false;
 const asked: string[][] = [];
+/** As conexões no modo automático. */
+const autoIds = new Set<string>();
 const locks = new Map<string, Promise<unknown>>();
 
 const host: McpHost = {
@@ -240,6 +242,7 @@ const host: McpHost = {
     asked.push(statements);
     return answer;
   },
+  autoApprove: (id) => autoIds.has(id.split('#')[0]!),
   maxRows: () => 50,
   onRun: (info) => runs.push(info),
 };
@@ -464,6 +467,63 @@ describe('servidor HTTP', () => {
     assert.equal(read.isError, undefined, textOf(read));
     assert.equal(await count(), 2);
     await client.close();
+  });
+
+  it('modo automático: escrita roda sem perguntar só naquela conexão, e desligado volta a perguntar', async () => {
+    const client = await connectClient();
+    const run = (connection: string, query: string) => client.callTool({ name: 'run_query', arguments: { connection, query } });
+    const approvals = async () => (JSON.parse(textOf(await client.callTool({ name: 'list_connections', arguments: {} }))) as { connections: Array<{ name: string; approval: string }> }).connections.map((c) => [c.name, c.approval]);
+    asked.length = 0;
+    answer = false; // se perguntasse, seria recusado
+    assert.deepEqual(await approvals(), [['Loja', 'ask'], ['Vazada', 'ask'], ['Pato', 'ask']]);
+    autoIds.add(shop.id);
+    try {
+      assert.deepEqual(await approvals(), [['Loja', 'auto'], ['Vazada', 'ask'], ['Pato', 'ask']]);
+      const write = await run('Loja', "insert into produtos (nome) values ('automática'); select count(*) from produtos where nome = 'automática'");
+      assert.equal(write.isError, undefined, textOf(write));
+      const out = JSON.parse(textOf(write)) as { autoMode?: boolean; approvedByUser?: boolean; results: Array<{ rows?: unknown[][] }> };
+      assert.deepEqual([out.autoMode, out.approvedByUser, out.results[1]!.rows], [true, undefined, [[1]]]);
+      assert.deepEqual([runs.at(-1)?.write, runs.at(-1)?.auto], [true, true]);
+      // depois da escrita a sessão volta a só ler, e uma leitura não conta como automática
+      assert.deepEqual((await (await manager.driver(shop.id, 'mcp')).execute('pragma query_only')).rows, [[1]]);
+      const read = await run('Loja', 'select 1');
+      assert.equal((JSON.parse(textOf(read)) as { autoMode?: boolean }).autoMode, undefined);
+      assert.deepEqual([runs.at(-1)?.write, runs.at(-1)?.auto], [false, undefined]);
+      // transação deixada aberta: nada pergunta, e ela continua aberta entre os comandos
+      for (const query of ["begin; delete from produtos where nome = 'automática'", 'select count(*) from produtos', 'rollback']) {
+        const r = await run('Loja', query);
+        assert.equal(r.isError, undefined, `${query}: ${textOf(r)}`);
+      }
+      const plan = await client.callTool({ name: 'explain', arguments: { connection: 'Loja', query: 'delete from produtos' } });
+      assert.equal(plan.isError, undefined, textOf(plan));
+      assert.deepEqual(asked, []);
+      const other = await run('Pato', 'delete from t');
+      assert.ok(other.isError && /did not approve/.test(textOf(other)), textOf(other));
+      assert.deepEqual(asked, [['delete from t']]);
+    } finally {
+      autoIds.clear();
+    }
+    const after = await run('Loja', "delete from produtos where nome = 'automática'");
+    assert.ok(after.isError && /did not approve/.test(textOf(after)), textOf(after));
+    const left = await manager.driver(shop.id).then((d) => d.execute("select count(*) from produtos where nome = 'automática'"));
+    assert.deepEqual(left.rows, [[1]]); // o rollback desfez o delete, e o de agora foi recusado
+    await client.close();
+  });
+
+  it('modo automático desligado enquanto o comando esperava a vez: ele volta a pedir aprovação', async () => {
+    asked.length = 0;
+    answer = false;
+    autoIds.add(shop.id);
+    let free!: () => void;
+    const busy = host.session(shop.id, () => new Promise<void>((resolve) => (free = resolve)));
+    const waiting = callMcpTool(host, 'run_query', { connection: 'Loja', query: 'delete from produtos' });
+    await new Promise((r) => setTimeout(r, 50));
+    autoIds.clear();
+    free();
+    await busy;
+    const r = await waiting;
+    assert.ok(r.isError && /did not approve/.test(r.text), r.text);
+    assert.deepEqual(asked, [['delete from produtos']]);
   });
 
   it('ferramenta desconhecida e argumentos faltando viram erro, não derrubam o servidor', async () => {

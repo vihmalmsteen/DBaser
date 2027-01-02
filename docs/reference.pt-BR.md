@@ -65,7 +65,12 @@ Todos estão na Paleta de Comandos, na categoria **DBaser**; vários também apa
 | Fazer dump do banco… | `dbaser.dump` |
 | Apagar histórico de consultas | `dbaser.clearHistory` |
 | Servidor MCP… | `dbaser.mcp.menu` |
+| Ligar o servidor MCP | `dbaser.mcp.turnOn` |
+| Desligar o servidor MCP | `dbaser.mcp.turnOff` |
 | Escolher conexões do MCP | `dbaser.mcp.chooseConnections` |
+| Ligar o modo automático (roda sem perguntar) | `dbaser.mcp.autoOn` |
+| Desligar o modo automático (perguntar antes de escrever) | `dbaser.mcp.autoOff` |
+| Copiar o endereço do servidor MCP | `dbaser.mcp.copyAddress` |
 | Conectar o Claude Code ao servidor MCP | `dbaser.mcp.setupClaudeCode` |
 | Conectar o Codex ao servidor MCP | `dbaser.mcp.setupCodex` |
 | Gerar novo token do MCP | `dbaser.mcp.rotateToken` |
@@ -107,7 +112,7 @@ Em **Configurações → Extensões → DBaser**, ou no `settings.json`.
 | `dbaser.format.functionCase` | `"preserve"` | Como o formatador escreve os nomes das funções do banco (`COUNT`, `COALESCE`). Valores: `upper` Maiúsculas · `lower` Minúsculas · `preserve` Como foi escrito. |
 | `dbaser.format.lineWidth` | `80` | A largura que o formatador tenta manter: o que cabe nela fica em uma linha; o que não cabe é quebrado em um item por linha. |
 | `dbaser.historyLimit` | `500` | Quantas consultas o histórico guarda (as mais antigas são descartadas). |
-| `dbaser.mcp.enabled` | `false` | Liga o servidor MCP do DBaser (só em 127.0.0.1, com token), para agentes de IA como o Claude Code, o Codex e o Copilot usarem as conexões que você liberar em "DBaser: Escolher conexões do MCP". Leituras rodam na hora; o que pode escrever espera a sua aprovação. |
+| `dbaser.mcp.enabled` | `false` | Liga o servidor MCP do DBaser (só em 127.0.0.1, com token), para agentes de IA como o Claude Code, o Codex e o Copilot usarem as conexões que você liberar em "DBaser: Escolher conexões do MCP". Leituras rodam na hora; o que pode escrever espera a sua aprovação, menos onde você ligar o modo automático. |
 | `dbaser.mcp.port` | `47317` | Porta do servidor MCP (em 127.0.0.1). Depois de mudar, conecte de novo o Claude Code e o Codex ("DBaser: Servidor MCP…"); o Copilot se ajusta sozinho. |
 | `dbaser.mcp.maxRows` | `500` | Máximo de linhas que o servidor MCP devolve por comando a um agente de IA (o agente pode pedir menos). |
 

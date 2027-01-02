@@ -754,7 +754,7 @@ The **ER Diagram** button (icon next to the name, or right-click) on the **schem
 
 DBaser can share the connections you choose with AI agents you already use, **Claude Code**, OpenAI's **Codex** and **GitHub Copilot** (VS Code's chat in agent mode), through the [Model Context Protocol](https://modelcontextprotocol.io). The server is **off by default**, and it only answers what the agent asks: DBaser has no chat of its own.
 
-**Turning it on.** Command Palette → **DBaser: MCP Server…** → *Turn on the MCP server*. The first time it asks which connections to share (later: **DBaser: Choose MCP Connections**); agents see only those. An item in the status bar (`MCP 2`) shows the state and how many connections are shared, and opens the same menu.
+**Turning it on.** In the DBaser side bar, **MCP Server** view → *Turn On the MCP Server* (or **DBaser: MCP Server…** in the Command Palette). The first time it asks which connections to share; agents see only those. An item in the status bar (`MCP 2`) shows the state and how many connections are shared, and opens the same menu.
 
 - **Copilot** finds the server by itself: it appears among the MCP servers of VS Code's chat, already with the token.
 - **Claude Code**: **DBaser: Connect Claude Code to the MCP Server** runs `claude mcp add` in the user scope, so it works in every project and in the Claude Code extension. Start a new Claude Code session afterwards. If the `claude` command is not found, DBaser offers to copy the command to run it in a terminal.
@@ -769,9 +769,39 @@ DBaser can share the connections you choose with AI agents you already use, **Cl
 | `describe_table` | Columns, primary key, foreign keys in both directions and, on request, the DDL |
 | `run_query` | Runs SQL, Redis commands or MongoDB shell code; up to `dbaser.mcp.maxRows` rows per command (500) |
 | `export_query` | Runs a query and saves the **whole result to a file** (CSV, TSV, JSON, JSONL, Excel, Parquet); the agent gets only the path, row count, columns and a short preview (3 rows, or none) |
-| `explain` | Estimated plan of one SQL command (it is not executed; one that is not a read asks first) |
+| `explain` | Estimated plan of one SQL command (it is not executed; one that is not a read asks first, except in auto mode) |
 
-**Reads run, everything else asks you.**
+**The MCP Server view**, below the connections in the DBaser side bar, has everything in one place:
+
+- **Server**: whether it is on, its address, a new token and the log.
+- **Agents**: connect Claude Code and Codex with a click; Copilot connects by itself.
+- **Connections**: one checkbox for each. Check it and the agents can use that connection; uncheck it and they no longer see it.
+
+A connection is shared only when you check it, one by one. Folders do not count: putting a connection in a folder, or moving it, never opens it to the agents. **DBaser: Choose MCP Connections** shows the same list with a search box.
+
+| Connection | What agents can do |
+|---|---|
+| Unchecked | They do not see it (the default) |
+| Checked: *asks first* | Reads run right away; anything else waits for you |
+| Checked, with the lightning bolt: *auto mode* | Everything runs without asking, including commands that change or delete data |
+
+**Auto mode** is for simple work on data that is not critical, such as a local or test database. Turn it on with the lightning bolt that appears on a checked connection when you point at it, and confirm; the shield in the same place turns it off. While any connection is in this mode, the status bar item also shows a lightning bolt. Unchecking a connection turns its auto mode off too.
+
+- It removes only the question about queries. Saving a file outside the open folders still asks, reads still run in the database's read-only mode, and everything still goes to the log and the history.
+- On DuckDB and Files connections it also lets the agent read and write files on your computer through SQL.
+- The agent's own permissions are separate. Claude Code, for example, asks before using a tool until you allow it: `"permissions": { "allow": ["mcp__dbaser__run_query"] }` in `.claude/settings.json`.
+- **Rules files** (`CLAUDE.md`, `.claude/rules/`, `AGENTS.md`, Copilot instructions) are where you tell the agent how to behave in this mode, and the server tells agents to follow them. For example, in `.claude/rules/database.md`:
+
+  ```markdown
+  # Databases (DBaser)
+  - In "dev-shop" you may create, change and delete rows and tables without asking me.
+  - Never run DROP DATABASE, TRUNCATE, or an UPDATE or DELETE without WHERE.
+  - After writing, say which tables changed and how many rows.
+  ```
+
+  They are instructions to the agent, not a lock: DBaser does not read them, and an agent may fail to follow one. Access itself changes only in VS Code and stays on this computer, so neither an agent that edits files nor a cloned repository can turn auto mode on. Where a mistake would be costly, leave auto mode off, or use a database user with fewer permissions.
+
+**Reads run, everything else asks you** (except in auto mode).
 
 - A command runs right away only when DBaser recognizes it as a read. SQL: `SELECT`, `WITH`, `VALUES`, `SHOW`, `DESCRIBE` and `EXPLAIN` with no writes, no `EXPLAIN ANALYZE` and no functions with side effects (`nextval`, `set_config`, `pg_terminate_backend`, `dblink`, `GET_LOCK`…). Redis: read commands (`GET`, `HGETALL`, `SCAN`…). MongoDB: `find`, `findOne`, `aggregate`, `countDocuments`, `distinct` and the like, with arguments that are plain data (no JavaScript functions, no `$where`, `$function`, `$accumulator`, `$out` or `$merge`). DuckDB and file connections run inside VS Code, with access to your disk and network, so reading a file, a URL or another database directly (`read_csv('…')`, `FROM 'x.csv'`, `glob`, `getenv`, `postgres_scan`…) also asks; the agent queries the connection's tables and views by name.
 - **Anything else waits for you**: a modal dialog in VS Code shows the whole command (a long script opens in an editor beside it) with **Run** and **Cancel**. If you cancel, nothing runs and the agent is told so. A script with any write in it asks once, for the whole script. If a script you approved leaves a transaction open (`BEGIN` without `COMMIT`), every command asks, reads included, until the transaction is committed or rolled back.

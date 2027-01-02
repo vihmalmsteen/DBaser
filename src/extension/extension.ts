@@ -80,8 +80,8 @@ export interface DbaserApi {
   forms: ConnectionForms;
   /** A conexão que a pessoa ligou a um editor (só a escolha dela, sem o palpite da única conexão SQL). Usado pelos testes. */
   bindingOf(doc: vscode.TextDocument): string | undefined;
-  /** O servidor MCP (estado, token, conexões liberadas). Usado pelos testes. */
-  mcp: Pick<McpSupport, 'status' | 'currentToken' | 'share'>;
+  /** O servidor MCP (estado, token, conexões liberadas, a vista da barra lateral). Usado pelos testes. */
+  mcp: Pick<McpSupport, 'status' | 'currentToken' | 'share' | 'view'>;
 }
 
 let manager: ConnectionManager | undefined;

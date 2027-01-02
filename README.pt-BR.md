@@ -66,7 +66,7 @@ O que esperar de todas elas:
 
 **Em todas elas**
 
-- **Agentes de IA nos seus termos.** Um servidor MCP opcional deixa o Claude Code, o Codex e o Copilot explorarem e consultarem as conexões que você liberar; leitura roda, e o que pode escrever mostra o comando e espera a sua aprovação.
+- **Agentes de IA nos seus termos.** Um servidor MCP opcional deixa o Claude Code, o Codex e o Copilot explorarem e consultarem as conexões que você liberar; leitura roda, e o que pode escrever mostra o comando e espera a sua aprovação, a não ser que você ligue o modo automático naquela conexão.
 - **Interface em inglês e em português (pt-BR)**, seguindo o idioma de exibição do VS Code.
 
 ## Capturas de tela
@@ -223,6 +223,7 @@ Descrições curtas; o [guia do usuário](docs/user-guide.pt-BR.md) tem o detalh
 
 - **Servidor MCP opcional**, desligado por padrão, para o **Claude Code**, o **Codex** e o **GitHub Copilot**: listar conexões e objetos, descrever tabelas, executar consultas e ver planos, só nas conexões que você liberar. Resultados grandes vão **direto para um arquivo** (CSV, Excel, Parquet…) em vez de passar pelo contexto do agente.
 - **Leitura roda, escrita pergunta**: um comando que pode mudar dados ou schema abre um diálogo com o comando inteiro e só roda se você aprovar. No PostgreSQL, MySQL e SQLite o próprio banco também fica em modo só leitura.
+- **Tudo numa vista só**, abaixo das conexões: ligue o servidor, conecte os agentes e marque as conexões que eles podem usar. Um **modo automático** opcional, conexão por conexão, executa tudo sem perguntar, para dados que não são críticos.
 - Escuta só em `127.0.0.1`, com token, numa sessão separada da sua; cada chamada vai para o log e para o histórico de consultas.
 - Veja [Servidor MCP](docs/user-guide.pt-BR.md#servidor-mcp-agentes-de-ia).
 

@@ -1,5 +1,6 @@
 // Servidor MCP dentro do VS Code real: liga pela configuração, atende só as conexões liberadas, leitura roda direto, escrita passa
-// pelo diálogo modal (simulado aqui: recusar e aprovar), o que o agente executa entra no histórico marcado e desligar fecha a porta.
+// pelo diálogo modal (simulado aqui: recusar e aprovar), o que o agente executa entra no histórico marcado, a vista da barra lateral (caixas,
+// modo automático) e desligar fecha a porta.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -141,9 +142,90 @@ export async function mcpTests(api: DbaserApi, dir: string): Promise<void> {
     }
     step('MCP: conectar o Codex muda só o trecho do DBaser no config.toml dele');
 
+    // a vista MCP: o que ela mostra, liberar pelas caixas, o modo automático (o diálogo é o simulado) e a lista de escolha
+    const view = api.mcp.view;
+    type Item = Parameters<typeof view.getTreeItem>[0];
+    const group = (name: string) => view.getChildren(view.getChildren().find((g) => g.type === 'group' && g.group === name));
+    const row = (name: string): Item => {
+      const found = group('connections').find((i) => i.type === 'connection' && i.config.name === name);
+      assert.ok(found, name);
+      return found;
+    };
+    const shown = (name: string) => {
+      const item = view.getTreeItem(row(name));
+      return [(item.checkboxState as { state: vscode.TreeItemCheckboxState }).state === vscode.TreeItemCheckboxState.Checked, item.contextValue, item.description];
+    };
+    const { Checked, Unchecked } = vscode.TreeItemCheckboxState;
+    const names = async () => (JSON.parse((await call('list_connections', {})).text) as { connections: Array<{ name: string; approval: string }> }).connections.map((c) => [c.name, c.approval]);
+    const create = (connection: string) => call('run_query', { connection, query: 'create table if not exists auto_t (a int)' });
+    const originalPick = win.showQuickPick;
+    const pasta = await api.manager.addFolder('mcp-pasta');
+    try {
+      assert.deepEqual(view.getChildren().map((g) => view.getTreeItem(g).contextValue), ['mcp.server', 'mcp.agents', 'mcp.connections']);
+      assert.equal(view.getTreeItem(view.getChildren()[0]!).description, 'on');
+      // toda linha que se clica chama um comando que existe
+      const known = new Set(await vscode.commands.getCommands(true));
+      const clicks = [...group('server'), ...group('agents')].flatMap((i) => view.getTreeItem(i).command?.command ?? []);
+      assert.deepEqual(clicks, ['dbaser.mcp.copyAddress', 'dbaser.mcp.rotateToken', 'dbaser.mcp.showLog', 'dbaser.mcp.setupClaudeCode', 'dbaser.mcp.setupCodex']);
+      assert.ok(clicks.every((c) => known.has(c)));
+      step('MCP: a vista mostra o servidor, os agentes e as conexões');
+
+      assert.deepEqual([shown('mcp-loja'), shown('mcp-fora')], [[true, 'mcp.connection.ask', 'asks first'], [false, 'mcp.connection.off', '']]);
+      // três mudanças seguidas, sem esperar: nenhuma desfaz a outra, nem na tela nem no que fica gravado
+      const quick = [view.check([[row('mcp-fora'), Checked]]), view.check([[row('mcp-loja'), Unchecked]]), view.check([[row('mcp-loja'), Checked]])];
+      assert.deepEqual([shown('mcp-loja')[0], shown('mcp-fora')[0]], [true, true], 'a caixa muda na hora');
+      await Promise.all(quick);
+      assert.deepEqual(Object.fromEntries(await names()), { 'mcp-loja': 'ask', 'mcp-fora': 'ask' });
+      step('MCP: marcar as caixas libera a conexão, perguntando antes de escrever');
+
+      // mover para uma pasta não muda o acesso de ninguém; a linha diz a pasta
+      await view.check([[row('mcp-loja'), Unchecked]]);
+      await api.manager.moveConnection(other.id, { folder: pasta.id });
+      await api.manager.moveConnection(shop.id, { folder: pasta.id });
+      assert.deepEqual([shown('mcp-loja'), shown('mcp-fora')], [[false, 'mcp.connection.off', 'mcp-pasta'], [true, 'mcp.connection.ask', 'asks first · mcp-pasta']]);
+      assert.deepEqual(await names(), [['mcp-fora', 'ask']]);
+      await view.check([[row('mcp-loja'), Checked]]);
+
+      dialogs.length = 0;
+      answer = undefined; // desiste: nada muda
+      await vscode.commands.executeCommand('dbaser.mcp.autoOn', row('mcp-fora'));
+      assert.match(dialogs[0] ?? '', /Turn on auto mode on "mcp-pasta \/ mcp-fora"\?/);
+      assert.equal(shown('mcp-fora')[1], 'mcp.connection.ask');
+      answer = 'Turn on auto mode';
+      await vscode.commands.executeCommand('dbaser.mcp.autoOn', row('mcp-fora'));
+      assert.deepEqual(shown('mcp-fora'), [true, 'mcp.connection.auto', 'auto mode · mcp-pasta']);
+      dialogs.length = 0;
+      answer = undefined;
+      const auto = await create('mcp-fora');
+      assert.equal(auto.isError, false, auto.text);
+      assert.deepEqual(dialogs, []);
+      assert.ok((await create('mcp-loja')).isError, 'na outra conexão continua perguntando');
+      assert.equal(dialogs.length, 1);
+      step('MCP: o modo automático confirma ao ligar e só vale naquela conexão');
+
+      // a lista de escolha vem com as liberadas marcadas; confirmar sem mexer não tira o modo automático
+      let offered: Array<{ label: string; picked?: boolean }> = [];
+      win.showQuickPick = async (items: typeof offered) => (offered = items).filter((i) => i.picked);
+      await vscode.commands.executeCommand('dbaser.mcp.chooseConnections');
+      assert.deepEqual(offered.filter((i) => i.picked).map((i) => i.label).sort(), ['mcp-fora', 'mcp-loja']);
+      assert.deepEqual(Object.fromEntries(await names()), { 'mcp-loja': 'ask', 'mcp-fora': 'auto' });
+      await vscode.commands.executeCommand('dbaser.mcp.autoOff', row('mcp-fora'));
+      assert.equal(shown('mcp-fora')[1], 'mcp.connection.ask');
+      // desmarcar e marcar de novo volta a perguntar: o automático não fica escondido
+      await api.mcp.share([]);
+      assert.deepEqual(await names(), []);
+      step('MCP: a lista de escolha mantém o modo de cada conexão');
+    } finally {
+      win.showQuickPick = originalPick;
+      await api.manager.moveConnection(shop.id, {});
+      await api.manager.moveConnection(other.id, {});
+      await api.manager.removeFolder(pasta.id);
+    }
+
     await config.update('enabled', false, vscode.ConfigurationTarget.Global);
     await waitFor('o servidor MCP desligar', () => api.mcp.status.kind === 'off');
     await assert.rejects(fetch(url, { method: 'POST', body: '{}' }));
+    assert.deepEqual(api.mcp.view.getChildren(), []); // vazia: o VS Code mostra a explicação com o botão de ligar
     step('MCP: desligar fecha a porta');
   } finally {
     win.showWarningMessage = originalWarning;

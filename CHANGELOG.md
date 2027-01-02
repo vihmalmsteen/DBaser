@@ -2,6 +2,17 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
+## [1.0.2] - 2027-01-01
+
+### Added
+
+- **MCP Server view** in the DBaser side bar, below the connections: turn the server on and off, connect Claude Code and Codex, generate a new token, and check, one by one, the connections that AI agents can use. While the server is off, the view explains what it is for.
+- **Auto mode for the MCP server** (off by default), connection by connection: agents run everything without asking you, including commands that change or delete data, for simple work on data that is not critical. The lightning bolt on a shared connection turns it on, after a confirmation, and agents are told to follow your rules files (`CLAUDE.md`, `.claude/rules`, `AGENTS.md`…) there. Saving a file outside the open folders still asks.
+
+### Changed
+
+- **DBaser: Choose MCP Connections** lists the connections in the order of the tree and shows the folder of each one.
+
 ## [1.0.1] - 2026-12-30
 
 ### Changed
