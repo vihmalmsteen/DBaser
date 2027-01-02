@@ -19,6 +19,64 @@ import { splitArgs } from '../src/drivers/redisCommands';
 import { sqliteFactory } from '../src/drivers/sqlite';
 import { MemoryStore } from './helpers';
 
+describe('MCP num banco com transação só leitura (PostgreSQL)', () => {
+  const log: string[] = [];
+  const asks: string[][] = [];
+  let open = false;
+  const result = { columns: [], rows: [], rowCount: 0, truncated: false, durationMs: 0 };
+  const driver = {
+    kind: 'postgres',
+    execute: async (text: string) => {
+      log.push(text);
+      if (text === 'SELECT erro') throw new Error('falhou');
+      if (text === 'BEGIN') open = true;
+      if (text === 'ROLLBACK') open = false;
+      return result;
+    },
+    explain: async (text: string) => (log.push(`plano de ${text}`), 'plano'),
+    inTransaction: () => open,
+    readOnlyTransaction: async <T>(read: () => Promise<T>) => {
+      log.push('[');
+      try {
+        return await read();
+      } finally {
+        log.push(']');
+      }
+    },
+  } as unknown as Driver;
+  const config: ConnectionConfig = { id: 'pg', name: 'pg', kind: 'postgres', options: {} };
+  const host: McpHost = {
+    shared: () => [config],
+    get: () => config,
+    factoryFor: () => builtinFactories.find((f) => f.kind === 'postgres'),
+    connected: () => true,
+    session: (_id, fn) => fn(driver),
+    confirm: async (_c, statements) => (asks.push(statements), true),
+    maxRows: () => 100,
+  };
+  const call = async (tool: string, query: string) => {
+    log.length = asks.length = 0;
+    const r = await callMcpTool(host, tool, { connection: 'pg', query });
+    return { log: [...log], asks: asks.length, isError: r.isError === true };
+  };
+
+  it('leituras e planos rodam dentro dela, e nenhum SET vai para a sessão', async () => {
+    assert.deepEqual(await call('run_query', 'SELECT 1; SELECT 2'), { log: ['[', 'SELECT 1', 'SELECT 2', ']'], asks: 0, isError: false });
+    assert.deepEqual(await call('run_query', 'SELECT erro; SELECT 2'), { log: ['[', 'SELECT erro', ']'], asks: 0, isError: true });
+    assert.deepEqual(await call('explain', 'SELECT 1'), { log: ['[', 'plano de SELECT 1', ']'], asks: 0, isError: false });
+  });
+  it('escrita aprovada roda fora dela', async () => {
+    assert.deepEqual(await call('run_query', 'DELETE FROM t'), { log: ['DELETE FROM t'], asks: 1, isError: false });
+  });
+  it('a transação que o servidor diz estar aberta faz até leitura perguntar, e não é encerrada', async () => {
+    open = true; // sem nenhum BEGIN que o texto dos scripts tenha mostrado
+    assert.deepEqual(await call('run_query', 'SELECT 1'), { log: ['SELECT 1'], asks: 1, isError: false });
+    assert.equal(open, true);
+    assert.deepEqual((await call('run_query', 'ROLLBACK')).asks, 1);
+    assert.equal((await call('run_query', 'SELECT 1')).asks, 0);
+  });
+});
+
 describe('sqlOnlyReads', () => {
   const reads = (sql: string, kind = 'postgres') => sqlOnlyReads(kind, sql);
   it('SELECT/WITH/VALUES/SHOW/DESCRIBE/EXPLAIN sem escrita são leitura', () => {

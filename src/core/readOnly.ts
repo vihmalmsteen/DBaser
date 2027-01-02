@@ -5,8 +5,8 @@ import { byName, docsFor } from './sqlReference';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // "Este comando só lê?" — o que o servidor MCP pode executar sem pedir confirmação à pessoa. Checagens de TEXTO, conservadoras
-// (na dúvida, não é leitura: a pessoa confirma). Nos bancos que têm modo só leitura de sessão (`READ_ONLY_SESSION`), o próprio
-// banco ainda recusa a escrita que escapar daqui. Parte pura: sem `vscode`.
+// (na dúvida, não é leitura: a pessoa confirma). Nos bancos que têm modo só leitura (`READ_ONLY_SESSION`, ou `Driver.readOnlyTransaction`),
+// o próprio banco ainda recusa a escrita que escapar daqui. Parte pura: sem `vscode`.
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Começos de comando que só mostram metadados ou o plano (sem ANALYZE, que executa de verdade). */
@@ -210,7 +210,6 @@ export const sqlReadOnly = (kind: string) => (statement: string) => sqlOnlyReads
 
 /** Modo só leitura de sessão de cada banco que o tem (ver `DriverFactory.readOnlySession`). */
 export const READ_ONLY_SESSION = {
-  postgres: { on: 'SET default_transaction_read_only = on', off: 'SET default_transaction_read_only = off' },
   mysql: { on: 'SET SESSION TRANSACTION READ ONLY', off: 'SET SESSION TRANSACTION READ WRITE' },
   sqlite: { on: 'PRAGMA query_only = ON', off: 'PRAGMA query_only = OFF' },
 } as const;

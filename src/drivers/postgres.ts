@@ -25,7 +25,7 @@ import { quoteIdent, quoteLiteral, toJsonValue } from '../core/values';
 import { describeError, serverFields, serverSettings, sortNames, TunnelSlot } from './serverFields';
 import { browse as pgBrowse, definition as pgDefinition } from './postgresBrowse';
 import { postgresRoutines } from './routines';
-import { READ_ONLY_SESSION, sqlReadOnly } from '../core/readOnly';
+import { sqlReadOnly } from '../core/readOnly';
 
 const DEFAULT_MAX_ROWS = 10_000;
 
@@ -71,6 +71,8 @@ class PostgresDriver implements Driver {
   private running = false;
   private readonly extraTypes = new Map<number, string>();
   private useTls = false;
+  /** Enquanto `ddl` lê dentro da transação dele, as outras consultas desta sessão (a árvore, por exemplo) esperam aqui. */
+  private reserved?: Promise<void>;
   private readonly slot = new TunnelSlot();
 
   constructor(private readonly config: ConnectionConfig, private readonly secrets: Secrets) {}
@@ -156,7 +158,36 @@ class PostgresDriver implements Driver {
     return this.client;
   }
 
+  /** O que o servidor disse no fim do último comando: 'T' = numa transação, 'E' = numa que falhou, 'I' = em nenhuma. */
+  inTransaction(): boolean {
+    const status = this.client?.getTransactionStatus();
+    return status === 'T' || status === 'E';
+  }
+
+  /**
+   * Termina em ROLLBACK, e não em COMMIT: assim um `SET search_path` que a leitura tenha feito também é desfeito. O começo e o fim vão pelo
+   * protocolo simples (uma ida e volta cada); por `execute`, que abre um cursor, seriam três.
+   */
+  async readOnlyTransaction<T>(read: () => Promise<T>): Promise<T> {
+    if (this.inTransaction()) return read();
+    await this.rows('BEGIN READ ONLY');
+    try {
+      return await read();
+    } finally {
+      // um cancelamento que chega atrasado pode derrubar o próprio ROLLBACK, e a sessão ficaria presa na transação: tenta mais uma vez
+      await this.rows('ROLLBACK')
+        .catch(() => this.rows('ROLLBACK'))
+        .catch(() => undefined);
+    }
+  }
+
   private async rows(text: string, values: unknown[] = []): Promise<unknown[][]> {
+    while (this.reserved) await this.reserved;
+    return this.query(text, values);
+  }
+
+  /** Consulta na hora, sem esperar a vez: só para quem está com a sessão reservada (ver `ddl`). */
+  private async query(text: string, values: unknown[] = []): Promise<unknown[][]> {
     try {
       const r = await this.pg().query({ text, values, rowMode: 'array' });
       return r.rows as unknown[][];
@@ -252,23 +283,37 @@ class PostgresDriver implements Driver {
    * (com ações e deferimento), índices e comentários em comandos à parte; partições (PARTITION BY e PARTITION OF, até
    * sub-partições), herança, triggers (com as funções que eles chamam), dono, GRANT de tabela e de coluna, segurança por linha e
    * políticas. Durante a leitura o search_path vira pg_catalog, para os nomes saírem sempre qualificados com o esquema.
+   *
+   * O search_path só vale dentro de uma transação, e nunca fica na sessão: num pooler em modo transação (PgBouncer, Neon, Supabase) ela é
+   * dividida com outros clientes, que deixariam de achar as próprias tabelas. Com uma transação da pessoa já aberta, lê dentro dela.
    */
   async ddl(ref: NodeRef, options: DdlOptions = {}): Promise<TableDdl> {
     const [schema, table] = ref.path;
     if (!schema || !table) throw new Error(t('Invalid table.'));
-    const previous = String((await this.rows('SHOW search_path'))[0]?.[0] ?? '');
-    await this.rows("SELECT set_config('search_path', 'pg_catalog', false)");
+    while (this.reserved) await this.reserved;
+    let release!: () => void;
+    this.reserved = new Promise((done) => (release = done));
     try {
-      return await this.ddlOf(schema, table, options);
+      // vem depois do que ainda corria na sessão: só então se sabe se há uma transação aberta
+      const previous = String((await this.query('SHOW search_path'))[0]?.[0] ?? '');
+      const own = !this.inTransaction();
+      if (own) await this.query('BEGIN READ ONLY');
+      try {
+        await this.query("SELECT set_config('search_path', 'pg_catalog', true)");
+        return await this.ddlOf(schema, table, options);
+      } finally {
+        await (own ? this.query('ROLLBACK') : this.query("SELECT set_config('search_path', $1, true)", [previous])).catch(() => undefined);
+      }
     } finally {
-      await this.rows("SELECT set_config('search_path', $1, false)", [previous]).catch(() => undefined);
+      this.reserved = undefined;
+      release();
     }
   }
 
   private async ddlOf(schema: string, table: string, options: DdlOptions): Promise<TableDdl> {
     const q = quoteIdent;
     const full = `${q(schema)}.${q(table)}`;
-    const rel = await this.rows(
+    const rel = await this.query(
       `SELECT c.oid, c.relkind, c.relpersistence, c.relispartition, obj_description(c.oid, 'pg_class'), pg_get_partkeydef(c.oid),
               c.relrowsecurity, c.relforcerowsecurity, quote_ident(o.rolname)
        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_roles o ON o.oid = c.relowner
@@ -290,7 +335,7 @@ class PostgresDriver implements Driver {
     // índices que não nascem de uma restrição (as restrições já vão dentro do CREATE TABLE); os de uma tabela particionada
     // saem sem o ONLY, para o PostgreSQL criar também os das partições
     const indexes = (
-      await this.rows(
+      await this.query(
         `SELECT pg_get_indexdef(i.indexrelid) FROM pg_index i
          WHERE i.indrelid = $1 AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x'))
          ORDER BY (SELECT relname FROM pg_class WHERE oid = i.indexrelid)`,
@@ -299,8 +344,8 @@ class PostgresDriver implements Driver {
     ).map((r) => String(r[0]).replace(/ ON ONLY /, ' ON '));
 
     // triggers: o texto de cada um e a função que ele chama (para o script rodar num banco que não a tem)
-    const version = Number((await this.rows("SELECT current_setting('server_version_num')"))[0]?.[0] ?? 0);
-    const trg = await this.rows(
+    const version = Number((await this.query("SELECT current_setting('server_version_num')"))[0]?.[0] ?? 0);
+    const trg = await this.query(
       `SELECT t.tgname, pg_get_triggerdef(t.oid, true), t.tgenabled, t.tgfoid FROM pg_trigger t
        WHERE t.tgrelid = $1 AND NOT t.tgisinternal${version >= 130000 ? ' AND t.tgparentid = 0' : ''} ORDER BY t.tgname`,
       [oid],
@@ -308,7 +353,7 @@ class PostgresDriver implements Driver {
     if (trg.length > 0 && options.triggers === false) notes.push(tn('{0} trigger omitted (option off)', '{0} triggers omitted (option off)', trg.length));
     else {
       for (const [name, def, enabled, fn] of trg) {
-        for (const f of await this.rows(
+        for (const f of await this.query(
           `SELECT pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE p.oid = $1 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')`,
@@ -328,7 +373,7 @@ class PostgresDriver implements Driver {
     if (options.permissions !== false) {
       permissions.push(`ALTER ${relWord} ${full} OWNER TO ${String(owner)}`);
       const grants = new Map<string, { to: string; grantable: boolean; privs: string[] }>();
-      for (const [to, priv, grantable, isOwner] of await this.rows(
+      for (const [to, priv, grantable, isOwner] of await this.query(
         `SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(r.rolname) END, a.privilege_type, a.is_grantable, a.grantee = c.relowner
          FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
          WHERE c.oid = $1 ORDER BY 1, 2`,
@@ -342,7 +387,7 @@ class PostgresDriver implements Driver {
       }
       for (const g of grants.values()) permissions.push(`GRANT ${g.privs.join(', ')} ON TABLE ${full} TO ${g.to}${g.grantable ? ' WITH GRANT OPTION' : ''}`);
       const colGrants = new Map<string, { col: string; to: string; grantable: boolean; privs: string[] }>();
-      for (const [col, to, priv, grantable] of await this.rows(
+      for (const [col, to, priv, grantable] of await this.query(
         `SELECT quote_ident(a.attname), CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(r.rolname) END, x.privilege_type, x.is_grantable
          FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) x LEFT JOIN pg_roles r ON r.oid = x.grantee
          WHERE a.attrelid = $1 AND a.attacl IS NOT NULL AND NOT a.attisdropped ORDER BY a.attnum, 2, 3`,
@@ -357,7 +402,7 @@ class PostgresDriver implements Driver {
       if (rowSecurity === true) permissions.push(`ALTER TABLE ${full} ENABLE ROW LEVEL SECURITY`);
       if (forceRowSecurity === true) permissions.push(`ALTER TABLE ${full} FORCE ROW LEVEL SECURITY`);
       const roleList = (v: unknown) => (Array.isArray(v) ? v.map(String) : String(v ?? '').replace(/^\{|\}$/g, '').split(',').filter(Boolean));
-      for (const [name, permissive, roles, cmd, using, check] of await this.rows(
+      for (const [name, permissive, roles, cmd, using, check] of await this.query(
         'SELECT policyname, permissive, roles, cmd, qual, with_check FROM pg_policies WHERE schemaname = $1 AND tablename = $2 ORDER BY policyname',
         [schema, table],
       )) {
@@ -369,7 +414,7 @@ class PostgresDriver implements Driver {
     }
 
     if (kind === 'v' || kind === 'm') {
-      const def = String((await this.rows('SELECT pg_get_viewdef($1::oid, true)', [oid]))[0]?.[0] ?? '').trim().replace(/;$/, '');
+      const def = String((await this.query('SELECT pg_get_viewdef($1::oid, true)', [oid]))[0]?.[0] ?? '').trim().replace(/;$/, '');
       after.push(...indexes, ...commentOn(`${kind === 'm' ? 'MATERIALIZED VIEW' : 'VIEW'} ${full}`, comment));
       return {
         ...(before.length > 0 ? { before } : {}),
@@ -381,7 +426,7 @@ class PostgresDriver implements Driver {
       };
     }
 
-    const cols = await this.rows(
+    const cols = await this.query(
       `SELECT a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity, a.attgenerated,
               CASE WHEN a.attcollation <> 0 AND a.attcollation <> t.typcollation
                    THEN (SELECT quote_ident(cn.nspname) || '.' || quote_ident(co.collname) FROM pg_collation co JOIN pg_namespace cn ON cn.oid = co.collnamespace WHERE co.oid = a.attcollation) END,
@@ -393,7 +438,7 @@ class PostgresDriver implements Driver {
       [oid],
     );
     const seqs = new Map<string, { identity: boolean; start: number; step: number }>();
-    for (const [name, type, start, step] of await this.rows(
+    for (const [name, type, start, step] of await this.query(
       `SELECT a.attname, dep.deptype, s.seqstart, s.seqincrement
        FROM pg_depend dep
        JOIN pg_class sc ON sc.oid = dep.objid AND sc.relkind = 'S'
@@ -423,7 +468,7 @@ class PostgresDriver implements Driver {
       lines.push(`${q(n)} ${t}${parts.length > 0 ? ` ${parts.join(' ')}` : ''}`);
       after.push(...commentOn(`COLUMN ${full}.${q(n)}`, colComment));
     }
-    for (const [name, def] of await this.rows(
+    for (const [name, def] of await this.query(
       `SELECT conname, pg_get_constraintdef(oid, true) FROM pg_constraint
        WHERE conrelid = $1 AND contype IN ('p', 'u', 'c', 'x') ORDER BY (contype = 'p') DESC, contype, conname`,
       [oid],
@@ -433,7 +478,7 @@ class PostgresDriver implements Driver {
 
     // herança tradicional (INHERITS): a tabela pai precisa existir antes
     const parents = (
-      await this.rows(
+      await this.query(
         `SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname) FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhparent
          JOIN pg_namespace n ON n.oid = c.relnamespace WHERE i.inhrelid = $1 ORDER BY i.inhseqno`,
         [oid],
@@ -446,7 +491,7 @@ class PostgresDriver implements Driver {
     const MAX_PARTITIONS = 2000;
     let count = 0;
     const walk = async (parentOid: unknown, parentFull: string, depth: number): Promise<void> => {
-      const kids = await this.rows(
+      const kids = await this.query(
         `SELECT c.oid, n.nspname, c.relname, c.relkind, pg_get_expr(c.relpartbound, c.oid), pg_get_partkeydef(c.oid), c.relpersistence
          FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE i.inhparent = $1 ORDER BY c.relname`,
@@ -460,7 +505,7 @@ class PostgresDriver implements Driver {
         const childFull = `${q(String(ns))}.${q(String(name))}`;
         partitions.push(`CREATE ${persist === 'u' ? 'UNLOGGED ' : ''}TABLE ${childFull} PARTITION OF ${parentFull} ${String(bound)}${childKind === 'p' ? ` PARTITION BY ${String(key)}` : ''}`);
         // índices só da partição (os herdados do pai nascem sozinhos)
-        for (const r of await this.rows(
+        for (const r of await this.query(
           `SELECT pg_get_indexdef(i.indexrelid) FROM pg_index i
            WHERE i.indrelid = $1 AND NOT EXISTS (SELECT 1 FROM pg_inherits h WHERE h.inhrelid = i.indexrelid)
              AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x'))`,
@@ -478,7 +523,7 @@ class PostgresDriver implements Driver {
       `(SELECT array_agg(a.attname::text ORDER BY k.ord) FROM unnest(${keys}) WITH ORDINALITY k(attnum, ord)
          JOIN pg_attribute a ON a.attrelid = ${relation} AND a.attnum = k.attnum)`;
     const ACTION: Record<string, string> = { r: 'RESTRICT', c: 'CASCADE', n: 'SET NULL', d: 'SET DEFAULT' };
-    const fks = await this.rows(
+    const fks = await this.query(
       `SELECT con.conname, ${names('con.conkey', 'con.conrelid')}, n2.nspname, c2.relname, ${names('con.confkey', 'con.confrelid')},
               con.confupdtype, con.confdeltype, con.confmatchtype, con.condeferrable, con.condeferred
        FROM pg_constraint con JOIN pg_class c2 ON c2.oid = con.confrelid JOIN pg_namespace n2 ON n2.oid = c2.relnamespace
@@ -654,6 +699,7 @@ class PostgresDriver implements Driver {
   }
 
   async execute(text: string, options: ExecuteOptions = {}): Promise<QueryResult> {
+    while (this.reserved) await this.reserved;
     const max = options.maxRows ?? DEFAULT_MAX_ROWS;
     const client = this.pg();
     const started = performance.now();
@@ -735,7 +781,6 @@ class PostgresDriver implements Driver {
 export const postgresFactory: DriverFactory = {
   kind: 'postgres',
   isReadOnly: sqlReadOnly('postgres'),
-  readOnlySession: READ_ONLY_SESSION.postgres,
   dataTab: true,
   erd: 'nodes',
   label: 'PostgreSQL',

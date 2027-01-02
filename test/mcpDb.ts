@@ -1,5 +1,5 @@
 // Servidor MCP contra os bancos reais do Docker (npm run test:db): leitura roda sem perguntar, escrita recusada não roda, escrita
-// aprovada roda e a sessão volta a só ler; no PostgreSQL e no MySQL o próprio banco barra a escrita que a checagem de texto deixasse
+// aprovada roda e a leitura seguinte volta a só ler; no PostgreSQL e no MySQL o próprio banco barra a escrita que a checagem de texto deixasse
 // passar, e a sessão do MCP não enxerga nem desfaz a transação aberta no editor. Banco fora do ar = teste pulado.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -37,7 +37,8 @@ function harness() {
     const r = await callMcpTool(host, 'run_query', { connection: connection.id, query });
     return { ...r, rows: r.isError ? undefined : (JSON.parse(r.text) as { results: Array<{ rows?: unknown[][] }> }).results.at(-1)?.rows };
   };
-  return { manager, state, call };
+  const explain = (connection: ConnectionConfig, query: string) => callMcpTool(host, 'explain', { connection: connection.id, query });
+  return { manager, state, call, explain };
 }
 
 interface SqlSpec {
@@ -51,7 +52,7 @@ interface SqlSpec {
   table: string;
   /** Erro do banco ao escrever com a sessão em modo só leitura (ausente: o banco não tem esse modo). */
   readOnlyError?: RegExp;
-  /** Consulta que diz se a sessão está em modo só leitura (devolve 'on'/1). */
+  /** Consulta que diz se uma leitura do MCP roda em modo só leitura (devolve 'on'/1). */
   readOnlyProbe?: string;
   begin: string;
   rollback: string;
@@ -68,7 +69,7 @@ const SQL: SqlSpec[] = [
     teardown: ['DROP SCHEMA IF EXISTS dbaser_mcp CASCADE'],
     table: 'dbaser_mcp.itens',
     readOnlyError: /read-only transaction/i,
-    readOnlyProbe: 'SHOW default_transaction_read_only',
+    readOnlyProbe: 'SHOW transaction_read_only',
     begin: 'BEGIN',
     rollback: 'ROLLBACK',
   },
@@ -106,7 +107,7 @@ for (const spec of SQL) {
       it(`pulado: ${spec.title} não responde na porta ${spec.port} (rode "npm run test:db")`, { skip: true }, () => undefined);
       return;
     }
-    const { manager, state, call } = harness();
+    const { manager, state, call, explain } = harness();
     let conn: ConnectionConfig;
     let leaky: ConnectionConfig;
     const count = async () => Number((await (await manager.driver(conn.id)).execute(`SELECT count(*) FROM ${spec.table}`)).rows[0]![0]);
@@ -139,14 +140,19 @@ for (const spec of SQL) {
       assert.equal(await count(), 2);
     });
 
-    it('escrita aprovada roda (e a sessão do MCP volta a só ler)', async () => {
+    it('escrita aprovada roda (e a leitura seguinte volta a só ler)', async () => {
       state.answer = true;
       const r = await call(conn, `INSERT INTO ${spec.table}(nome) VALUES ('c')`);
       assert.equal(r.isError, undefined, r.text);
       assert.equal(await count(), 3);
       if (spec.readOnlyProbe) {
+        const probe = await call(conn, spec.readOnlyProbe);
+        assert.match(String(probe.rows?.[0]?.[0]), /^(on|1)$/, probe.text);
+      }
+      if (spec.kind === 'postgres') {
+        // o modo só leitura é da transação de cada leitura: na sessão não fica nada (ver test/pooler.ts)
         const lane = await manager.driver(conn.id, 'mcp');
-        assert.match(String((await lane.execute(spec.readOnlyProbe)).rows[0]![0]), /^(on|1)$/);
+        assert.deepEqual([lane.inTransaction!(), (await lane.execute('SHOW default_transaction_read_only')).rows], [false, [['off']]]);
       }
       state.answer = false;
     });
@@ -177,6 +183,11 @@ for (const spec of SQL) {
       assert.ok(read.isError && /did not approve/.test(read.text), read.text);
       assert.equal(state.asked.length, 1);
       state.answer = true;
+      // ler ou pedir o plano dentro dela não a encerra: a linha pendente continua lá
+      const plan = await explain(conn, `SELECT * FROM ${spec.table}`);
+      assert.equal(plan.isError, undefined, plan.text);
+      const inside = await call(conn, `SELECT count(*) FROM ${spec.table}`);
+      assert.equal(Number(inside.rows?.[0]?.[0]), 4, inside.text);
       const end = await call(conn, spec.rollback);
       assert.equal(end.isError, undefined, end.text);
       state.asked = [];
@@ -186,6 +197,20 @@ for (const spec of SQL) {
       assert.equal(Number(again.rows![0]![0]), 3); // o INSERT pendente foi desfeito
       assert.deepEqual(state.asked, []);
     });
+
+    if (spec.kind === 'postgres') {
+      it('COMMIT AND CHAIN abre outra transação: a leitura seguinte ainda pergunta, e não a encerra', async () => {
+        state.answer = true;
+        const chain = await call(conn, 'BEGIN; COMMIT AND CHAIN');
+        assert.equal(chain.isError, undefined, chain.text);
+        state.asked = [];
+        assert.equal((await call(conn, 'SELECT 1')).isError, undefined);
+        assert.equal(state.asked.length, 1);
+        assert.equal((await manager.driver(conn.id, 'mcp')).inTransaction!(), true);
+        await call(conn, 'ROLLBACK');
+        state.answer = false;
+      });
+    }
 
     if (spec.kind === 'mssql') {
       it('lote T-SQL sem ";" (SELECT 1 WAITFOR…) não passa por leitura', async () => {

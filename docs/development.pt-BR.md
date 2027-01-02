@@ -84,7 +84,7 @@ Um registro não pode ser editado: se o repositório, o arquivo ou o environment
 ```bash
 npm run typecheck
 npm test                  # núcleo, aba de dados (dialetos/edição), lógica do grid (larguras, ordem, soma exata, ordenação, busca, JSON), exportação e formatos de cópia (Markdown, HTML, XML, SQL INSERT/IN), histórico, Excel, autocomplete, referência de SQL, EXPLAIN, comparar dados, notebooks, túnel SSH (partes puras), SQLite, DuckDB/arquivos, Redis/Mongo (partes puras), Databricks (SDK de mentira) — sem Docker
-npm run test:db           # sobe PostgreSQL, MySQL, SQL Server, Redis e MongoDB em Docker: contrato dos drivers, aba de dados (tableInfo + edição transacional nos 5 SQL), conexões derivadas, EXPLAIN e diagrama ER nos 5 SQL, os exemplos da referência de SQL, túnel SSH (servidor SSH de teste montado com `ssh2`) na frente dos bancos, Redis/Mongo (e autocomplete de campos do Mongo)
+npm run test:db           # sobe PostgreSQL, MySQL, SQL Server, Redis e MongoDB em Docker: contrato dos drivers, aba de dados (tableInfo + edição transacional nos 5 SQL), conexões derivadas, EXPLAIN e diagrama ER nos 5 SQL, os exemplos da referência de SQL, túnel SSH (servidor SSH de teste montado com `ssh2`) na frente dos bancos, PostgreSQL atrás de um pooler em modo transação (PgBouncer), Redis/Mongo (e autocomplete de campos do Mongo)
 npm run test:db:down      # derruba esses contêineres
 npm run test:integration  # abre um VS Code isolado (perfil temporário) e dirige a extensão de ponta a ponta
 npm run test:dashboard    # o mesmo para os painéis: página de verdade, filtros, atualização automática, permissão, desfazer. `test:pipeline`, `test:pipeline-data`, `test:folders`, `test:connections` e `test:files` dirigem as outras áreas
@@ -92,7 +92,7 @@ npm run test:reload       # abre uma janela de DESENVOLVIMENTO do VS Code (a do 
 npm run test:browser      # a grade (também montada num ShadowRoot, várias por página), os resultados editáveis, o renderizador das saídas de notebook, os painéis de "espiar registro", o painel de detalhes do diagrama ER e a página do formulário de conexão num Edge/Chrome de verdade, com mouse e teclado reais (duplo clique, arrastar, atalhos, menus em cascata). Usa `playwright-core` (só o driver, já nas dependências de desenvolvimento) e o navegador que já está instalado; sem um deles os testes avisam e saem com sucesso. `DBASER_BROWSER=<caminho>` escolhe o executável
 ```
 
-- `test:db` usa contêineres próprios (`dbaser-test-*`; portas 55432 Postgres, 53306 MySQL, 51433 SQL Server, 56379 Redis, 57017 Mongo), sem tocar em outros que você tenha.
+- `test:db` usa contêineres próprios (`dbaser-test-*`; portas 55432 Postgres, 53306 MySQL, 51433 SQL Server, 56379 Redis, 57017 Mongo, 56432 PgBouncer), sem tocar em outros que você tenha.
   As imagens do SQL Server (~1,5 GB) e do Mongo são grandes. Se os bancos não estiverem de pé, os testes deles são **pulados**, não falham.
 - `test:integration` usa o VS Code instalado (`%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, ou a variável `VSCODE_EXE`; sem nenhum dos dois, baixa o estável para `.vscode-test/`, como no CI). `DBASER_VSCODE_VERSION=<versão>` baixa e usa essa versão no lugar (`minimum`: a do `engines.vscode`);
   se os contêineres estiverem de pé, também exercita os bancos pelo bundle real, o formulário de conexão (criar, editar, colar string, testar, copiar string, descobrir em `.env` com um arquivo de verdade no projeto de teste) e os editores de cada linguagem. A **aba de dados** é dirigida de verdade (SQLite e PostgreSQL): a webview responde a "ganchos de teste" (ligados só por `DBASER_TEST_HOOKS=1`) com um retrato da tela, e os testes ordenam, filtram, paginam, editam, salvam, forçam violação de FK, navegam por FK nos dois sentidos e exportam. O que **não** dá para testar assim é a aparência (CSS/layout): isso é olho humano.
@@ -116,7 +116,7 @@ src/core        sem `vscode` — roda em Node puro (testes, o servidor MCP, uma 
   sqlReference.ts · reference/   o que o SQL de cada banco tem (funções, palavras-chave, tipos), com assinatura, descrição e exemplo · docPanel.ts: o texto do painel de documentação, com o código já quebrado na largura dele
   format/         formatador de SQL: atoms.ts (as peças do texto, e a conferência de que só mudaram espaços e caixa) · nodes.ts (parênteses e CASE) · words.ts (o que é palavra-chave e o que é nome) · clauses.ts · layout.ts (consultas e definições) · script.ts (comandos, blocos, rotinas) · printer.ts (faz caber na largura)
   explain.ts      texto do plano de execução, "só lê?" para o ANALYZE
-  readOnly.ts     "este comando só lê?" para SQL e Redis, e o modo só leitura de sessão de cada banco (usados pelo servidor MCP)
+  readOnly.ts     "este comando só lê?" para SQL e Redis, e o modo só leitura de cada banco, de transação ou de sessão (usados pelo servidor MCP e pelos dashboards)
   mcpAccess.ts    o que os agentes de IA podem fazer em cada conexão (não liberada, perguntar, automático)
   mcpTools.ts · mcpServer.ts   ferramentas do MCP sobre uma interface de host (conexões liberadas, sessão do MCP, aprovação) e o servidor HTTP (127.0.0.1, token, checagem do Host)
   codexConfig.ts  o DBaser no config.toml do Codex: reescreve só a parte dele, e só grava se o resto continuar dizendo o mesmo

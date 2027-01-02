@@ -2,6 +2,12 @@
 
 All notable changes to DBaser are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (while it is `0.x`, minor versions may change behavior).
 
+## [Unreleased]
+
+### Fixed
+
+- **PostgreSQL behind a transaction pooler** (PgBouncer, Neon, Supabase): DBaser could leave its own settings on the connection that the pooler shares with other applications, and break them. After reading a table's DDL (dump, ER diagram, MCP) they could stop finding their tables (`relation does not exist`), and after an MCP or dashboard read, on PgBouncer before 1.26, they could not write (`cannot execute INSERT in a read-only transaction`). Reads now run in a read-only transaction of their own, and nothing stays on the connection. This also keeps the database's own protection against writes working there.
+
 ## [1.0.2] - 2027-01-01
 
 ### Added

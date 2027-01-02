@@ -670,11 +670,11 @@ export async function run(): Promise<void> {
     if (await reachable(55432)) {
       const pg = await manager.add({ name: 'pg', kind: 'postgres', options: { host: '127.0.0.1', port: '55432', user: 'postgres', database: 'dbaser', ssl: 'prefer' }, secrets: { password: 'dbaser' } });
       const cells = [
-        ...[1, 2, 3].map((i) => ({ type: 'code', id: `s${i}`, language: 'sql', name: `s${i}`, source: `SELECT pg_backend_pid() AS pid, current_setting('default_transaction_read_only') AS so_le, (SELECT count(*) FROM generate_series(1, 4000000)) AS n` })),
+        ...[1, 2, 3].map((i) => ({ type: 'code', id: `s${i}`, language: 'sql', name: `s${i}`, source: `SELECT pg_backend_pid() AS pid, current_setting('transaction_read_only') AS so_le, current_setting('default_transaction_read_only') AS na_sessao, (SELECT count(*) FROM generate_series(1, 4000000)) AS n` })),
         { type: 'code', id: 'lenta', language: 'sql', name: 'lenta', source: 'SELECT count(*) AS n FROM generate_series(1, 100000) a, generate_series(1, 100000) b [[WHERE a.a = {{x}}]]' },
         { type: 'code', id: 'esquema', language: 'sql', name: 'esquema', source: 'SET search_path TO pg_catalog; SHOW search_path' },
         { type: 'code', id: 'depois', language: 'sql', name: 'depois', source: 'SHOW search_path' },
-        { type: 'code', id: 'seq', language: 'sql', name: 'seq', source: `SELECT nextval('dbaser_dash_seq') AS n, current_setting('default_transaction_read_only') AS so_le` },
+        { type: 'code', id: 'seq', language: 'sql', name: 'seq', source: `SELECT nextval('dbaser_dash_seq') AS n, current_setting('transaction_read_only') AS so_le` },
       ];
       writeFileSync(join(dir, 'pg.dbnb'), JSON.stringify({ dbaser: 3, connection: { id: pg.id, name: 'pg' }, cells }));
       const at = (id: string, i: number) => ({ id, show: 'table', notebook: 'pg.dbnb', cell: id, x: (i % 3) * 4, y: 0, w: 4, h: 8 });
@@ -685,7 +685,7 @@ export async function run(): Promise<void> {
       await waitFor('as três consultas', () => ['s1', 's2', 's3'].every((c) => run(c).state === 'ok')).catch((e: Error) => { throw new Error(`${e.message}: ${['s1', 's2', 's3'].map((c) => `${run(c).state} ${run(c).message}`).join('; ')}`); });
       const got = ['s1', 's2', 's3'].map((c) => run(c).shown!.result.rows[0]!);
       assert.equal(new Set(got.map((r) => r[0])).size, 3, 'cada uma numa sessão, ao mesmo tempo');
-      assert.deepEqual(got.map((r) => r[1]), ['on', 'on', 'on'], 'no modo só leitura do banco');
+      assert.deepEqual(got.map((r) => r.slice(1, 3)), Array(3).fill(['on', 'off']), 'no modo só leitura do banco, que vale para a consulta e não fica na sessão');
       // atualizar por cima do que está rodando: o cancelamento vai por outra conexão e não pode chegar na consulta seguinte
       for (let i = 0; i < 10; i++) {
         await q.receive({ type: 'refresh' });

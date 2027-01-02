@@ -334,6 +334,48 @@ for (const spec of SPECS) {
       if (spec.trigger) assert.match(text, /trigger(s)? omitted \(option off\)/);
     });
 
+    if (spec.kind === 'postgres') {
+      const ref: NodeRef = { kind: 'table', path: ['dbaser_ddl', 'pendente'] };
+      const path = async () => (await driver.execute('SHOW search_path')).rows[0]![0];
+
+      it('com uma transação da pessoa aberta, lê dentro dela, sem encerrar nem mudar o search_path dela', async () => {
+        await driver.execute('BEGIN');
+        try {
+          await driver.execute('SET LOCAL search_path TO dbaser_ddl, public');
+          await driver.execute('CREATE TABLE pendente(id int PRIMARY KEY)');
+          const ddl = await driver.ddl!(ref);
+          assert.match(ddl.create, /CREATE TABLE "?dbaser_ddl"?\."?pendente"?/, 'a tabela que só existe nesta transação');
+          assert.equal(driver.inTransaction!(), true, 'a transação continua aberta');
+          assert.equal(await path(), 'dbaser_ddl, public');
+          await driver.execute('INSERT INTO pendente VALUES (1)'); // e continua aceitando escrita
+        } finally {
+          await driver.execute('ROLLBACK');
+        }
+        assert.equal(driver.inTransaction!(), false);
+        assert.equal(await path(), '"$user", public');
+        await assert.rejects(driver.ddl!(ref), /pendente/); // desfeita pela pessoa
+        assert.deepEqual([driver.inTransaction!(), await path()], [false, '"$user", public'], 'um DDL que falha também não deixa nada');
+      });
+
+      it('o que a árvore e o editor pedem durante a leitura espera por ela, e não cai dentro da transação', async () => {
+        const tables = (await driver.erd!(spec.ref)).tables.filter((x) => !x.external && x.kind === 'table');
+        const ref = { kind: 'table' as const, path: tables[0]!.path };
+        const alone = JSON.stringify(await driver.ddl!(ref));
+        await driver.execute('CREATE TEMP TABLE junto(n int)');
+        const reads = Array.from({ length: 10 }, async (_, i) => {
+          const ddl = driver.ddl!(ref);
+          const write = driver.execute(`INSERT INTO junto VALUES (${i})`); // numa transação só leitura, ou desfeita por ela, não ficaria
+          const [text, , shown, columns] = await Promise.all([ddl, write, path(), driver.children(ref)]);
+          assert.equal(JSON.stringify(text), alone);
+          assert.equal(shown, '"$user", public');
+          assert.ok(columns.length > 0);
+        });
+        await Promise.all(reads);
+        assert.equal(Number((await driver.execute('SELECT count(*) FROM junto')).rows[0]![0]), 10);
+        await driver.execute('DROP TABLE junto');
+      });
+    }
+
     it('recriar o DDL num esquema novo reproduz estrutura, índices, triggers, partições, permissões e comportamento', async () => {
       const { text, model } = await gather();
       const c = spec.copy;

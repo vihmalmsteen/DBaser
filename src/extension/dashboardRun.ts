@@ -29,7 +29,7 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
 export class DashboardLanes {
   private readonly busy = new Map<string, Set<number>>();
   private readonly waiting = new Map<string, (() => void)[]>();
-  /** O modo só leitura de cada sessão, para não repetir o comando a cada consulta. */
+  /** O modo só leitura de cada sessão, nos bancos em que ele é da sessão, para não repetir o comando a cada consulta. */
   private readonly readOnly = new WeakMap<Driver, boolean>();
 
   constructor(private readonly manager: ConnectionManager, private readonly runner: QueryRunner) {}
@@ -50,7 +50,8 @@ export class DashboardLanes {
         await driver.execute(readOnly ? guard.on : guard.off);
         this.readOnly.set(driver, readOnly);
       }
-      return await fn(driver, () => (spoiled = true));
+      const run = () => fn(driver, () => (spoiled = true));
+      return await (readOnly && driver.readOnlyTransaction ? driver.readOnlyTransaction(run) : run());
     } finally {
       // a sessão mudou de banco ou de esquema: a próxima consulta começa numa nova
       if (spoiled) await this.manager.closeLane(lane(n), connectionId).catch(() => undefined);

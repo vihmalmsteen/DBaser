@@ -84,7 +84,7 @@ A registration cannot be edited: if the repository, the file or the environment 
 ```bash
 npm run typecheck
 npm test                  # core, data tab (dialects/editing), grid logic (widths, order, exact sum, sorting, search, JSON), export and copy formats (Markdown, HTML, XML, SQL INSERT/IN), history, Excel, autocomplete, SQL reference, EXPLAIN, compare data, notebooks, SSH tunnel (pure parts), SQLite, DuckDB/files, Redis/Mongo (pure parts), Databricks (fake SDK) — no Docker
-npm run test:db           # starts PostgreSQL, MySQL, SQL Server, Redis and MongoDB in Docker: driver contract, data tab (tableInfo + transactional editing on the 5 SQL), derived connections, EXPLAIN and ER diagram on the 5 SQL, the examples of the SQL reference, SSH tunnel (a test SSH server built with `ssh2`) in front of the databases, Redis/Mongo (and Mongo field autocomplete)
+npm run test:db           # starts PostgreSQL, MySQL, SQL Server, Redis and MongoDB in Docker: driver contract, data tab (tableInfo + transactional editing on the 5 SQL), derived connections, EXPLAIN and ER diagram on the 5 SQL, the examples of the SQL reference, SSH tunnel (a test SSH server built with `ssh2`) in front of the databases, PostgreSQL behind a transaction pooler (PgBouncer), Redis/Mongo (and Mongo field autocomplete)
 npm run test:db:down      # tears those containers down
 npm run test:integration  # opens an isolated VS Code (temporary profile) and drives the extension end to end
 npm run test:dashboard    # the same for the dashboards: a real page, filters, automatic refresh, permission, undo. `test:pipeline`, `test:pipeline-data`, `test:folders`, `test:connections` and `test:files` drive the other areas
@@ -94,7 +94,7 @@ npm run i18n              # checks the translation catalogs (every key translate
 node scripts/i18n.mjs residual   # lists Portuguese literals that are not yet inside t()
 ```
 
-- `test:db` uses its own containers (`dbaser-test-*`; ports 55432 Postgres, 53306 MySQL, 51433 SQL Server, 56379 Redis, 57017 Mongo), without touching any others you may have.
+- `test:db` uses its own containers (`dbaser-test-*`; ports 55432 Postgres, 53306 MySQL, 51433 SQL Server, 56379 Redis, 57017 Mongo, 56432 PgBouncer), without touching any others you may have.
   The SQL Server (~1.5 GB) and Mongo images are large. If the databases are not up, their tests are **skipped**, they do not fail.
 - `test:integration` uses the installed VS Code (`%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`, or the `VSCODE_EXE` variable; without either, it downloads the stable version into `.vscode-test/`, as in CI). `DBASER_VSCODE_VERSION=<version>` downloads and uses that version instead (`minimum`: the one in `engines.vscode`);
   if the containers are up, it also exercises the databases through the real bundle, the connection form (create, edit, paste string, test, copy string, discover in `.env` with a real file in the test project) and the editors of each language. The **data tab** is genuinely driven (SQLite and PostgreSQL): the webview answers "test hooks" (turned on only by `DBASER_TEST_HOOKS=1`) with a snapshot of the screen, and the tests sort, filter, page, edit, save, force an FK violation, navigate by FK in both directions and export. What **cannot** be tested this way is the appearance (CSS/layout): that is for human eyes.
@@ -118,7 +118,7 @@ src/core        no `vscode` — runs in plain Node (tests, the MCP server, a fut
   sqlReference.ts · reference/   what each database's SQL has (functions, keywords, types), with signature, description and example · docPanel.ts: the text of the documentation panel, with the code already broken to the panel's width
   format/         SQL formatter: atoms.ts (the text's pieces, and the check that nothing but spacing and case changed) · nodes.ts (parentheses and CASE) · words.ts (what is a keyword and what is a name) · clauses.ts · layout.ts (queries and definitions) · script.ts (statements, blocks, routines) · printer.ts (fits it in the width)
   explain.ts      execution plan text, "read-only?" for ANALYZE
-  readOnly.ts     "does this command only read?" for SQL and Redis, and each database's session read-only mode (used by the MCP server)
+  readOnly.ts     "does this command only read?" for SQL and Redis, and each database's read-only mode, by transaction or by session (used by the MCP server and the dashboards)
   mcpAccess.ts    what AI agents may do with each connection (not shared, ask, auto)
   mcpTools.ts · mcpServer.ts   MCP tools over a host interface (shared connections, MCP session, approval) and the HTTP server (127.0.0.1, token, Host check)
   codexConfig.ts  DBaser in Codex's config.toml: rewrites only its own part, and saves only if the rest reads the same

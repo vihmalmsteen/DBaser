@@ -219,6 +219,14 @@ export interface Driver {
   execute(text: string, options?: ExecuteOptions): Promise<QueryResult>;
   /** Interrompe a consulta em andamento, se o driver souber. */
   cancel?(): Promise<void>;
+  /** Há uma transação aberta na sessão, segundo o servidor? Ausente: o driver não sabe dizer. */
+  inTransaction?(): boolean;
+  /**
+   * Roda `read` (que usa este driver) dentro de uma transação só leitura: o banco recusa a escrita que tenha escapado da checagem de texto,
+   * e no fim nada fica na sessão. Um pooler em modo transação (PgBouncer, Neon, Supabase) divide a sessão do servidor com outros clientes:
+   * um `SET` deixado nela alcançaria a aplicação de outra pessoa. Com uma transação já aberta, só roda `read`: ela não é nossa para encerrar.
+   */
+  readOnlyTransaction?<T>(read: () => Promise<T>): Promise<T>;
   /** SQL (ou comando) que mostra as primeiras linhas de uma tabela/view/chave/coleção. Pode precisar consultar o servidor. */
   previewQuery?(ref: NodeRef, limit: number): string | Promise<string>;
   /** Dialeto SQL, para os bancos em que dá para ver/editar tabelas pela aba de dados. */
@@ -309,6 +317,7 @@ export interface DriverFactory {
   /**
    * Comandos do próprio banco que põem a sessão em modo só leitura e a tiram dele. O servidor MCP liga antes de cada leitura (se
    * a checagem de texto deixar passar algo que escreve, o banco recusa) e desliga só para uma escrita que a pessoa confirmou.
+   * O banco que tem transação só leitura usa `Driver.readOnlyTransaction`, que não deixa nada na sessão.
    */
   readOnlySession?: { on: string; off: string };
   /** O banco não abre outra sessão no mesmo processo (arquivo do DuckDB): quem pediria uma sessão paralela usa a principal. */
